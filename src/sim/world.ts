@@ -1,8 +1,9 @@
 // World object: the whole game state. Lives only in the worker.
-// For now it only holds the clock and the basics; later tasks add
-// structures, units, ships, containers, and so on.
-import type { GameMode } from '../shared/types';
-import type { SimEvent, Speed } from '../shared/protocol';
+// For now it holds the clock, containers, and yard blocks; later tasks add
+// structures, units, ships, and so on.
+import type { ContainerChange, SimEvent, Speed } from '../shared/protocol';
+import type { Container, GameMode, YardBlock } from '../shared/types';
+import type { PerfState } from './perf';
 import { Rng } from './rng';
 
 export interface World {
@@ -16,7 +17,11 @@ export interface World {
   money: number; // filled by the economy system later
   reputation: number; // 0..100, filled by the reputation system later
   nextId: number; // single counter for every object ID
-  events: SimEvent[]; // events since the last snapshot
+  yardBlocks: YardBlock[];
+  containers: Map<number, Container>;
+  containerChanges: ContainerChange[]; // since the last snapshot
+  events: SimEvent[]; // since the last snapshot
+  perf: PerfState | null; // dev perf test only (?perf=1)
 }
 
 export function createWorld(opts: { mapId: string; mode: GameMode; seed: number }): World {
@@ -31,6 +36,10 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     money: 0,
     reputation: 0,
     nextId: 1,
+    yardBlocks: [],
+    containers: new Map(),
+    containerChanges: [],
     events: [],
+    perf: null,
   };
 }

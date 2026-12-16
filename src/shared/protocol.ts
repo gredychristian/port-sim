@@ -10,9 +10,12 @@ import type {
   ContainerLoc,
   GameMode,
   ShipState,
+  ShippingLine,
   Unit,
   Vec2,
   WeatherState,
+  YardBlock,
+  YardSlotSize,
 } from './types';
 import type { GameStartDate } from './time';
 
@@ -32,7 +35,9 @@ export type Command =
   | { type: 'dispatchTug'; shipId: number }
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
-  | { type: 'scheduleService'; unitId: number };
+  | { type: 'scheduleService'; unitId: number }
+  // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
+  | { type: 'devShuffleContainers'; enabled: boolean };
 
 /** The sim's answer to a Command. When rejected, `reason` is shown to the player. */
 export type CommandResult = { ok: true; id?: number } | { ok: false; reason: string };
@@ -74,6 +79,11 @@ export type ContainerChange =
 /** Numbers per moving object in Snapshot.movers: [id, kind, x, z, heading, extra]. */
 export const MOVER_STRIDE = 6;
 
+/** Value of `kind` in Snapshot.movers. */
+export const MoverKind = {
+  truck: 1,
+} as const;
+
 export interface Snapshot {
   step: number; // last sim step number
   gameTime: number; // game seconds since start
@@ -93,10 +103,14 @@ export interface FullState {
   mapId: string;
   mode: GameMode;
   startDate: GameStartDate; // from rules.json; the HUD adds gameTime to it
+  perf: boolean; // perf test mode (?perf=1)
   gameTime: number;
   speed: Speed;
   money: number;
   reputation: number;
+  shippingLines: ShippingLine[]; // container colors
+  yardSlot: YardSlotSize;
+  yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];
   units: Unit[];
@@ -109,8 +123,15 @@ export interface InspectInfo {
   fields: { label: string; value: string | number }[];
 }
 
+export interface SimInitOptions {
+  mapId: string;
+  mode: GameMode;
+  seed: number;
+  perf?: boolean; // dev perf test: 20,000 containers and 200 moving trucks
+}
+
 export interface SimApi {
-  init(opts: { mapId: string; mode: GameMode; seed: number }): Promise<void>;
+  init(opts: SimInitOptions): Promise<void>;
   subscribe(onSnapshot: (s: Snapshot) => void): void; // wrapped in Comlink.proxy by the caller
   command(cmd: Command): Promise<CommandResult>;
   getFullState(): Promise<FullState>; // once at start or after load

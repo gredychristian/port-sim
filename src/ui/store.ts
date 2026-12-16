@@ -11,6 +11,8 @@ import type { GameStartDate } from '../shared/time';
 
 export interface GameState {
   startDate: GameStartDate | null; // null until the sim has started
+  perf: boolean; // perf test mode (?perf=1)
+  containerCount: number;
   gameTime: number;
   speed: Speed;
   lastRunningSpeed: Exclude<Speed, 0>; // speed to resume at after pause
@@ -20,6 +22,8 @@ export interface GameState {
 
 export const useGameStore = create<GameState>()(() => ({
   startDate: null,
+  perf: false,
+  containerCount: 0,
   gameTime: 0,
   speed: 1,
   lastRunningSpeed: 1,
@@ -33,6 +37,8 @@ let lastUpdate = -Infinity;
 onFullState((full) => {
   useGameStore.setState({
     startDate: full.startDate,
+    perf: full.perf,
+    containerCount: full.containers.length,
     gameTime: full.gameTime,
     speed: full.speed,
     ...(full.speed !== 0 && { lastRunningSpeed: full.speed }),

@@ -95,3 +95,35 @@ body {
   border-color: var(--fg);
   color: #fff;
 }
+
+/* ---- Dev perf panel (?perf=1) ---- */
+.perf-panel {
+  position: fixed;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-size: 13px;
+  pointer-events: auto;
+}
+
+.perf-panel button {
+  padding: 4px 8px;
+  border: 1px solid #d4d8dc;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.perf-panel button[aria-pressed='true'] {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: #fff;
+}

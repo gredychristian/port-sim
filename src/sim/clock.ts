@@ -10,6 +10,7 @@
 // no timers inside Clock), so they can be tested in Node.
 import type { Speed } from '../shared/protocol';
 import { SIM_DT, TIME_SCALE } from '../shared/time';
+import { perfStep } from './perf';
 import type { World } from './world';
 
 /** Emergency brake: never run more steps than this in one tick. */
@@ -85,6 +86,7 @@ export function stepWorld(w: World): void {
   // the order changes the result. Systems are added here in later tasks:
   // applyQueuedCommands, weather, ships, tugs, jobs, cranes, vehicles, yard,
   // gate, deliveries, contracts, maintenance, economy, reputation.
+  if (w.perf) perfStep(w, SIM_DT); // dev perf test only, not a game system
   w.gameTime += SIM_DT;
   w.step++;
 }

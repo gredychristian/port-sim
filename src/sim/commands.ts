@@ -12,6 +12,10 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'setSpeed':
       w.speed = cmd.speed;
       return { ok: true };
+    case 'devShuffleContainers':
+      if (!w.perf) return { ok: false, reason: 'Hanya tersedia di mode uji performa (?perf=1).' };
+      w.perf.shuffle = cmd.enabled;
+      return { ok: true };
     default:
       // The other commands arrive with the systems they belong to.
       return { ok: false, reason: 'Perintah ini belum tersedia.' };

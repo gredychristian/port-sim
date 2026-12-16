@@ -1,3 +1,11 @@
 {
-  "version": 1
+  "version": 1,
+  "lines": [
+    { "id": "lembayung", "name": "Lembayung Lines", "color": "#c8644f", "kodePrefix": "LMB" },
+    { "id": "selatbiru", "name": "Selat Biru Shipping", "color": "#4f7fb8", "kodePrefix": "SLB" },
+    { "id": "arunika", "name": "Arunika Kargo", "color": "#d9a441", "kodePrefix": "ARK" },
+    { "id": "kencana", "name": "Kencana Samudra", "color": "#5e9e6e", "kodePrefix": "KCS" },
+    { "id": "telukjaya", "name": "Teluk Jaya Marine", "color": "#8a6bb0", "kodePrefix": "TLJ" },
+    { "id": "nirwana", "name": "Nirwana Express", "color": "#4fa3a8", "kodePrefix": "NRW" }
+  ]
 }

@@ -78,8 +78,43 @@ export interface Unit {
 
 export type WeatherState = 'calm' | 'rain' | 'storm';
 
+/** Size of one yard slot (GDD 4.3): one 20 ft container plus a little room. */
+export interface YardSlotSize {
+  slotLengthM: number; // along the bays
+  rowWidthM: number; // across the rows
+}
+
+/**
+ * A yard block: a grid of bays x rows, stacked up to a tier.
+ * origin is the outer corner of bay 0, row 0. Bays run in the direction of
+ * rotation (radians, 0 = east, counter-clockwise seen from above). Rows run
+ * 90 degrees to the left of that.
+ */
+export interface YardBlock {
+  id: number;
+  origin: Vec2;
+  rotation: number;
+  bays: number;
+  rows: number;
+  use: ContainerFlow;
+}
+
+/** One fictional shipping line (src/data/shipping-lines.json). */
+export interface ShippingLine {
+  id: string;
+  name: string;
+  color: string; // CSS hex color, used for its containers
+  kodePrefix: string; // 3 letters, start of the container code
+}
+
+export interface ShippingLinesData {
+  version: number;
+  lines: ShippingLine[];
+}
+
 /** src/data/rules.json. More rule numbers are added as their systems are built. */
 export interface RulesData {
   version: number;
   startDate: GameStartDate;
+  yard: YardSlotSize;
 }

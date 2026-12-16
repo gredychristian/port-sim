@@ -24,5 +24,11 @@ createRoot(root).render(
 
 // The seed may come from Math.random() here: only sim/ must be repeatable.
 // Called once at module level (not in a React effect), so StrictMode does
-// not start the game twice.
-void startSim({ mapId: 'surabaya', mode: 'sandbox', seed: Math.floor(Math.random() * 2 ** 31) });
+// not start the game twice. ?perf=1 in the URL opens the perf test (Task 6).
+const perf = new URLSearchParams(window.location.search).get('perf') === '1';
+void startSim({
+  mapId: 'surabaya',
+  mode: 'sandbox',
+  seed: Math.floor(Math.random() * 2 ** 31),
+  perf,
+});

@@ -18,6 +18,15 @@ const MIN_CAMERA_Y_M = 5; // stay above the ground (land top is 2 m)
 const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
 const ROTATE_SPEED = Math.PI / 2; // keyboard rotate, radians per real second
 
+// Start view: looking north over the temporary shoreline (land strip is the
+// southern 2.5 km of the map), so land, sea, and a strip of sky show.
+// Tilt is measured from straight down. With a 50 degree field of view the
+// sky only shows above about 65 degrees: at 55 the far map edge stays at
+// the top of the screen.
+const START_SHORE_Z = MAP_BOUNDS.maxZ - 2500;
+const START_DISTANCE_M = 3000;
+const START_TILT = THREE.MathUtils.degToRad(65);
+
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], // [right, forward]
   KeyS: [0, -1],
@@ -47,13 +56,17 @@ export function createCameraControls(
     RIGHT: THREE.MOUSE.PAN,
   };
 
-  // Start over the middle of the map, tilted, about 3 km away.
-  controls.target.set(
-    (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2,
-    0,
-    (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) / 2,
-  );
-  camera.position.copy(controls.target).add(new THREE.Vector3(0, 2500, 1800));
+  // Camera south of the target (+z), looking north at the shoreline.
+  controls.target.set((MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2, 0, START_SHORE_Z);
+  camera.position
+    .copy(controls.target)
+    .add(
+      new THREE.Vector3(
+        0,
+        START_DISTANCE_M * Math.cos(START_TILT),
+        START_DISTANCE_M * Math.sin(START_TILT),
+      ),
+    );
   controls.update();
 
   // Keys held down right now (by e.code, so it works on any keyboard layout).

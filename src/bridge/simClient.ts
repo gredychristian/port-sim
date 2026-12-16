@@ -11,8 +11,14 @@
 // render/, ui/ and audio/ never talk to the worker directly: they listen
 // here with onSnapshot() / onFullState() and send commands with sendCommand().
 import * as Comlink from 'comlink';
-import type { Command, CommandResult, FullState, SimApi, Snapshot } from '../shared/protocol';
-import type { GameMode } from '../shared/types';
+import type {
+  Command,
+  CommandResult,
+  FullState,
+  SimApi,
+  SimInitOptions,
+  Snapshot,
+} from '../shared/protocol';
 
 type Listener<T> = (value: T) => void;
 
@@ -44,11 +50,7 @@ export function sendCommand(cmd: Command): Promise<CommandResult> {
 }
 
 /** Starts a new game in the worker and begins receiving snapshots. */
-export async function startSim(opts: {
-  mapId: string;
-  mode: GameMode;
-  seed: number;
-}): Promise<FullState> {
+export async function startSim(opts: SimInitOptions): Promise<FullState> {
   // Comlink.proxy() sends a reference instead of a copy: when the worker
   // calls this function, Comlink runs it here on the main thread.
   await sim.subscribe(Comlink.proxy((s: Snapshot) => emit(snapshotListeners, s)));

@@ -1,10 +1,13 @@
 // Scene, camera, lights, and the requestAnimationFrame loop.
 //
 // render/ only draws. It never decides game rules: everything it shows
-// comes from the sim through bridge/ (from Task 6 on). 1 unit = 1 m.
+// comes from the sim through bridge/. 1 unit = 1 m.
 import * as THREE from 'three';
+import { onFullState, onSnapshot } from '../bridge/simClient';
 import { createCameraControls } from './camera';
 import { createFpsCounter, type FpsCounter } from './fps';
+import { createContainerLayer } from './layers/containers';
+import { createMoverLayer } from './layers/movers';
 import { createTerrain } from './layers/terrain';
 
 const SKY_COLOR = 0xdce8f0; // plain light sky
@@ -34,6 +37,15 @@ export function createRenderer(container: HTMLElement): Renderer {
 
   scene.add(createTerrain());
 
+  const containers = createContainerLayer();
+  const movers = createMoverLayer();
+  scene.add(containers.object, movers.object);
+  const stopFullState = onFullState((full) => containers.reset(full));
+  const stopSnapshot = onSnapshot((s) => {
+    containers.applyChanges(s.containerChanges);
+    movers.push(s.movers, performance.now());
+  });
+
   const controls = createCameraControls(camera, renderer.domElement);
   const fps: FpsCounter | null = import.meta.env.DEV ? createFpsCounter(container) : null;
 
@@ -56,6 +68,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     const dt = Math.min((now - last) / 1000, 0.1); // cap after a tab switch
     last = now;
     controls.update(dt);
+    movers.update(now);
     renderer.render(scene, camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
@@ -65,6 +78,8 @@ export function createRenderer(container: HTMLElement): Renderer {
   return {
     dispose() {
       cancelAnimationFrame(frameId);
+      stopFullState();
+      stopSnapshot();
       observer.disconnect();
       controls.dispose();
       fps?.dispose();
