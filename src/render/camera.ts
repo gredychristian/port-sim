@@ -1,3 +1,136 @@
-// Mouse/keyboard camera controls.
-// Placeholder: filled in Task 5.
-export {};
+// Camera controls in the style of Google Earth (GDD 7.2), built on MapControls.
+//
+// Mouse:    scroll = zoom (toward the cursor), right drag = pan,
+//           middle drag = rotate and tilt (Shift + right drag also rotates).
+//           Left click stays free for selecting and building.
+// Keyboard: W A S D = pan, Q / E = rotate.
+//
+// The camera looks at a point on the ground (controls.target). That point
+// is kept inside the map, and the camera never goes below ground.
+import * as THREE from 'three';
+import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { MAP_BOUNDS } from '../shared/geometry';
+
+const MIN_DISTANCE_M = 20; // closest zoom: about one container
+const MAX_DISTANCE_M = 8000; // farthest zoom: city scale (8 km straight down)
+const MAX_TILT = THREE.MathUtils.degToRad(80); // 0 = looking straight down
+const MIN_CAMERA_Y_M = 5; // stay above the ground (land top is 2 m)
+const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
+const ROTATE_SPEED = Math.PI / 2; // keyboard rotate, radians per real second
+
+const PAN_KEYS: Record<string, [number, number]> = {
+  KeyW: [0, 1], // [right, forward]
+  KeyS: [0, -1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0],
+};
+
+export interface CameraControls {
+  update(dtSec: number): void; // call once per frame
+  dispose(): void;
+}
+
+export function createCameraControls(
+  camera: THREE.PerspectiveCamera,
+  dom: HTMLElement,
+): CameraControls {
+  const controls = new MapControls(camera, dom);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.12;
+  controls.zoomToCursor = true;
+  controls.minDistance = MIN_DISTANCE_M;
+  controls.maxDistance = MAX_DISTANCE_M;
+  controls.maxPolarAngle = MAX_TILT;
+  controls.mouseButtons = {
+    LEFT: null, // reserved for select and build
+    MIDDLE: THREE.MOUSE.ROTATE,
+    RIGHT: THREE.MOUSE.PAN,
+  };
+
+  // Start over the middle of the map, tilted, about 3 km away.
+  controls.target.set(
+    (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2,
+    0,
+    (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) / 2,
+  );
+  camera.position.copy(controls.target).add(new THREE.Vector3(0, 2500, 1800));
+  controls.update();
+
+  // Keys held down right now (by e.code, so it works on any keyboard layout).
+  const held = new Set<string>();
+  const isTyping = (t: EventTarget | null) =>
+    t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
+    held.add(e.code);
+  };
+  const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
+  const onBlur = () => held.clear(); // window lost focus: keyup will never come
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onBlur);
+
+  const forward = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const move = new THREE.Vector3();
+  const offset = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  function applyKeys(dt: number) {
+    // Pan along the ground, faster when zoomed out.
+    let r = 0;
+    let f = 0;
+    for (const code of held) {
+      const dir = PAN_KEYS[code];
+      if (dir) {
+        r += dir[0];
+        f += dir[1];
+      }
+    }
+    if (r !== 0 || f !== 0) {
+      camera.getWorldDirection(forward);
+      forward.y = 0;
+      forward.normalize();
+      right.crossVectors(forward, up);
+      const step = camera.position.distanceTo(controls.target) * PAN_SPEED * dt;
+      move.set(0, 0, 0).addScaledVector(right, r).addScaledVector(forward, f);
+      move.normalize().multiplyScalar(step);
+      controls.target.add(move);
+      camera.position.add(move);
+    }
+
+    // Rotate around the target point.
+    const turn = (held.has('KeyQ') ? 1 : 0) - (held.has('KeyE') ? 1 : 0);
+    if (turn !== 0) {
+      offset.subVectors(camera.position, controls.target);
+      offset.applyAxisAngle(up, turn * ROTATE_SPEED * dt);
+      camera.position.copy(controls.target).add(offset);
+    }
+  }
+
+  function keepInside() {
+    // Keep the target point on the map, and move the camera with it.
+    const t = controls.target;
+    const x = THREE.MathUtils.clamp(t.x, MAP_BOUNDS.minX, MAP_BOUNDS.maxX);
+    const z = THREE.MathUtils.clamp(t.z, MAP_BOUNDS.minZ, MAP_BOUNDS.maxZ);
+    camera.position.x += x - t.x;
+    camera.position.z += z - t.z;
+    t.set(x, 0, z);
+    // Never go below ground.
+    if (camera.position.y < MIN_CAMERA_Y_M) camera.position.y = MIN_CAMERA_Y_M;
+  }
+
+  return {
+    update(dt) {
+      applyKeys(dt);
+      controls.update();
+      keepInside();
+    },
+    dispose() {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      controls.dispose();
+    },
+  };
+}

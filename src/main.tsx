@@ -1,11 +1,17 @@
-// Entry point: starts the sim worker (through bridge/) and mounts React.
-// A later task also creates the Three.js renderer (render/) here.
+// Entry point: starts the sim worker (through bridge/), the Three.js
+// renderer (render/, full-screen canvas in #scene), and React (HUD in #root,
+// drawn on top of the canvas).
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { startSim } from './bridge/simClient';
+import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
 import './ui/store'; // starts listening to snapshots before the sim starts
 import './ui/theme.css';
+
+const scene = document.getElementById('scene');
+if (!scene) throw new Error('#scene element not found in index.html');
+createRenderer(scene);
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root element not found in index.html');

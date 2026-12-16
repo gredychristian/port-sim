@@ -6,13 +6,45 @@
 }
 
 html,
-body,
-#root {
+body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font);
+}
+
+/* Full-screen 3D canvas (render/). */
+#scene {
+  position: fixed;
+  inset: 0;
+}
+
+#scene canvas {
+  display: block;
+}
+
+/* React HUD on top of the canvas. Clicks pass through to the canvas,
+   except on HUD elements that set pointer-events: auto. */
+#root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Dev-only FPS counter (render/fps.ts). */
+.fps-counter {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.8);
+  font:
+    12px ui-monospace,
+    monospace;
+  pointer-events: none;
 }
 
 /* ---- HUD top bar ---- */
@@ -29,6 +61,7 @@ body,
   border-radius: 8px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
   user-select: none;
+  pointer-events: auto;
 }
 
 .topbar-time {

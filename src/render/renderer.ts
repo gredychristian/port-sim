@@ -1,3 +1,75 @@
-// Scene, camera, lights, requestAnimationFrame loop.
-// Placeholder: filled in Task 5.
-export {};
+// Scene, camera, lights, and the requestAnimationFrame loop.
+//
+// render/ only draws. It never decides game rules: everything it shows
+// comes from the sim through bridge/ (from Task 6 on). 1 unit = 1 m.
+import * as THREE from 'three';
+import { createCameraControls } from './camera';
+import { createFpsCounter, type FpsCounter } from './fps';
+import { createTerrain } from './layers/terrain';
+
+const SKY_COLOR = 0xdce8f0; // plain light sky
+
+export interface Renderer {
+  dispose(): void;
+}
+
+/** Creates a full-size canvas inside container and starts drawing. */
+export function createRenderer(container: HTMLElement): Renderer {
+  // logarithmicDepthBuffer: the view goes from 20 m to over 10 km, which
+  // is too much range for a normal depth buffer (far surfaces would flicker).
+  const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(SKY_COLOR);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 1, 60000);
+
+  // Sun high in the north-east sky plus soft light from all around.
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(0.4, 1, -0.3);
+  scene.add(sun);
+  scene.add(new THREE.HemisphereLight(0xeef4ff, 0x8a8f94, 1.2));
+
+  scene.add(createTerrain());
+
+  const controls = createCameraControls(camera, renderer.domElement);
+  const fps: FpsCounter | null = import.meta.env.DEV ? createFpsCounter(container) : null;
+
+  // Match the canvas to the container size.
+  const resize = () => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (w === 0 || h === 0) return;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  resize();
+
+  let last = performance.now();
+  let frameId = 0;
+  const frame = (now: number) => {
+    const dt = Math.min((now - last) / 1000, 0.1); // cap after a tab switch
+    last = now;
+    controls.update(dt);
+    renderer.render(scene, camera);
+    fps?.frame(now);
+    frameId = requestAnimationFrame(frame);
+  };
+  frameId = requestAnimationFrame(frame);
+
+  return {
+    dispose() {
+      cancelAnimationFrame(frameId);
+      observer.disconnect();
+      controls.dispose();
+      fps?.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+    },
+  };
+}
