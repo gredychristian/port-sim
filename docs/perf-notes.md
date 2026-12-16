@@ -18,8 +18,8 @@ Uji performa minggu 1 (GDD 8.2, `docs/architecture.md` bagian 14 Tugas 6).
 
 | Tanggal | Perangkat (CPU, GPU) | Browser | Resolusi | Jauh | Dekat | Acak | Catatan |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| 2026-12-16 | belum dicatat | belum dicatat | belum dicatat | belum diukur | belum diukur | 60 | 20.000 container, 200 truk, acak 50 container/detik aktif |
 
 ## Kesimpulan
 
-Belum ada hasil.
+Skenario Acak mencapai 60 FPS, jauh di atas target 30 FPS. Batas jumlah objek di GDD 8.2 tidak perlu diturunkan. Skenario Jauh dan Dekat serta detail perangkat belum dicatat.
