@@ -3,11 +3,21 @@
 // drawn on top of the canvas).
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { startSim } from './bridge/simClient';
+import { AudioBus } from './audio/bus';
+import { connectAudio } from './audio/routes';
+import { onSnapshot, startSim } from './bridge/simClient';
 import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
 import './ui/store'; // starts listening to snapshots before the sim starts
 import './ui/theme.css';
+
+// Sounds for sim events. Browsers allow sound only after the first click
+// or key press, so the AudioContext is made then.
+const audio = new AudioBus();
+connectAudio(audio, onSnapshot);
+for (const type of ['pointerdown', 'keydown'] as const) {
+  window.addEventListener(type, () => audio.unlock(), { once: true });
+}
 
 const scene = document.getElementById('scene');
 if (!scene) throw new Error('#scene element not found in index.html');

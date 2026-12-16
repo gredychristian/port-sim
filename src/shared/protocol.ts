@@ -16,7 +16,6 @@ import type {
   Vec2,
   WeatherState,
   YardBlock,
-  YardSlotSize,
 } from './types';
 import type { GameStartDate } from './time';
 
@@ -111,7 +110,6 @@ export interface FullState {
   money: number;
   reputation: number;
   shippingLines: ShippingLine[]; // container colors
-  yardSlot: YardSlotSize;
   yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];

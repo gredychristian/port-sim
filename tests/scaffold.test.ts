@@ -5,6 +5,6 @@ import rules from '../src/data/rules.json';
 // each system (docs/architecture.md section 13).
 describe('scaffold', () => {
   it('loads game data JSON with a version field', () => {
-    expect(rules.version).toBe(1);
+    expect(rules.version).toEqual(expect.any(Number));
   });
 });

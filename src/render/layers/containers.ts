@@ -4,6 +4,8 @@
 // call; each copy only has its own matrix (position, rotation, height) and
 // color. All containers arrive once from getFullState() (reset), after
 // that only the changes from each snapshot (applyChanges).
+// pick() finds the container under the cursor; the selected one is drawn
+// in a highlight color (setHighlight).
 import * as THREE from 'three';
 import type { ContainerChange, FullState } from '../../shared/protocol';
 import {
@@ -13,16 +15,11 @@ import {
   HIGH_CUBE_HEIGHT_M,
   yardSlotCenter,
 } from '../../shared/geometry';
-import type {
-  Container,
-  ContainerLoc,
-  ContainerSize,
-  YardBlock,
-  YardSlotSize,
-} from '../../shared/types';
+import type { Container, ContainerLoc, ContainerSize, YardBlock } from '../../shared/types';
 import { LAND_HEIGHT_M } from './terrain';
 
 const FALLBACK_COLOR = new THREE.Color(0x888888);
+const HIGHLIGHT_COLOR = new THREE.Color(0xffe14d); // selected container
 const SIZES: ContainerSize[] = [20, 40];
 
 /** One InstancedMesh for one container size, plus which container uses which instance. */
@@ -64,6 +61,19 @@ class InstancePool {
     this.mesh.setMatrixAt(i, matrix);
     this.mesh.setColorAt(i, color);
     this.markDirty();
+  }
+
+  /** Changes only the color of this container's instance, if it has one. */
+  setColor(id: number, color: THREE.Color): void {
+    const i = this.index.get(id);
+    if (i === undefined) return;
+    this.mesh.setColorAt(i, color);
+    this.markDirty();
+  }
+
+  /** Container id drawn by this instance, if any. */
+  idAt(instanceId: number): number | undefined {
+    return this.ids[instanceId];
   }
 
   /** Removes the instance: the last instance moves into its place. */
@@ -113,6 +123,8 @@ class InstancePool {
   }
 
   private markDirty(): void {
+    // Raycasts use the bounding sphere; recompute it on the next pick.
+    this.mesh.boundingSphere = null;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
@@ -122,6 +134,10 @@ export interface ContainerLayer {
   object: THREE.Object3D;
   reset(full: FullState): void;
   applyChanges(changes: ContainerChange[]): void;
+  /** Id of the nearest container hit by the ray, or null. */
+  pick(raycaster: THREE.Raycaster): number | null;
+  /** Draws this container (or none, with null) in the highlight color. */
+  setHighlight(id: number | null): void;
 }
 
 export function createContainerLayer(): ContainerLayer {
@@ -140,10 +156,13 @@ export function createContainerLayer(): ContainerLayer {
   }
 
   // What the layer knows about the world (from the full state).
-  let slot: YardSlotSize = { slotLengthM: 6.1, rowWidthM: 2.5 };
   const blocks = new Map<number, YardBlock>();
   const lineColors = new Map<string, THREE.Color>();
   const containers = new Map<number, Container>();
+  let highlighted: number | null = null;
+
+  const colorOf = (c: Container) =>
+    c.id === highlighted ? HIGHLIGHT_COLOR : (lineColors.get(c.lineId) ?? FALLBACK_COLOR);
 
   // Reused to avoid creating objects per container.
   const matrix = new THREE.Matrix4();
@@ -162,19 +181,18 @@ export function createContainerLayer(): ContainerLayer {
       return;
     }
     const height = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
-    const p = yardSlotCenter(block, slot, loc.bay, loc.row, c.size);
+    const p = yardSlotCenter(block, loc.bay, loc.row, c.size);
     pos.set(p.x, LAND_HEIGHT_M + (loc.tier - 1) * CONTAINER_HEIGHT_M + height / 2, p.z);
     rot.setFromAxisAngle(up, block.rotation);
     scale.set(1, height / CONTAINER_HEIGHT_M, 1);
     matrix.compose(pos, rot, scale);
-    pool.set(c.id, matrix, lineColors.get(c.lineId) ?? FALLBACK_COLOR);
+    pool.set(c.id, matrix, colorOf(c));
   }
 
   return {
     object: group,
 
     reset(full) {
-      slot = full.yardSlot;
       blocks.clear();
       for (const b of full.yardBlocks) blocks.set(b.id, b);
       lineColors.clear();
@@ -203,6 +221,27 @@ export function createContainerLayer(): ContainerLayer {
           containers.delete(ch.id);
           pools[c.size].remove(ch.id);
         }
+      }
+    },
+
+    pick(raycaster) {
+      for (const hit of raycaster.intersectObject(group, true)) {
+        if (hit.instanceId === undefined) continue;
+        for (const pool of Object.values(pools)) {
+          if (pool.mesh !== hit.object) continue;
+          const id = pool.idAt(hit.instanceId);
+          if (id !== undefined) return id;
+        }
+      }
+      return null;
+    },
+
+    setHighlight(id) {
+      const old = highlighted;
+      highlighted = id;
+      for (const changed of [old, id]) {
+        const c = changed === null ? undefined : containers.get(changed);
+        if (c) pools[c.size].setColor(c.id, colorOf(c));
       }
     },
   };

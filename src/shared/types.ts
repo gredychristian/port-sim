@@ -18,8 +18,9 @@ export type ContainerFlow = 'import' | 'export';
 
 /**
  * Where a container is right now.
- * bay is counted in 20 ft slots: a 40 ft container uses two bays in a row,
- * and bay points to the first one. tier 1 = bottom.
+ * bay is counted in 20 ft bays: a 40 ft container uses two bays in a row,
+ * and bay points to the first one. In the yard that first bay is even, so a
+ * 40 ft container fills exactly one 40 ft slot (GDD 4.3). tier 1 = bottom.
  */
 export type ContainerLoc =
   | { at: 'ship'; shipId: number; bay: number; row: number; tier: number }
@@ -78,14 +79,11 @@ export interface Unit {
 
 export type WeatherState = 'calm' | 'rain' | 'storm';
 
-/** Size of one yard slot (GDD 4.3): one 20 ft container plus a little room. */
-export interface YardSlotSize {
-  slotLengthM: number; // along the bays
-  rowWidthM: number; // across the rows
-}
-
 /**
  * A yard block: a grid of bays x rows, stacked up to a tier.
+ * bays is counted in 20 ft bays and is even: two bays make one slot of the
+ * fixed slot grid (GDD 4.3). Each row holds one container size only
+ * (rowSizes). Slot and row sizes are in shared/geometry.ts.
  * origin is the outer corner of bay 0, row 0. Bays run in the direction of
  * rotation (radians, 0 = east, counter-clockwise seen from above). Rows run
  * 90 degrees to the left of that.
@@ -96,8 +94,13 @@ export interface YardBlock {
   rotation: number;
   bays: number;
   rows: number;
+  /** Container size of each row (length = rows): a 20 ft row or a 40 ft row, never mixed. */
+  rowSizes: YardRowSize[];
   use: ContainerFlow;
 }
+
+/** The one container size a yard row holds. */
+export type YardRowSize = ContainerSize;
 
 /** One fictional shipping line (src/data/shipping-lines.json). */
 export interface ShippingLine {
@@ -116,7 +119,6 @@ export interface ShippingLinesData {
 export interface RulesData {
   version: number;
   startDate: GameStartDate;
-  yard: YardSlotSize;
 }
 
 // ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----

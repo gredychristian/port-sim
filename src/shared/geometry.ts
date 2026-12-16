@@ -1,6 +1,6 @@
 // Polygon and overlap checks, used by sim (validation) and render (build preview).
 // The polygon checks are filled in a later task.
-import type { ContainerSize, Vec2, YardBlock, YardSlotSize } from './types';
+import type { ContainerSize, Vec2, YardBlock } from './types';
 
 /** Side of the square play area in meters (docs/architecture.md section 7). */
 export const MAP_SIZE_M = 15000;
@@ -25,21 +25,112 @@ export function angleToDir(angle: number): Vec2 {
   return { x: Math.cos(angle), z: -Math.sin(angle) };
 }
 
+// ---- Yard slots (GDD 4.3, docs/architecture.md section 9.3) ----
+// Each row of a block holds one size only: a 20 ft row or a 40 ft row
+// (YardBlock.rowSizes). The slot grid is fixed and the same for every row:
+// slot length = 2 x 20 ft + a 40 cm gap, 40 cm between slots (pitch about
+// 12.92 m along), 2.84 m between rows. One slot is two bays starting at an
+// even bay (0-1, 2-3, ...). A slot in a 20 ft row holds two 20 ft
+// containers; a slot in a 40 ft row holds one 40 ft container, centered in
+// the slot. Every tier follows the row size, so stacks never shift because
+// of a different container length.
+
+/** Gap between neighbouring containers in the yard, in meters. */
+export const YARD_GAP_M = 0.4;
+/** Bays (20 ft each) in one yard slot. */
+export const BAYS_PER_SLOT = 2;
 /**
- * Ground position of the middle of a container in a yard block.
- * A 40 ft container uses two bays (bay and bay + 1).
+ * Slot pitch along the bays: two 20 ft containers, the gap between them,
+ * and half a gap on each end (one gap to the next slot). About 12.92 m.
  */
+export const YARD_SLOT_LENGTH_M = 2 * CONTAINER_LENGTH_M[20] + 2 * YARD_GAP_M;
+/** Row pitch across the block: one container width plus one gap. About 2.84 m. */
+export const YARD_ROW_WIDTH_M = CONTAINER_WIDTH_M + YARD_GAP_M;
+
+/** Index of the slot that holds this bay. */
+export function yardSlotOf(bay: number): number {
+  return Math.floor(bay / BAYS_PER_SLOT);
+}
+
+/** Middle of a slot along the bays, in meters from the block origin. Same for every row. */
+export function yardSlotMidAlong(slot: number): number {
+  return (slot + 0.5) * YARD_SLOT_LENGTH_M;
+}
+
+/**
+ * True if a container of this size may stand at this bay and row: the row
+ * exists and holds this size, and the bay is valid for it (isYardBayValid).
+ */
+export function isYardPlacementValid(
+  block: Pick<YardBlock, 'bays' | 'rows' | 'rowSizes'>,
+  bay: number,
+  row: number,
+  size: ContainerSize,
+): boolean {
+  if (!Number.isInteger(row) || row < 0 || row >= block.rows) return false;
+  if (block.rowSizes[row] !== size) return false;
+  return isYardBayValid(bay, size, block.bays);
+}
+
+/**
+ * True if a container of this size may start at this bay of a block with
+ * `bays` bays: a 40 ft container needs an even bay (a whole slot), and the
+ * container must stay inside the block.
+ */
+export function isYardBayValid(bay: number, size: ContainerSize, bays: number): boolean {
+  if (!Number.isInteger(bay) || bay < 0) return false;
+  if (size === 40) return bay % BAYS_PER_SLOT === 0 && bay + 1 < bays;
+  return bay < bays;
+}
+
+/** Outer size of a yard block in meters, from its bay and row counts. */
+export function yardBlockSizeM(block: Pick<YardBlock, 'bays' | 'rows'>): {
+  lengthM: number;
+  widthM: number;
+} {
+  return {
+    lengthM: Math.ceil(block.bays / BAYS_PER_SLOT) * YARD_SLOT_LENGTH_M,
+    widthM: block.rows * YARD_ROW_WIDTH_M,
+  };
+}
+
+/**
+ * Where a container sits along the bays, in meters from the block origin.
+ * A 40 ft container is centered in its slot. A 20 ft container sits in the
+ * first half (even bay) or second half (odd bay) of the slot. Assumes the
+ * bay is valid for the size (see isYardBayValid).
+ */
+export function yardAlongSpan(bay: number, size: ContainerSize): { start: number; end: number } {
+  const slotStart = yardSlotOf(bay) * YARD_SLOT_LENGTH_M;
+  if (size === 40) {
+    const start = yardSlotMidAlong(yardSlotOf(bay)) - CONTAINER_LENGTH_M[40] / 2;
+    return { start, end: start + CONTAINER_LENGTH_M[40] };
+  }
+  const len = CONTAINER_LENGTH_M[20];
+  const half = bay % BAYS_PER_SLOT;
+  const start = slotStart + YARD_GAP_M / 2 + half * (len + YARD_GAP_M);
+  return { start, end: start + len };
+}
+
+/** Where a row sits across the block, in meters from the block origin. */
+export function yardAcrossSpan(row: number): { start: number; end: number } {
+  const start = row * YARD_ROW_WIDTH_M + YARD_GAP_M / 2;
+  return { start, end: start + CONTAINER_WIDTH_M };
+}
+
+/** Ground position of the middle of a container in a yard block. */
 export function yardSlotCenter(
   block: YardBlock,
-  slot: YardSlotSize,
   bay: number,
   row: number,
   size: ContainerSize,
 ): Vec2 {
   const along = angleToDir(block.rotation);
   const across = angleToDir(block.rotation + Math.PI / 2);
-  const a = (bay + (size === 40 ? 1 : 0.5)) * slot.slotLengthM;
-  const b = (row + 0.5) * slot.rowWidthM;
+  const s = yardAlongSpan(bay, size);
+  const r = yardAcrossSpan(row);
+  const a = (s.start + s.end) / 2;
+  const b = (r.start + r.end) / 2;
   return {
     x: block.origin.x + along.x * a + across.x * b,
     z: block.origin.z + along.z * a + across.z * b,

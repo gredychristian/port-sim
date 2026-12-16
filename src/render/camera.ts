@@ -1,8 +1,12 @@
 // Camera controls in the style of Google Earth (GDD 7.2), built on MapControls.
+// Temporary mapping, to be re-evaluated at playtest:
 //
-// Mouse:    scroll = zoom (toward the cursor), right drag = pan,
-//           middle drag = rotate and tilt (Shift + right drag also rotates).
-//           Left click stays free for selecting and building.
+// Mouse:    left drag = pan (Shift + left drag rotates, a MapControls default),
+//           left click (moves less than CLICK_THRESHOLD_PX) = select the
+//           object under the cursor (onSelect, see clickDrag.ts),
+//           middle drag = rotate and tilt, scroll = zoom toward the cursor,
+//           right click = deselect (onDeselect). The browser context menu
+//           is off on the canvas.
 // Keyboard: W A S D = pan, Q / E = rotate.
 //
 // The camera looks at a point on the ground (controls.target). That point
@@ -10,6 +14,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MAP_BOUNDS } from '../shared/geometry';
+import { ClickTracker } from './clickDrag';
 
 const MIN_DISTANCE_M = 20; // closest zoom: about one container
 const MAX_DISTANCE_M = 12000; // farthest zoom: the whole 15 x 15 km map fits on screen
@@ -39,9 +44,17 @@ export interface CameraControls {
   dispose(): void;
 }
 
+export interface PointerHandlers {
+  /** Left click without drag, at this canvas position (CSS pixels from the top left). */
+  onSelect?(x: number, y: number): void;
+  /** Right click. */
+  onDeselect?(): void;
+}
+
 export function createCameraControls(
   camera: THREE.PerspectiveCamera,
   dom: HTMLElement,
+  handlers: PointerHandlers = {},
 ): CameraControls {
   const controls = new MapControls(camera, dom);
   controls.enableDamping = true;
@@ -51,9 +64,9 @@ export function createCameraControls(
   controls.maxDistance = MAX_DISTANCE_M;
   controls.maxPolarAngle = MAX_TILT;
   controls.mouseButtons = {
-    LEFT: null, // reserved for select and build
+    LEFT: THREE.MOUSE.PAN, // a press without drag is a click: select (below)
     MIDDLE: THREE.MOUSE.ROTATE,
-    RIGHT: THREE.MOUSE.PAN,
+    RIGHT: null, // right click = deselect (below)
   };
 
   // Camera south of the target (+z), looking north at the shoreline.
@@ -78,10 +91,53 @@ export function createCameraControls(
     held.add(e.code);
   };
   const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
-  const onBlur = () => held.clear(); // window lost focus: keyup will never come
+  const onBlur = () => {
+    held.clear(); // window lost focus: keyup will never come
+    clicks.cancel();
+  };
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
+
+  // Left press: MapControls pans while it moves. ClickTracker decides at
+  // release whether it was a click (select) or a drag (pan only).
+  const clicks = new ClickTracker();
+  const local = (e: PointerEvent) => {
+    const rect = dom.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const p = local(e);
+    clicks.down(e.pointerId, e.button, p.x, p.y);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const p = local(e);
+    clicks.move(e.pointerId, p.x, p.y);
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    const p = local(e);
+    const press = clicks.up(e.pointerId, p.x, p.y);
+    if (press?.result === 'click' && press.button === 0) handlers.onSelect?.(p.x, p.y);
+  };
+  const onPointerCancel = () => clicks.cancel();
+  // Middle press: stop the browser's auto-scroll so the drag can rotate.
+  const onMouseDown = (e: MouseEvent) => {
+    if (e.button === 1) e.preventDefault();
+  };
+  // Right click: no browser menu on the canvas, just deselect.
+  const onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+    handlers.onDeselect?.();
+  };
+  dom.addEventListener('pointerdown', onPointerDown);
+  // On the window: MapControls captures the pointer, and a drag may end
+  // outside the canvas.
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+  dom.addEventListener('mousedown', onMouseDown);
+  dom.addEventListener('contextmenu', onContextMenu);
 
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -143,6 +199,12 @@ export function createCameraControls(
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      dom.removeEventListener('mousedown', onMouseDown);
+      dom.removeEventListener('contextmenu', onContextMenu);
       controls.dispose();
     },
   };

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import {
+  BAYS_PER_SLOT,
+  YARD_GAP_M,
+  YARD_SLOT_LENGTH_M,
+  isYardBayValid,
+  isYardPlacementValid,
+  yardAcrossSpan,
+  yardAlongSpan,
+  yardSlotOf,
+} from '../shared/geometry';
 import { MOVER_STRIDE } from '../shared/protocol';
+import type { ContainerLoc } from '../shared/types';
 import { stepWorld } from './clock';
 import {
   PERF_CONTAINERS,
@@ -19,7 +30,7 @@ function perfWorld(seed = 1): World {
 }
 
 /** Checks that every container sits on a real stack: no gaps, no shared slot. */
-function checkYard(w: World): void {
+function checkStacks(w: World): void {
   const taken = new Set<string>();
   for (const s of w.perf!.stacks) {
     expect(s.ids.length).toBeLessThanOrEqual(PERF_MAX_TIER);
@@ -43,6 +54,75 @@ function checkYard(w: World): void {
   }
 }
 
+type YardLoc = Extract<ContainerLoc, { at: 'yard' }>;
+
+/**
+ * Checks the yard rules of GDD 4.3 from the containers alone: one size per
+ * row on every tier (the row size of the block), 40 ft only on an even bay,
+ * no container past a slot edge, and at least 40 cm between neighbours.
+ */
+function checkSlotRules(w: World): void {
+  const blocks = new Map(w.yardBlocks.map((b) => [b.id, b]));
+  const rowSize = new Map<string, number>(); // block:row -> size seen
+  const byRow = new Map<string, { start: number; end: number }[]>(); // tier-1 spans
+  const rows = new Map<number, Set<number>>(); // block -> used rows
+
+  for (const c of w.containers.values()) {
+    expect(c.loc.at).toBe('yard');
+    const loc = c.loc as YardLoc;
+    const block = blocks.get(loc.blockId)!;
+    expect(block.bays % BAYS_PER_SLOT).toBe(0);
+    expect(block.rowSizes).toHaveLength(block.rows);
+    expect(isYardBayValid(loc.bay, c.size, block.bays)).toBe(true);
+    expect(isYardPlacementValid(block, loc.bay, loc.row, c.size)).toBe(true);
+
+    // One size per row, on every tier, and it is the size the row says.
+    expect(c.size).toBe(block.rowSizes[loc.row]);
+    const key = `${loc.blockId}:${loc.row}`;
+    const size = rowSize.get(key);
+    if (size === undefined) rowSize.set(key, c.size);
+    else expect(c.size).toBe(size);
+
+    const slot = yardSlotOf(loc.bay);
+
+    // The container stays inside its slot.
+    const span = yardAlongSpan(loc.bay, c.size);
+    expect(span.start).toBeGreaterThanOrEqual(slot * YARD_SLOT_LENGTH_M);
+    expect(span.end).toBeLessThanOrEqual((slot + 1) * YARD_SLOT_LENGTH_M);
+
+    if (loc.tier === 1) {
+      const rowKey = `${loc.blockId}:${loc.row}`;
+      const list = byRow.get(rowKey) ?? [];
+      list.push(span);
+      byRow.set(rowKey, list);
+      const used = rows.get(loc.blockId) ?? new Set<number>();
+      used.add(loc.row);
+      rows.set(loc.blockId, used);
+    }
+  }
+
+  // 40 cm between containers along a row (inside a slot and between slots).
+  for (const list of byRow.values()) {
+    list.sort((p, q) => p.start - q.start);
+    for (let i = 1; i < list.length; i++) {
+      expect(list[i]!.start - list[i - 1]!.end).toBeGreaterThanOrEqual(YARD_GAP_M - 1e-9);
+    }
+  }
+  // 40 cm between neighbouring rows.
+  for (const used of rows.values()) {
+    for (const row of used) {
+      if (!used.has(row + 1)) continue;
+      const gap = yardAcrossSpan(row + 1).start - yardAcrossSpan(row).end;
+      expect(gap).toBeGreaterThanOrEqual(YARD_GAP_M - 1e-9);
+    }
+  }
+}
+
+function checkYard(w: World): void {
+  checkStacks(w);
+  checkSlotRules(w);
+}
+
 describe('perf test world', () => {
   it('creates exactly 20,000 containers in valid stacks', () => {
     const w = perfWorld();
@@ -50,6 +130,31 @@ describe('perf test world', () => {
     const sizes = new Set([...w.containers.values()].map((c) => c.size));
     expect(sizes).toEqual(new Set([20, 40]));
     checkYard(w);
+  });
+
+  it('never mixes sizes in a row, and uses both 20 ft and 40 ft rows', () => {
+    const w = perfWorld();
+    const sizes = new Map<string, Set<number>>(); // block:row -> sizes in it
+    for (const c of w.containers.values()) {
+      if (c.loc.at !== 'yard') continue;
+      const key = `${c.loc.blockId}:${c.loc.row}`;
+      sizes.set(key, (sizes.get(key) ?? new Set()).add(c.size));
+    }
+    for (const s of sizes.values()) expect(s.size).toBe(1);
+    const rowSizes = w.yardBlocks.flatMap((b) => b.rowSizes);
+    expect(new Set(rowSizes)).toEqual(new Set([20, 40]));
+  });
+
+  it('fills 40 ft slots with one stack and 20 ft slots with two', () => {
+    const w = perfWorld();
+    const slots = new Map<string, number[]>(); // block:row:slot -> bays used
+    for (const s of w.perf!.stacks) {
+      const key = `${s.blockId}:${s.row}:${yardSlotOf(s.bay)}`;
+      slots.set(key, [...(slots.get(key) ?? []), s.bay]);
+      if (s.size === 40) expect(s.bay % BAYS_PER_SLOT).toBe(0);
+    }
+    const shapes = new Set([...slots.values()].map((bays) => bays.length));
+    expect(shapes).toEqual(new Set([1, 2])); // one 40 ft stack or two 20 ft stacks
   });
 
   it('is the same for the same seed', () => {

@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { angleToDir, yardSlotCenter } from './geometry';
+import {
+  BAYS_PER_SLOT,
+  CONTAINER_LENGTH_M,
+  CONTAINER_WIDTH_M,
+  YARD_GAP_M,
+  YARD_ROW_WIDTH_M,
+  YARD_SLOT_LENGTH_M,
+  angleToDir,
+  isYardBayValid,
+  isYardPlacementValid,
+  yardAcrossSpan,
+  yardAlongSpan,
+  yardBlockSizeM,
+  yardSlotCenter,
+  yardSlotMidAlong,
+} from './geometry';
 import type { YardBlock } from './types';
 
-const SLOT = { slotLengthM: 6, rowWidthM: 2.5 };
 const block = (rotation: number): YardBlock => ({
   id: 1,
   origin: { x: 100, z: -200 },
   rotation,
   bays: 10,
   rows: 4,
+  rowSizes: [20, 40, 20, 40],
   use: 'import',
 });
 
@@ -21,22 +36,138 @@ describe('angleToDir', () => {
   });
 });
 
-describe('yardSlotCenter', () => {
-  it('puts a 20 ft container in the middle of its slot', () => {
-    const p = yardSlotCenter(block(0), SLOT, 0, 0, 20);
-    expect(p.x).toBeCloseTo(103); // half a slot east
-    expect(p.z).toBeCloseTo(-201.25); // half a row north
+describe('yard slot constants (GDD 4.3)', () => {
+  it('keeps a 40 cm gap and the slot pitch from the GDD', () => {
+    expect(YARD_GAP_M).toBe(0.4);
+    expect(BAYS_PER_SLOT).toBe(2);
+    expect(YARD_SLOT_LENGTH_M).toBeCloseTo(12.92, 2);
+    expect(YARD_ROW_WIDTH_M).toBeCloseTo(2.84, 2);
   });
 
-  it('puts a 40 ft container across two bays', () => {
-    const p = yardSlotCenter(block(0), SLOT, 2, 1, 40);
-    expect(p.x).toBeCloseTo(100 + 3 * 6);
-    expect(p.z).toBeCloseTo(-200 - 1.5 * 2.5);
+  it('fits one 40 ft or two 20 ft containers in a slot', () => {
+    expect(CONTAINER_LENGTH_M[40]).toBeLessThan(YARD_SLOT_LENGTH_M - YARD_GAP_M);
+    expect(2 * CONTAINER_LENGTH_M[20] + 2 * YARD_GAP_M).toBeCloseTo(YARD_SLOT_LENGTH_M);
+  });
+});
+
+describe('isYardBayValid', () => {
+  it('lets a 40 ft container start only at an even bay inside the block', () => {
+    expect(isYardBayValid(0, 40, 10)).toBe(true);
+    expect(isYardBayValid(8, 40, 10)).toBe(true);
+    expect(isYardBayValid(1, 40, 10)).toBe(false); // would cross a slot edge
+    expect(isYardBayValid(10, 40, 10)).toBe(false); // outside the block
+  });
+
+  it('lets a 20 ft container use either half of a slot', () => {
+    expect(isYardBayValid(0, 20, 10)).toBe(true);
+    expect(isYardBayValid(9, 20, 10)).toBe(true);
+    expect(isYardBayValid(10, 20, 10)).toBe(false);
+    expect(isYardBayValid(-1, 20, 10)).toBe(false);
+  });
+});
+
+describe('isYardPlacementValid', () => {
+  it('only allows the row size in a row', () => {
+    const b = block(0); // rows: 20, 40, 20, 40
+    expect(isYardPlacementValid(b, 0, 0, 20)).toBe(true);
+    expect(isYardPlacementValid(b, 1, 0, 20)).toBe(true);
+    expect(isYardPlacementValid(b, 0, 0, 40)).toBe(false); // 40 ft in a 20 ft row
+    expect(isYardPlacementValid(b, 2, 1, 40)).toBe(true);
+    expect(isYardPlacementValid(b, 2, 1, 20)).toBe(false); // 20 ft in a 40 ft row
+    expect(isYardPlacementValid(b, 3, 1, 40)).toBe(false); // odd bay
+    expect(isYardPlacementValid(b, 0, 4, 20)).toBe(false); // no such row
+  });
+});
+
+describe('slot grid is the same for 20 ft and 40 ft rows', () => {
+  for (const rotation of [0, Math.PI / 3]) {
+    it(`keeps every slot center in place (rotation ${rotation.toFixed(2)})`, () => {
+      const b = block(rotation);
+      for (let slot = 0; slot < b.bays / BAYS_PER_SLOT; slot++) {
+        const bay = slot * BAYS_PER_SLOT;
+        // Row 0 is a 20 ft row, row 1 a 40 ft row: one row pitch apart.
+        const a = yardSlotCenter(b, bay, 0, 20);
+        const c = yardSlotCenter(b, bay + 1, 0, 20);
+        const mid20 = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
+        const mid40 = yardSlotCenter(b, bay, 1, 40);
+        const across = angleToDir(rotation + Math.PI / 2);
+        expect(mid40.x - mid20.x).toBeCloseTo(across.x * YARD_ROW_WIDTH_M);
+        expect(mid40.z - mid20.z).toBeCloseTo(across.z * YARD_ROW_WIDTH_M);
+      }
+    });
+  }
+
+  it('puts the slot middle at the same distance along for both sizes', () => {
+    for (let slot = 0; slot < 5; slot++) {
+      const bay = slot * BAYS_PER_SLOT;
+      const s40 = yardAlongSpan(bay, 40);
+      const a = yardAlongSpan(bay, 20);
+      const b = yardAlongSpan(bay + 1, 20);
+      expect((s40.start + s40.end) / 2).toBeCloseTo(yardSlotMidAlong(slot));
+      expect((a.start + b.end) / 2).toBeCloseTo(yardSlotMidAlong(slot));
+    }
+  });
+});
+
+describe('yardAlongSpan', () => {
+  it('keeps 40 cm between the two 20 ft containers of a slot and the next slot', () => {
+    const a = yardAlongSpan(0, 20);
+    const b = yardAlongSpan(1, 20);
+    const c = yardAlongSpan(2, 20);
+    expect(a.start).toBeCloseTo(YARD_GAP_M / 2);
+    expect(b.start - a.end).toBeCloseTo(YARD_GAP_M);
+    expect(c.start - b.end).toBeCloseTo(YARD_GAP_M);
+    expect(b.end).toBeCloseTo(YARD_SLOT_LENGTH_M - YARD_GAP_M / 2);
+  });
+
+  it('centers a 40 ft container inside its slot', () => {
+    const s = yardAlongSpan(2, 40);
+    expect(s.end - s.start).toBeCloseTo(CONTAINER_LENGTH_M[40]);
+    expect((s.start + s.end) / 2).toBeCloseTo(1.5 * YARD_SLOT_LENGTH_M);
+    expect(s.start).toBeGreaterThan(YARD_SLOT_LENGTH_M); // stays inside slot 1
+    expect(s.end).toBeLessThan(2 * YARD_SLOT_LENGTH_M);
+  });
+});
+
+describe('yardAcrossSpan', () => {
+  it('keeps 40 cm between rows', () => {
+    const a = yardAcrossSpan(0);
+    const b = yardAcrossSpan(1);
+    expect(a.end - a.start).toBeCloseTo(CONTAINER_WIDTH_M);
+    expect(b.start - a.end).toBeCloseTo(YARD_GAP_M);
+  });
+});
+
+describe('yardBlockSizeM', () => {
+  it('measures a block from its slots and rows', () => {
+    const size = yardBlockSizeM({ bays: 10, rows: 4 });
+    expect(size.lengthM).toBeCloseTo(5 * YARD_SLOT_LENGTH_M);
+    expect(size.widthM).toBeCloseTo(4 * YARD_ROW_WIDTH_M);
+  });
+});
+
+describe('yardSlotCenter', () => {
+  const L = YARD_SLOT_LENGTH_M;
+  const W = YARD_ROW_WIDTH_M;
+  const L20 = CONTAINER_LENGTH_M[20];
+
+  it('puts a 20 ft container in its half of the slot', () => {
+    const p = yardSlotCenter(block(0), 0, 0, 20);
+    expect(p.x).toBeCloseTo(100 + YARD_GAP_M / 2 + L20 / 2); // east along the bays
+    expect(p.z).toBeCloseTo(-200 - W / 2); // half a row north
+    const q = yardSlotCenter(block(0), 1, 0, 20);
+    expect(q.x - p.x).toBeCloseTo(L20 + YARD_GAP_M);
+  });
+
+  it('puts a 40 ft container in the middle of its slot', () => {
+    const p = yardSlotCenter(block(0), 2, 1, 40);
+    expect(p.x).toBeCloseTo(100 + 1.5 * L);
+    expect(p.z).toBeCloseTo(-200 - 1.5 * W);
   });
 
   it('follows the block rotation', () => {
-    const p = yardSlotCenter(block(Math.PI / 2), SLOT, 0, 0, 20);
-    expect(p.x).toBeCloseTo(100 - 1.25); // rows go west when bays go north
-    expect(p.z).toBeCloseTo(-203);
+    const p = yardSlotCenter(block(Math.PI / 2), 0, 0, 40);
+    expect(p.x).toBeCloseTo(100 - W / 2); // rows go west when bays go north
+    expect(p.z).toBeCloseTo(-200 - L / 2);
   });
 });

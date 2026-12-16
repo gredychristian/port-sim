@@ -3,6 +3,7 @@
 // render/ only draws. It never decides game rules: everything it shows
 // comes from the sim through bridge/. 1 unit = 1 m.
 import * as THREE from 'three';
+import { getSelectedId, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import { createCameraControls } from './camera';
 import { createFpsCounter, type FpsCounter } from './fps';
@@ -49,13 +50,31 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     terrain.setMap(full.map);
     containers.reset(full);
+    setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
     containers.applyChanges(s.containerChanges);
     movers.push(s.movers, performance.now());
   });
 
-  const controls = createCameraControls(camera, renderer.domElement);
+  // Selection: left click picks the object under the cursor, right click
+  // clears it. Only containers can be picked so far; more layers add
+  // their own pick() here later (vehicles, cranes, ships, structures).
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const pickAt = (x: number, y: number): number | null => {
+    const el = renderer.domElement;
+    ndc.set((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    return containers.pick(raycaster);
+  };
+  containers.setHighlight(getSelectedId());
+  const stopSelection = onSelection((id) => containers.setHighlight(id));
+
+  const controls = createCameraControls(camera, renderer.domElement, {
+    onSelect: (x, y) => setSelectedId(pickAt(x, y)), // empty spot: deselect
+    onDeselect: () => setSelectedId(null),
+  });
   const fps: FpsCounter | null = import.meta.env.DEV ? createFpsCounter(container) : null;
 
   // Match the canvas to the container size.
@@ -89,6 +108,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       cancelAnimationFrame(frameId);
       stopFullState();
       stopSnapshot();
+      stopSelection();
       observer.disconnect();
       controls.dispose();
       terrain.dispose();

@@ -88,7 +88,6 @@ export function createSimApi(): SimApi {
         money: w.money,
         reputation: w.reputation,
         shippingLines: lines.lines,
-        yardSlot: rules.yard,
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
         ships: [],

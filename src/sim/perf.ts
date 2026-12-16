@@ -3,6 +3,9 @@
 //
 // 1. Fills yard blocks on the temporary land strip with 20,000 containers
 //    (20 ft and 40 ft, stacks up to tier 5). Sent once via getFullState().
+//    Blocks follow the yard rule of GDD 4.3: each row is a 20 ft row or a
+//    40 ft row, on the same fixed slot grid. A slot holds two 20 ft stacks
+//    or one 40 ft stack (centered), and the row size never changes.
 // 2. Drives 200 boxes (stand-ins for trucks) around a ring. Their positions
 //    go out in every snapshot as a Float32Array.
 // 3. When switched on, moves 50 random containers per real second. The
@@ -10,22 +13,27 @@
 //
 // The numbers below belong to this test only, not to the game rules, so
 // they are not in src/data/.
-import { MAP_SIZE_M } from '../shared/geometry';
+import { BAYS_PER_SLOT, MAP_SIZE_M, yardBlockSizeM } from '../shared/geometry';
 import { MOVER_STRIDE, MoverKind } from '../shared/protocol';
-import type { Container, ContainerSize, ShippingLinesData, Vec2, YardBlock } from '../shared/types';
-import type { RulesData } from '../shared/types';
+import type {
+  Container,
+  ContainerSize,
+  ShippingLinesData,
+  Vec2,
+  YardBlock,
+  YardRowSize,
+} from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
-import rulesJson from '../data/rules.json';
 import { containerCode } from './containerCode';
 import type { World } from './world';
 
-const rules: RulesData = rulesJson;
 const lines: ShippingLinesData = linesJson;
 
 export const PERF_CONTAINERS = 20_000;
 export const PERF_TRUCKS = 200;
 export const PERF_MAX_TIER = 5;
-const BLOCK_BAYS = 40;
+const BLOCK_SLOTS = 20; // 40 ft slots per row
+const BLOCK_BAYS = BLOCK_SLOTS * BAYS_PER_SLOT;
 const BLOCK_ROWS = 6;
 const BLOCK_COLUMNS = 6; // blocks side by side, east to west
 const GAP_ALONG_M = 25; // road between blocks, end to end
@@ -35,7 +43,10 @@ const RING_RADIUS_M = 900; // truck ring around the whole yard
 const TRUCK_SPEED_MS = 8; // game m/s
 const SHUFFLE_PER_REAL_SEC = 50;
 
-/** One stack position: a bay (20 ft) or a pair of bays (40 ft) in one row. */
+/**
+ * One stack position in one row: a 20 ft bay (half a slot) in a 20 ft row,
+ * or a whole slot in a 40 ft row. Its size is the row size and never changes.
+ */
 export interface PerfStack {
   blockId: number;
   bay: number;
@@ -59,30 +70,38 @@ export function setupPerf(w: World): void {
   let made = 0;
 
   while (made < PERF_CONTAINERS) {
+    // One size per row, picked once for the whole row.
+    const rowSizes: YardRowSize[] = [];
+    for (let row = 0; row < BLOCK_ROWS; row++) rowSizes.push(rng.next() < 0.5 ? 40 : 20);
     const block: YardBlock = {
       id: w.nextId++,
       origin: { x: 0, z: 0 }, // placed below, once the block count is known
       rotation: 0,
       bays: BLOCK_BAYS,
       rows: BLOCK_ROWS,
+      rowSizes,
       use: rng.next() < 0.5 ? 'import' : 'export',
     };
     blocks.push(block);
 
     for (let row = 0; row < BLOCK_ROWS; row++) {
-      let bay = 0;
-      while (bay < BLOCK_BAYS) {
-        const size: ContainerSize = bay + 1 < BLOCK_BAYS && rng.next() < 0.5 ? 40 : 20;
-        const stack: PerfStack = { blockId: block.id, bay, row, size, ids: [] };
-        const height = Math.min(rng.int(1, PERF_MAX_TIER + 1), PERF_CONTAINERS - made);
-        for (let tier = 1; tier <= height; tier++) {
-          const c = makeContainer(w, block, stack, tier);
-          w.containers.set(c.id, c);
-          stack.ids.push(c.id);
+      const size = rowSizes[row]!;
+      for (let slot = 0; slot < BLOCK_SLOTS; slot++) {
+        // 40 ft row: one stack at the even bay. 20 ft row: two stacks side
+        // by side (even and odd bay).
+        const first = slot * BAYS_PER_SLOT;
+        const bays = size === 40 ? [first] : [first, first + 1];
+        for (const bay of bays) {
+          const stack: PerfStack = { blockId: block.id, bay, row, size, ids: [] };
+          const height = Math.min(rng.int(1, PERF_MAX_TIER + 1), PERF_CONTAINERS - made);
+          for (let tier = 1; tier <= height; tier++) {
+            const c = makeContainer(w, block, stack, tier);
+            w.containers.set(c.id, c);
+            stack.ids.push(c.id);
+          }
+          made += height;
+          stacks.push(stack);
         }
-        made += height;
-        stacks.push(stack);
-        bay += size === 40 ? 2 : 1;
       }
     }
   }
@@ -118,8 +137,7 @@ function makeContainer(w: World, block: YardBlock, stack: PerfStack, tier: numbe
 
 /** Lays the blocks out in a grid centered on YARD_CENTER. */
 function placeBlocks(blocks: YardBlock[]): void {
-  const lengthM = BLOCK_BAYS * rules.yard.slotLengthM;
-  const widthM = BLOCK_ROWS * rules.yard.rowWidthM;
+  const { lengthM, widthM } = yardBlockSizeM({ bays: BLOCK_BAYS, rows: BLOCK_ROWS });
   const gridRows = Math.ceil(blocks.length / BLOCK_COLUMNS);
   const gridW = BLOCK_COLUMNS * lengthM + (BLOCK_COLUMNS - 1) * GAP_ALONG_M;
   const gridH = gridRows * widthM + (gridRows - 1) * GAP_ACROSS_M;

@@ -215,6 +215,24 @@ Pembagian tugas:
 - **ui** menampilkan angka dan tombol, lalu mengirim perintah. UI tidak pernah mengubah state game secara langsung.
 - **Preview bangunan** (bayangan saat menggambar dermaga) dihitung di thread utama memakai fungsi dari `shared/geometry.ts`, agar terasa instan. Keputusan akhir tetap di sim: bila sim menolak, preview berubah merah dan muncul alasannya.
 
+### Kontrol kamera dan input (sementara, dievaluasi saat playtest)
+
+| Input | Aksi |
+|---|---|
+| Klik kiri lalu seret | Geser peta (pan). |
+| Klik kiri tanpa bergerak (kurang dari 5 px) | Pilih objek di bawah kursor (raycast). Klik di tempat kosong membatalkan pilihan. |
+| Klik tengah (klik scroll) lalu seret | Putar dan miringkan kamera. |
+| Scroll | Zoom ke arah kursor. |
+| Klik kanan | Batalkan pilihan. Menu konteks browser dimatikan di canvas. |
+| W A S D / Q E | Geser / putar kamera. |
+
+Letak kodenya:
+
+- `render/camera.ts` memasang `MapControls` dan semua event mouse dan keyboard.
+- `render/clickDrag.ts` membedakan klik dan seret. File ini tanpa Three.js dan DOM, jadi bisa dites dengan Vitest.
+- `render/renderer.ts` melakukan raycast. Untuk sekarang yang bisa dipilih baru container, dan container terpilih diberi warna sorotan.
+- Pilihan disimpan di `bridge/selection.ts` (`setSelectedId`, `onSelection`), karena `render/` dan `ui/` tidak boleh saling import. Store Zustand menyalinnya ke `selectedId`.
+
 ---
 
 ## 5. Alur pesan antara worker dan thread utama
@@ -664,7 +682,7 @@ Aturan tumpukan:
 - `bay` dihitung dalam satuan 20 ft. Container 40 ft memakai dua bay berurutan, dan `bay` menunjuk bay pertama.
 - `tier` 1 = paling bawah.
 - Container hanya boleh berada di atas container lain dengan ukuran yang sama (tidak melayang).
-- Blok yard dibagi menjadi slot tetap 40 ft (2 TEU), yaitu dua bay berurutan mulai dari bay genap (0–1, 2–3, dan seterusnya). Jumlah slot dan row dihitung otomatis dari luas blok setelah dikurangi jalur alat. Satu slot berisi satu container 40 ft (mulai di bay genap) atau dua container 20 ft berdampingan, tidak dicampur, dan semua tier di atasnya ikut ukuran yang sama. Container tidak boleh melewati batas slot. Celah antar container yang bersebelahan 40 cm, ke samping maupun ke depan-belakang (juga antara dua container 20 ft dalam satu slot), jadi jarak antar pusat slot sekitar 12,92 m memanjang dan 2,84 m melebar (GDD 4.3).
+- Blok yard dibagi menjadi grid slot tetap. Satu slot = dua bay berurutan mulai dari bay genap (0–1, 2–3, dan seterusnya). Jumlah slot dan row dihitung otomatis dari luas blok setelah dikurangi jalur alat. Setiap row dalam blok hanya berisi satu ukuran: row 20 ft atau row 40 ft, tidak boleh dicampur dalam satu row. Grid slot tetap dan sama untuk semua row: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di row 20 ft berisi dua container 20 ft; slot di row 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Semua tier mengikuti ukuran row. Posisi tumpukan tidak pernah bergeser karena beda panjang container. Di data, ukuran tiap row disimpan di `YardBlock.rowSizes`. Container 40 ft memakai bay genap, sedangkan container 20 ft memakai bay genap atau ganjil di slotnya (GDD 4.3).
 
 ### 9.4 Lainnya (singkat)
 

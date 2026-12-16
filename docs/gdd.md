@@ -198,7 +198,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
-3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi slot tetap berukuran 40 ft (2 TEU), lalu menghitung otomatis berapa slot yang muat setelah dikurangi jalur alat. Aturan tumpukan: (a) satu slot hanya berisi satu jenis ukuran, yaitu satu container 40 ft atau dua container 20 ft berdampingan, tidak boleh dicampur; (b) semua tier di atas slot itu ikut ukuran yang sama sampai atas; (c) container tidak boleh melewati batas slot, jadi tidak ada tiga container 20 ft berderet melintasi dua slot. Hasilnya tumpukan selalu lurus dan rapi, tidak menceng. Celah antar container yang bersebelahan di lapangan penumpukan adalah 40 cm, baik ke samping (antar row) maupun ke depan-belakang (antar slot, dan antara dua container 20 ft dalam satu slot). Jadi jarak antar pusat slot sekitar 12,92 m memanjang dan 2,84 m melebar.
+3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Setiap row dalam blok hanya berisi satu ukuran: row 20 ft atau row 40 ft, tidak boleh dicampur dalam satu row. Grid slot tetap dan sama untuk semua row: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di row 20 ft berisi dua container 20 ft; slot di row 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Semua tier mengikuti ukuran row. Posisi tumpukan tidak pernah bergeser karena beda panjang container.
 4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain. MVP jalan lurus, jalan melengkung setelah MVP.
 5. Gedung: ukuran tetap dalam meter, bisa diputar.
 6. Snapping opsional (contoh tiap 1 m dan sudut 15 derajat) agar mudah merapikan.
@@ -327,7 +327,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 ### 7.2 Kamera dan kontrol
 
 1. Kamera dan kontrol seperti Google Earth: zoom dari skala kota sampai skala satu container, putar, dan miringkan.
-2. Mouse: klik kiri pilih dan bangun, klik kanan atau tengah untuk geser dan putar kamera, scroll untuk zoom.
+2. Mouse (sementara, dievaluasi saat playtest): klik kiri lalu seret untuk geser peta, klik kiri tanpa bergerak untuk memilih objek di bawah kursor, klik tengah lalu seret untuk memutar dan memiringkan kamera, scroll untuk zoom ke arah kursor, klik kanan untuk membatalkan pilihan.
 3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3 untuk kecepatan.
 
 ### 7.3 UI dan HUD
