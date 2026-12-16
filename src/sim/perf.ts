@@ -3,16 +3,18 @@
 //
 // 1. Fills yard blocks on the temporary land strip with 20,000 containers
 //    (20 ft and 40 ft, stacks up to tier 5). Sent once via getFullState().
-//    Blocks follow the yard rule of GDD 4.3: each row is a 20 ft row or a
-//    40 ft row, on the same fixed slot grid. A slot holds two 20 ft stacks
-//    or one 40 ft stack (centered), and the row size never changes.
+//    Blocks follow the yard rule of GDD 4.3: each slot lane (the same slot
+//    in every row, one line across the block) is a 20 ft lane or a 40 ft
+//    lane, on the same fixed slot grid. A slot holds two 20 ft stacks or
+//    one 40 ft stack (centered), and the lane size never changes. About
+//    2/3 of the TEU are 40 ft (rules.json containerMix, GDD 3.3).
 // 2. Drives 200 boxes (stand-ins for trucks) around a ring. Their positions
 //    go out in every snapshot as a Float32Array.
 // 3. When switched on, moves 50 random containers per real second. The
 //    moves go out as containerChanges.
 //
 // The numbers below belong to this test only, not to the game rules, so
-// they are not in src/data/.
+// they are not in src/data/. The 40 ft share is a game rule: rules.json.
 import { BAYS_PER_SLOT, MAP_SIZE_M, yardBlockSizeM } from '../shared/geometry';
 import { MOVER_STRIDE, MoverKind } from '../shared/protocol';
 import type {
@@ -20,19 +22,22 @@ import type {
   ContainerSize,
   ShippingLinesData,
   Vec2,
+  RulesData,
   YardBlock,
-  YardRowSize,
+  YardSlotSize,
 } from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
+import rulesJson from '../data/rules.json';
 import { containerCode } from './containerCode';
 import type { World } from './world';
 
 const lines: ShippingLinesData = linesJson;
+const rules: RulesData = rulesJson;
 
 export const PERF_CONTAINERS = 20_000;
 export const PERF_TRUCKS = 200;
 export const PERF_MAX_TIER = 5;
-const BLOCK_SLOTS = 20; // 40 ft slots per row
+const BLOCK_SLOTS = 21; // slots per row (21 lanes split 14 : 7 for a 2/3 share)
 const BLOCK_BAYS = BLOCK_SLOTS * BAYS_PER_SLOT;
 const BLOCK_ROWS = 6;
 const BLOCK_COLUMNS = 6; // blocks side by side, east to west
@@ -44,8 +49,9 @@ const TRUCK_SPEED_MS = 8; // game m/s
 const SHUFFLE_PER_REAL_SEC = 50;
 
 /**
- * One stack position in one row: a 20 ft bay (half a slot) in a 20 ft row,
- * or a whole slot in a 40 ft row. Its size is the row size and never changes.
+ * One stack position in one row: a 20 ft bay (half a slot) in a 20 ft
+ * lane, or a whole slot in a 40 ft lane. Its size is the lane size and
+ * never changes.
  */
 export interface PerfStack {
   blockId: number;
@@ -68,27 +74,26 @@ export function setupPerf(w: World): void {
   const blocks: YardBlock[] = [];
   const stacks: PerfStack[] = [];
   let made = 0;
+  const lanes = { all: 0, of40: 0 }; // slot lanes made so far, for the 40 ft share
 
   while (made < PERF_CONTAINERS) {
-    // One size per row, picked once for the whole row.
-    const rowSizes: YardRowSize[] = [];
-    for (let row = 0; row < BLOCK_ROWS; row++) rowSizes.push(rng.next() < 0.5 ? 40 : 20);
+    const slotSizes = laneSizes(w, lanes);
     const block: YardBlock = {
       id: w.nextId++,
       origin: { x: 0, z: 0 }, // placed below, once the block count is known
       rotation: 0,
       bays: BLOCK_BAYS,
       rows: BLOCK_ROWS,
-      rowSizes,
+      slotSizes,
       use: rng.next() < 0.5 ? 'import' : 'export',
     };
     blocks.push(block);
 
     for (let row = 0; row < BLOCK_ROWS; row++) {
-      const size = rowSizes[row]!;
       for (let slot = 0; slot < BLOCK_SLOTS; slot++) {
-        // 40 ft row: one stack at the even bay. 20 ft row: two stacks side
-        // by side (even and odd bay).
+        // 40 ft lane: one stack at the even bay. 20 ft lane: two stacks
+        // side by side (even and odd bay).
+        const size = slotSizes[slot]!;
         const first = slot * BAYS_PER_SLOT;
         const bays = size === 40 ? [first] : [first, first + 1];
         for (const bay of bays) {
@@ -115,6 +120,26 @@ export function setupPerf(w: World): void {
   }
 
   w.perf = { stacks, trucks, shuffle: false, shuffleDebt: 0 };
+}
+
+/**
+ * Sizes of the slot lanes of one block. A 40 ft lane and a 20 ft lane hold
+ * the same TEU per stack level (one 2 TEU stack vs two 1 TEU stacks), so
+ * the TEU share of 40 ft equals the share of 40 ft lanes. The count is kept
+ * on target across blocks; the order inside a block is shuffled.
+ */
+function laneSizes(w: World, lanes: { all: number; of40: number }): YardSlotSize[] {
+  const share = rules.containerMix.teuShare40ft;
+  const of40 = Math.round(share * (lanes.all + BLOCK_SLOTS)) - lanes.of40;
+  lanes.all += BLOCK_SLOTS;
+  lanes.of40 += of40;
+  const sizes: YardSlotSize[] = [];
+  for (let i = 0; i < BLOCK_SLOTS; i++) sizes.push(i < of40 ? 40 : 20);
+  for (let i = sizes.length - 1; i > 0; i--) {
+    const j = w.rng.int(0, i + 1);
+    [sizes[i], sizes[j]] = [sizes[j]!, sizes[i]!];
+  }
+  return sizes;
 }
 
 function makeContainer(w: World, block: YardBlock, stack: PerfStack, tier: number): Container {

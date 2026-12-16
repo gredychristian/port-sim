@@ -23,7 +23,7 @@ const block = (rotation: number): YardBlock => ({
   rotation,
   bays: 10,
   rows: 4,
-  rowSizes: [20, 40, 20, 40],
+  slotSizes: [20, 40, 20, 40, 20],
   use: 'import',
 });
 
@@ -67,32 +67,35 @@ describe('isYardBayValid', () => {
 });
 
 describe('isYardPlacementValid', () => {
-  it('only allows the row size in a row', () => {
-    const b = block(0); // rows: 20, 40, 20, 40
-    expect(isYardPlacementValid(b, 0, 0, 20)).toBe(true);
-    expect(isYardPlacementValid(b, 1, 0, 20)).toBe(true);
-    expect(isYardPlacementValid(b, 0, 0, 40)).toBe(false); // 40 ft in a 20 ft row
-    expect(isYardPlacementValid(b, 2, 1, 40)).toBe(true);
-    expect(isYardPlacementValid(b, 2, 1, 20)).toBe(false); // 20 ft in a 40 ft row
-    expect(isYardPlacementValid(b, 3, 1, 40)).toBe(false); // odd bay
+  it('only allows the lane size in a slot lane, in every row', () => {
+    const b = block(0); // lanes (slots 0..4): 20, 40, 20, 40, 20
+    for (let row = 0; row < b.rows; row++) {
+      expect(isYardPlacementValid(b, 0, row, 20)).toBe(true);
+      expect(isYardPlacementValid(b, 1, row, 20)).toBe(true);
+      expect(isYardPlacementValid(b, 0, row, 40)).toBe(false); // 40 ft in a 20 ft lane
+      expect(isYardPlacementValid(b, 2, row, 40)).toBe(true);
+      expect(isYardPlacementValid(b, 2, row, 20)).toBe(false); // 20 ft in a 40 ft lane
+      expect(isYardPlacementValid(b, 3, row, 20)).toBe(false);
+    }
+    expect(isYardPlacementValid(b, 3, 0, 40)).toBe(false); // odd bay
     expect(isYardPlacementValid(b, 0, 4, 20)).toBe(false); // no such row
   });
 });
 
-describe('slot grid is the same for 20 ft and 40 ft rows', () => {
+describe('slot center is the same for 20 ft and 40 ft', () => {
   for (const rotation of [0, Math.PI / 3]) {
     it(`keeps every slot center in place (rotation ${rotation.toFixed(2)})`, () => {
       const b = block(rotation);
       for (let slot = 0; slot < b.bays / BAYS_PER_SLOT; slot++) {
-        const bay = slot * BAYS_PER_SLOT;
-        // Row 0 is a 20 ft row, row 1 a 40 ft row: one row pitch apart.
-        const a = yardSlotCenter(b, bay, 0, 20);
-        const c = yardSlotCenter(b, bay + 1, 0, 20);
-        const mid20 = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 };
-        const mid40 = yardSlotCenter(b, bay, 1, 40);
-        const across = angleToDir(rotation + Math.PI / 2);
-        expect(mid40.x - mid20.x).toBeCloseTo(across.x * YARD_ROW_WIDTH_M);
-        expect(mid40.z - mid20.z).toBeCloseTo(across.z * YARD_ROW_WIDTH_M);
+        for (let row = 0; row < b.rows; row++) {
+          const bay = slot * BAYS_PER_SLOT;
+          // The middle of the two 20 ft containers is where a 40 ft one sits.
+          const a = yardSlotCenter(b, bay, row, 20);
+          const c = yardSlotCenter(b, bay + 1, row, 20);
+          const mid40 = yardSlotCenter(b, bay, row, 40);
+          expect((a.x + c.x) / 2).toBeCloseTo(mid40.x);
+          expect((a.z + c.z) / 2).toBeCloseTo(mid40.z);
+        }
       }
     });
   }

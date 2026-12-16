@@ -1,4 +1,5 @@
 {
-  "version": 2,
-  "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 }
+  "version": 3,
+  "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
+  "containerMix": { "teuShare40ft": 0.667 }
 }

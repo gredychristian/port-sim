@@ -26,14 +26,15 @@ export function angleToDir(angle: number): Vec2 {
 }
 
 // ---- Yard slots (GDD 4.3, docs/architecture.md section 9.3) ----
-// Each row of a block holds one size only: a 20 ft row or a 40 ft row
-// (YardBlock.rowSizes). The slot grid is fixed and the same for every row:
-// slot length = 2 x 20 ft + a 40 cm gap, 40 cm between slots (pitch about
-// 12.92 m along), 2.84 m between rows. One slot is two bays starting at an
-// even bay (0-1, 2-3, ...). A slot in a 20 ft row holds two 20 ft
-// containers; a slot in a 40 ft row holds one 40 ft container, centered in
-// the slot. Every tier follows the row size, so stacks never shift because
-// of a different container length.
+// A row runs along the block (the long side of the containers). A slot
+// lane is one line across the block: the same slot in every row. Each lane
+// holds one size only, a 20 ft lane or a 40 ft lane (YardBlock.slotSizes),
+// in every row and tier. The slot grid is fixed and the same for every
+// lane: slot length = 2 x 20 ft + a 40 cm gap, 40 cm between slots (pitch
+// about 12.92 m along), 2.84 m between rows. One slot is two bays starting
+// at an even bay (0-1, 2-3, ...). A slot in a 20 ft lane holds two 20 ft
+// containers; a slot in a 40 ft lane holds one 40 ft container, centered in
+// the slot. Stacks never shift because of a different container length.
 
 /** Gap between neighbouring containers in the yard, in meters. */
 export const YARD_GAP_M = 0.4;
@@ -59,17 +60,18 @@ export function yardSlotMidAlong(slot: number): number {
 
 /**
  * True if a container of this size may stand at this bay and row: the row
- * exists and holds this size, and the bay is valid for it (isYardBayValid).
+ * exists, the bay is valid for the size (isYardBayValid), and the slot lane
+ * of that bay holds this size.
  */
 export function isYardPlacementValid(
-  block: Pick<YardBlock, 'bays' | 'rows' | 'rowSizes'>,
+  block: Pick<YardBlock, 'bays' | 'rows' | 'slotSizes'>,
   bay: number,
   row: number,
   size: ContainerSize,
 ): boolean {
   if (!Number.isInteger(row) || row < 0 || row >= block.rows) return false;
-  if (block.rowSizes[row] !== size) return false;
-  return isYardBayValid(bay, size, block.bays);
+  if (!isYardBayValid(bay, size, block.bays)) return false;
+  return block.slotSizes[yardSlotOf(bay)] === size;
 }
 
 /**

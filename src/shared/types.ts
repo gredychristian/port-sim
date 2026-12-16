@@ -82,8 +82,9 @@ export type WeatherState = 'calm' | 'rain' | 'storm';
 /**
  * A yard block: a grid of bays x rows, stacked up to a tier.
  * bays is counted in 20 ft bays and is even: two bays make one slot of the
- * fixed slot grid (GDD 4.3). Each row holds one container size only
- * (rowSizes). Slot and row sizes are in shared/geometry.ts.
+ * fixed slot grid (GDD 4.3). A slot lane (the same slot in every row, one
+ * line across the block) holds one container size only (slotSizes). Slot
+ * and row sizes are in shared/geometry.ts.
  * origin is the outer corner of bay 0, row 0. Bays run in the direction of
  * rotation (radians, 0 = east, counter-clockwise seen from above). Rows run
  * 90 degrees to the left of that.
@@ -94,13 +95,16 @@ export interface YardBlock {
   rotation: number;
   bays: number;
   rows: number;
-  /** Container size of each row (length = rows): a 20 ft row or a 40 ft row, never mixed. */
-  rowSizes: YardRowSize[];
+  /**
+   * Container size of each slot lane (length = bays / 2, index = slot):
+   * a 20 ft lane or a 40 ft lane, the same in every row and tier.
+   */
+  slotSizes: YardSlotSize[];
   use: ContainerFlow;
 }
 
-/** The one container size a yard row holds. */
-export type YardRowSize = ContainerSize;
+/** The one container size a yard slot lane holds. */
+export type YardSlotSize = ContainerSize;
 
 /** One fictional shipping line (src/data/shipping-lines.json). */
 export interface ShippingLine {
@@ -119,6 +123,9 @@ export interface ShippingLinesData {
 export interface RulesData {
   version: number;
   startDate: GameStartDate;
+  containerMix: {
+    teuShare40ft: number; // part of all TEU in 40 ft containers, 0..1 (GDD 3.3)
+  };
 }
 
 // ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----

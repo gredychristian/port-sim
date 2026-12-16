@@ -11,6 +11,7 @@ import {
 } from '../shared/geometry';
 import { MOVER_STRIDE } from '../shared/protocol';
 import type { ContainerLoc } from '../shared/types';
+import rules from '../data/rules.json';
 import { stepWorld } from './clock';
 import {
   PERF_CONTAINERS,
@@ -58,12 +59,13 @@ type YardLoc = Extract<ContainerLoc, { at: 'yard' }>;
 
 /**
  * Checks the yard rules of GDD 4.3 from the containers alone: one size per
- * row on every tier (the row size of the block), 40 ft only on an even bay,
+ * slot lane (the same slot in every row and tier, the lane size of the
+ * block), 40 ft only on an even bay,
  * no container past a slot edge, and at least 40 cm between neighbours.
  */
 function checkSlotRules(w: World): void {
   const blocks = new Map(w.yardBlocks.map((b) => [b.id, b]));
-  const rowSize = new Map<string, number>(); // block:row -> size seen
+  const laneSize = new Map<string, number>(); // block:slot -> size seen
   const byRow = new Map<string, { start: number; end: number }[]>(); // tier-1 spans
   const rows = new Map<number, Set<number>>(); // block -> used rows
 
@@ -72,18 +74,17 @@ function checkSlotRules(w: World): void {
     const loc = c.loc as YardLoc;
     const block = blocks.get(loc.blockId)!;
     expect(block.bays % BAYS_PER_SLOT).toBe(0);
-    expect(block.rowSizes).toHaveLength(block.rows);
+    expect(block.slotSizes).toHaveLength(block.bays / BAYS_PER_SLOT);
     expect(isYardBayValid(loc.bay, c.size, block.bays)).toBe(true);
     expect(isYardPlacementValid(block, loc.bay, loc.row, c.size)).toBe(true);
 
-    // One size per row, on every tier, and it is the size the row says.
-    expect(c.size).toBe(block.rowSizes[loc.row]);
-    const key = `${loc.blockId}:${loc.row}`;
-    const size = rowSize.get(key);
-    if (size === undefined) rowSize.set(key, c.size);
-    else expect(c.size).toBe(size);
-
+    // One size per slot lane, in every row and tier: the size the lane says.
     const slot = yardSlotOf(loc.bay);
+    expect(c.size).toBe(block.slotSizes[slot]);
+    const key = `${loc.blockId}:${slot}`;
+    const size = laneSize.get(key);
+    if (size === undefined) laneSize.set(key, c.size);
+    else expect(c.size).toBe(size);
 
     // The container stays inside its slot.
     const span = yardAlongSpan(loc.bay, c.size);
@@ -132,17 +133,37 @@ describe('perf test world', () => {
     checkYard(w);
   });
 
-  it('never mixes sizes in a row, and uses both 20 ft and 40 ft rows', () => {
+  it('never mixes sizes in a slot lane across the rows', () => {
     const w = perfWorld();
-    const sizes = new Map<string, Set<number>>(); // block:row -> sizes in it
+    const sizes = new Map<string, Set<number>>(); // block:slot -> sizes in it
     for (const c of w.containers.values()) {
       if (c.loc.at !== 'yard') continue;
-      const key = `${c.loc.blockId}:${c.loc.row}`;
+      const key = `${c.loc.blockId}:${yardSlotOf(c.loc.bay)}`;
       sizes.set(key, (sizes.get(key) ?? new Set()).add(c.size));
     }
     for (const s of sizes.values()) expect(s.size).toBe(1);
-    const rowSizes = w.yardBlocks.flatMap((b) => b.rowSizes);
-    expect(new Set(rowSizes)).toEqual(new Set([20, 40]));
+    const laneSizes = w.yardBlocks.flatMap((b) => b.slotSizes);
+    expect(new Set(laneSizes)).toEqual(new Set([20, 40]));
+  });
+
+  it('keeps the lane sizes after the shuffle', () => {
+    const w = perfWorld();
+    w.perf!.shuffle = true;
+    for (let i = 0; i < 100; i++) perfShuffle(w, 100); // about 500 moves
+    checkSlotRules(w);
+  });
+
+  it('puts about 2/3 of the TEU in 40 ft containers (rules.json)', () => {
+    const w = perfWorld();
+    let teu = 0;
+    let teu40 = 0;
+    for (const c of w.containers.values()) {
+      const t = c.size === 40 ? 2 : 1;
+      teu += t;
+      if (c.size === 40) teu40 += t;
+    }
+    expect(rules.containerMix.teuShare40ft).toBeCloseTo(2 / 3, 2);
+    expect(Math.abs(teu40 / teu - rules.containerMix.teuShare40ft)).toBeLessThan(0.02);
   });
 
   it('fills 40 ft slots with one stack and 20 ft slots with two', () => {

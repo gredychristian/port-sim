@@ -113,6 +113,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 3. **Transshipment**: kapal A, yard, kapal B (tidak lewat gate).
 4. **Container Freight Station (CFS)**: gudang untuk pemeriksaan bea cukai dan bongkar/muat barang LCL (kiriman kecil yang digabung dalam satu container).
 5. **Container kosong**: belum ada di MVP. Setelah MVP, lihat 9.1.
+6. **Campuran ukuran**: container 40 ft menyumbang sekitar 2/3 dari total TEU, sisanya 20 ft. Karena satu container 40 ft = 2 TEU, jumlah container 40 ft dan 20 ft kira-kira sama banyak. Angkanya ada di `rules.json` (`containerMix.teuShare40ft`).
 
 ### 3.4 Kapal dan jadwal sandar
 
@@ -198,7 +199,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
-3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Setiap row dalam blok hanya berisi satu ukuran: row 20 ft atau row 40 ft, tidak boleh dicampur dalam satu row. Grid slot tetap dan sama untuk semua row: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di row 20 ft berisi dua container 20 ft; slot di row 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Semua tier mengikuti ukuran row. Posisi tumpukan tidak pernah bergeser karena beda panjang container.
+3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Istilah: **row** adalah garis memanjang blok, searah panjang container. **Lajur slot** adalah satu garis melintang blok, yaitu slot di posisi memanjang yang sama di semua row. Setiap lajur slot hanya berisi satu ukuran: lajur 20 ft atau lajur 40 ft. Ukuran tidak boleh dicampur dalam satu lajur, jadi bila satu slot di lajur itu berisi 20 ft, slot lain di lajur yang sama juga 20 ft, di semua row dan semua tier. Lajur yang bersebelahan boleh beda ukuran. Grid slot tetap dan sama untuk semua lajur: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di lajur 20 ft berisi dua container 20 ft; slot di lajur 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Posisi tumpukan tidak pernah bergeser karena beda panjang container.
 4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain. MVP jalan lurus, jalan melengkung setelah MVP.
 5. Gedung: ukuran tetap dalam meter, bisa diputar.
 6. Snapping opsional (contoh tiap 1 m dan sudut 15 derajat) agar mudah merapikan.
