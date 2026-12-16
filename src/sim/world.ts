@@ -2,12 +2,14 @@
 // For now it holds the clock, containers, and yard blocks; later tasks add
 // structures, units, ships, and so on.
 import type { ContainerChange, SimEvent, Speed } from '../shared/protocol';
-import type { Container, GameMode, YardBlock } from '../shared/types';
+import type { Container, GameMode, MapPreset, YardBlock } from '../shared/types';
+import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import { Rng } from './rng';
 
 export interface World {
   mapId: string;
+  map: MapPreset | null; // read-only map data; null until the preset is built (tools/build-map)
   mode: GameMode;
   seed: number;
   rng: Rng; // the only source of random numbers in the sim
@@ -27,6 +29,7 @@ export interface World {
 export function createWorld(opts: { mapId: string; mode: GameMode; seed: number }): World {
   return {
     mapId: opts.mapId,
+    map: getMapPreset(opts.mapId),
     mode: opts.mode,
     seed: opts.seed,
     rng: new Rng(opts.seed),

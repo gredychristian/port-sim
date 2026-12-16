@@ -430,8 +430,8 @@ Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai 
 ### Sistem koordinat dunia
 
 - 1 unit Three.js = 1 meter.
-- Titik (0, 0) = pojok barat daya area bermain 10 x 10 km.
-- Sumbu `x` ke timur, sumbu `z` ke selatan (aturan Three.js), sumbu `y` ke atas. Jadi area bermain ada di `x` 0..10000 dan `z` −10000..0.
+- Titik (0, 0) = pojok barat daya area bermain 15 x 15 km (`MAP_SIZE_M` di `shared/geometry.ts`, GDD 4.1).
+- Sumbu `x` ke timur, sumbu `z` ke selatan (aturan Three.js), sumbu `y` ke atas. Jadi area bermain ada di `x` 0..15000 dan `z` −15000..0.
 - Di sim, posisi memakai `Vec2 = { x: number; z: number }` karena daratan dianggap datar. Ketinggian hanya dipakai render (tumpukan container, tinggi crane).
 - Sudut (rotation, heading) dalam radian, 0 = menghadap timur, berputar berlawanan jarum jam dilihat dari atas.
 
@@ -440,25 +440,28 @@ Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai 
 Peta dibuat **sekali** oleh skrip di `tools/build-map/`, bukan saat game berjalan. Hasilnya JSON di `src/data/maps/`.
 
 ```jsonc
-// src/data/maps/surabaya.json (bentuk ringkas)
+// src/data/maps/surabaya.json (bentuk ringkas, tipe MapPreset di shared/types.ts)
 {
+  "version": 1,
   "id": "surabaya",
   "name": "Surabaya",
-  "sizeM": 10000,
-  "origin": { "lat": -7.25, "lon": 112.68 },        // pojok barat daya, untuk atribusi & debug
-  "land": [ [[x, z], [x, z], ...] ],                  // poligon daratan (dari OSM coastline)
+  "sizeM": 15000,
+  "origin": { "lat": -7.25, "lon": 112.63 },        // pojok barat daya, untuk atribusi & debug
+  "land": [ [[x, z], [x, z], ...] ],                  // poligon daratan (dari OSM coastline), tanpa lubang
   "roads": [ { "points": [[x, z], ...], "width": 7 } ],// jalan kota yang sudah ada (tersambung ke gate)
   "depth": {                                          // grid kedalaman laut (dari GEBCO)
     "cellM": 50,
-    "cols": 200,
-    "rows": 200,
-    "valuesDm": "base64 Int16Array, kedalaman dalam desimeter, positif = dalam"
-  },
+    "cols": 300,
+    "rows": 300,
+    "valuesDm": "base64 Int16Array little-endian, kedalaman dalam desimeter, positif = dalam, 0 di darat"
+  },                                                  // baris 0 = tepi utara (z = -sizeM), kolom 0 = tepi barat
   "anchorage": [ { "center": [x, z], "radius": 800 } ],
   "shippingLane": [ [x, z], [x, z], ... ],            // jalur kapal dari tepi peta ke anchorage
   "attribution": [ "© OpenStreetMap contributors (ODbL)", "GEBCO Compilation Group" ]
 }
 ```
+
+Cara membuat dan memperbarui peta (termasuk cara mengunduh data OSM dan GEBCO) ada di `tools/build-map/README.md`. Sim memuat preset lewat `sim/maps.ts` dan mengirimnya sekali di `FullState.map`. Fungsi bantu (baca grid kedalaman, cek titik di darat) ada di `shared/map.ts`. Bila preset belum dibuat, `map` bernilai `null` dan render memakai daratan sementara.
 
 Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
 

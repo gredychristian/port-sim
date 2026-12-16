@@ -9,6 +9,7 @@ import type {
   Container,
   ContainerLoc,
   GameMode,
+  MapPreset,
   ShipState,
   ShippingLine,
   Unit,
@@ -101,6 +102,7 @@ export interface Snapshot {
 /** The whole visible world. Sent once at start or after load. Basic shape for now. */
 export interface FullState {
   mapId: string;
+  map: MapPreset | null; // null when the map preset has not been built yet
   mode: GameMode;
   startDate: GameStartDate; // from rules.json; the HUD adds gameTime to it
   perf: boolean; // perf test mode (?perf=1)

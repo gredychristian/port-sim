@@ -35,12 +35,21 @@ export function createRenderer(container: HTMLElement): Renderer {
   scene.add(sun);
   scene.add(new THREE.HemisphereLight(0xeef4ff, 0x8a8f94, 1.2));
 
-  scene.add(createTerrain());
+  const terrain = createTerrain();
+  scene.add(terrain.object);
 
   const containers = createContainerLayer();
   const movers = createMoverLayer();
   scene.add(containers.object, movers.object);
-  const stopFullState = onFullState((full) => containers.reset(full));
+  const stopFullState = onFullState((full) => {
+    if (!full.map) {
+      console.warn(
+        `Peta "${full.mapId}" belum dibuat: daratan sementara dipakai. Lihat tools/build-map/README.md.`,
+      );
+    }
+    terrain.setMap(full.map);
+    containers.reset(full);
+  });
   const stopSnapshot = onSnapshot((s) => {
     containers.applyChanges(s.containerChanges);
     movers.push(s.movers, performance.now());
@@ -82,6 +91,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       stopSnapshot();
       observer.disconnect();
       controls.dispose();
+      terrain.dispose();
       fps?.dispose();
       renderer.dispose();
       renderer.domElement.remove();

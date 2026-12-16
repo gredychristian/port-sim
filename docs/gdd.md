@@ -179,7 +179,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Site awal yang bisa dipilih: Surabaya dan Batam. Site lain ditambah setelah MVP.
 2. Peta tiap site dibuat sebagai preset dari data nyata: garis pantai dan jalan dari OpenStreetMap (lisensi ODbL, wajib atribusi), kedalaman laut dari GEBCO.
-3. Ukuran area bermain: 10 x 10 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
+3. Ukuran area bermain: 15 x 15 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
 4. Batas area bangun: bangunan harus menempel daratan. Dermaga boleh menjorok ke laut hanya bila tersambung ke darat lewat trestle (jembatan dermaga). Area yang terlalu jauh dari bibir pantai tidak bisa dibangun.
 5. Perluasan lahan (setelah MVP):
    1. Reklamasi: menambah daratan di laut dangkal, mahal dan lama.

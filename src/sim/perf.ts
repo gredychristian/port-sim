@@ -10,6 +10,7 @@
 //
 // The numbers below belong to this test only, not to the game rules, so
 // they are not in src/data/.
+import { MAP_SIZE_M } from '../shared/geometry';
 import { MOVER_STRIDE, MoverKind } from '../shared/protocol';
 import type { Container, ContainerSize, ShippingLinesData, Vec2, YardBlock } from '../shared/types';
 import type { RulesData } from '../shared/types';
@@ -29,7 +30,7 @@ const BLOCK_ROWS = 6;
 const BLOCK_COLUMNS = 6; // blocks side by side, east to west
 const GAP_ALONG_M = 25; // road between blocks, end to end
 const GAP_ACROSS_M = 20; // road between blocks, side by side
-const YARD_CENTER: Vec2 = { x: 5000, z: -1250 }; // middle of the temporary land strip
+const YARD_CENTER: Vec2 = { x: MAP_SIZE_M / 2, z: -1250 }; // middle of the temporary land strip
 const RING_RADIUS_M = 900; // truck ring around the whole yard
 const TRUCK_SPEED_MS = 8; // game m/s
 const SHUFFLE_PER_REAL_SEC = 50;

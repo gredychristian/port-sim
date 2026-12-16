@@ -118,3 +118,49 @@ export interface RulesData {
   startDate: GameStartDate;
   yard: YardSlotSize;
 }
+
+// ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----
+// Made once by tools/build-map/, never at game time. Coordinates are local
+// meters: [x, z], x east 0..sizeM, z south -sizeM..0.
+
+/** A point as stored in map JSON: [x, z] in meters. */
+export type MapPoint = [number, number];
+
+/** An existing city road from OpenStreetMap. */
+export interface MapRoad {
+  points: MapPoint[];
+  width: number; // meters
+}
+
+/**
+ * Sea depth grid from GEBCO. Row 0 is the north edge (z = -sizeM) and rows
+ * go south; column 0 is the west edge (x = 0). Cell (col, row) covers
+ * x = col * cellM .. (col + 1) * cellM and z = -sizeM + row * cellM .. + cellM.
+ */
+export interface MapDepthGrid {
+  cellM: number;
+  cols: number;
+  rows: number;
+  /** Base64 of an Int16Array (little-endian), depth in decimeters. Positive = deep, 0 on land. */
+  valuesDm: string;
+}
+
+export interface MapAnchorage {
+  center: MapPoint;
+  radius: number; // meters
+}
+
+export interface MapPreset {
+  version: number;
+  id: string;
+  name: string;
+  sizeM: number; // side of the square play area
+  origin: { lat: number; lon: number }; // south-west corner, for attribution and debugging
+  /** Land polygons (from the OSM coastline). One ring each, no holes, first point not repeated. */
+  land: MapPoint[][];
+  roads: MapRoad[];
+  depth: MapDepthGrid;
+  anchorage: MapAnchorage[];
+  shippingLane: MapPoint[]; // from the map edge to the anchorage
+  attribution: string[]; // shown on screen
+}

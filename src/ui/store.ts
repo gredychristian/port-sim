@@ -12,6 +12,7 @@ import type { GameStartDate } from '../shared/time';
 export interface GameState {
   startDate: GameStartDate | null; // null until the sim has started
   perf: boolean; // perf test mode (?perf=1)
+  attribution: string[]; // map data sources, shown in a corner
   containerCount: number;
   gameTime: number;
   speed: Speed;
@@ -23,6 +24,7 @@ export interface GameState {
 export const useGameStore = create<GameState>()(() => ({
   startDate: null,
   perf: false,
+  attribution: [],
   containerCount: 0,
   gameTime: 0,
   speed: 1,
@@ -38,6 +40,7 @@ onFullState((full) => {
   useGameStore.setState({
     startDate: full.startDate,
     perf: full.perf,
+    attribution: full.map?.attribution ?? [],
     containerCount: full.containers.length,
     gameTime: full.gameTime,
     speed: full.speed,

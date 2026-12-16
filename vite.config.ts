@@ -16,7 +16,7 @@ export default defineConfig(({ command, isPreview }) => ({
     format: 'es',
   },
   test: {
-    include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tests/**/*.test.ts', 'tools/**/*.test.ts'],
     environment: 'node',
   },
 }));

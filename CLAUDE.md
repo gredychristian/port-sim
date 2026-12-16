@@ -63,7 +63,7 @@ Urutan pemanggilan sistem di `step()` sim sudah tetap dan tercatat di `architect
 
 - `sim/` tidak boleh memakai `document`, `window`, Three.js, React, atau `Math.random()`. Semua angka acak lewat `sim/rng.ts` yang memakai seed. State RNG ikut di-save agar game yang di-load berjalan persis sama. ESLint memaksa aturan ini.
 - Semua satuan di kode memakai SI (meter, detik, m/s, ton; uang berupa bilangan bulat). Konversi hanya di `shared/units.ts`, saat membaca JSON atau saat menampilkan angka.
-- Koordinat: 1 unit Three.js = 1 m. Titik (0, 0) adalah pojok barat daya peta 10 x 10 km. Sumbu `x` ke timur, `z` ke selatan (area bermain `z` dari -10000 sampai 0), `y` ke atas. Sim memakai `Vec2 = { x, z }`. Sudut dalam radian, 0 = timur, berlawanan jarum jam dilihat dari atas.
+- Koordinat: 1 unit Three.js = 1 m. Titik (0, 0) adalah pojok barat daya peta 15 x 15 km (`MAP_SIZE_M` di `shared/geometry.ts`). Sumbu `x` ke timur, `z` ke selatan (area bermain `z` dari -15000 sampai 0), `y` ke atas. Sim memakai `Vec2 = { x, z }`. Sudut dalam radian, 0 = timur, berlawanan jarum jam dilihat dari atas.
 - `gameTime` adalah bilangan bulat detik game, bukan `Date`. Tanggal awal ada di `rules.json`.
 - ID objek berasal dari satu penghitung, `world.nextId`.
 - Angka game (spesifikasi, tarif, batas aturan) ditaruh di `src/data/*.json`, tidak ditulis langsung di kode. Tiap file JSON punya field `"version"`, satuan di nama field (`lengthM`, `speedKn`), dan tipe yang cocok di `shared/types.ts`.

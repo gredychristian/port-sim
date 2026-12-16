@@ -73,6 +73,7 @@ export function createSimApi(): SimApi {
       const w = needWorld();
       return {
         mapId: w.mapId,
+        map: w.map,
         mode: w.mode,
         startDate: rules.startDate,
         perf: w.perf !== null,

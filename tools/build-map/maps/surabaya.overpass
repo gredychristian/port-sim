@@ -1,0 +1,12 @@
+/*
+  Query Overpass untuk peta Surabaya (lihat tools/build-map/README.md).
+  Kotak (selatan, barat, utara, timur) = kotak peta ditambah tepi 0,01 derajat.
+  Isi: garis pantai, jalan kota utama, dan area dermaga.
+*/
+[out:json][timeout:180];
+(
+  way["natural"="coastline"](-7.26,112.62,-7.104,112.776);
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary)(_link)?$"](-7.26,112.62,-7.104,112.776);
+  way["man_made"="pier"](-7.26,112.62,-7.104,112.776);
+);
+out geom;

@@ -6,4 +6,7 @@ dist
 !.vscode/extensions.json
 coverage
 
+# Raw OSM and GEBCO downloads for tools/build-map (see its README)
+tools/build-map/input/
+
 *.tsbuildinfo

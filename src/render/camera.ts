@@ -12,7 +12,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MAP_BOUNDS } from '../shared/geometry';
 
 const MIN_DISTANCE_M = 20; // closest zoom: about one container
-const MAX_DISTANCE_M = 8000; // farthest zoom: city scale (8 km straight down)
+const MAX_DISTANCE_M = 12000; // farthest zoom: the whole 15 x 15 km map fits on screen
 const MAX_TILT = THREE.MathUtils.degToRad(80); // 0 = looking straight down
 const MIN_CAMERA_Y_M = 5; // stay above the ground (land top is 2 m)
 const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
