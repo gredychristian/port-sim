@@ -1,0 +1,3 @@
+// Shared data types: Container, Ship, Equipment, ...
+// Placeholder: filled in Task 3.
+export {};
