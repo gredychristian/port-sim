@@ -1,3 +1,19 @@
 // Apply player commands to World.
-// Placeholder: filled in a later task.
-export {};
+//
+// Game commands will be queued and applied at the start of the next sim
+// step (docs/architecture.md section 5). setSpeed is the exception: it
+// controls the clock itself, so it applies at once. Otherwise "resume"
+// could never run while paused, because no steps run when paused.
+import type { Command, CommandResult } from '../shared/protocol';
+import type { World } from './world';
+
+export function applyCommand(w: World, cmd: Command): CommandResult {
+  switch (cmd.type) {
+    case 'setSpeed':
+      w.speed = cmd.speed;
+      return { ok: true };
+    default:
+      // The other commands arrive with the systems they belong to.
+      return { ok: false, reason: 'Perintah ini belum tersedia.' };
+  }
+}

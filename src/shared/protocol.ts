@@ -1,3 +1,120 @@
-// SimApi, Command, Snapshot, SimEvent (docs/architecture.md section 5).
-// Placeholder: filled in Task 3.
-export {};
+// Messages between the sim worker and the main thread (docs/architecture.md section 5).
+//
+// - Command:  main thread -> worker. A player action.
+// - Snapshot: worker -> main thread, about 20 times per real second.
+// - SimEvent: something that happened in the game, carried inside a Snapshot.
+//
+// Comlink turns every SimApi call into a Promise on the main thread side.
+import type {
+  Container,
+  ContainerLoc,
+  GameMode,
+  ShipState,
+  Unit,
+  Vec2,
+  WeatherState,
+} from './types';
+import type { GameStartDate } from './time';
+
+/** 0 = pause. 1x = 60 times real time (see time.ts). */
+export type Speed = 0 | 1 | 5 | 10;
+
+/** Player commands. One type per action (discriminated union on `type`). */
+export type Command =
+  | { type: 'setSpeed'; speed: Speed }
+  | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
+  | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
+  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
+  | { type: 'buildRoad'; from: Vec2; to: Vec2; width: number; oneWay: boolean }
+  | { type: 'buildGate'; position: Vec2; rotation: number }
+  | { type: 'demolish'; objectId: number }
+  | { type: 'buyEquipment'; equipmentId: string; count: number }
+  | { type: 'dispatchTug'; shipId: number }
+  | { type: 'acceptContract'; offerId: number }
+  | { type: 'rejectContract'; offerId: number }
+  | { type: 'scheduleService'; unitId: number };
+
+/** The sim's answer to a Command. When rejected, `reason` is shown to the player. */
+export type CommandResult = { ok: true; id?: number } | { ok: false; reason: string };
+
+/** Game events. Used for notifications and sound, never for game logic on the main thread. */
+export type SimEvent =
+  | { type: 'shipArrivedAnchorage'; shipId: number }
+  | { type: 'shipLeftAngry'; shipId: number }
+  | { type: 'shipBerthed'; shipId: number }
+  | { type: 'equipmentDelivered'; unitId: number }
+  | { type: 'breakdown'; unitId: number }
+  | { type: 'accident'; unitId: number }
+  | { type: 'contractOffer'; offerId: number }
+  | { type: 'reputationWarning'; value: number }
+  | { type: 'weatherChanged'; state: WeatherState }
+  | { type: 'pathInvalid'; targetId: number; at: Vec2 }
+  | { type: 'craneMove'; unitId: number } // for sound
+  | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
+
+/** What the renderer needs to draw one ship. There are few ships (<= 20), so plain objects. */
+export interface ShipView {
+  id: number;
+  classId: string;
+  lineId: string;
+  state: ShipState;
+  pos: Vec2;
+  heading: number;
+}
+
+/**
+ * One container that changed since the previous snapshot.
+ * Only changes are sent; the full list comes once from getFullState().
+ */
+export type ContainerChange =
+  | { type: 'add'; container: Container }
+  | { type: 'move'; id: number; loc: ContainerLoc }
+  | { type: 'remove'; id: number };
+
+/** Numbers per moving object in Snapshot.movers: [id, kind, x, z, heading, extra]. */
+export const MOVER_STRIDE = 6;
+
+export interface Snapshot {
+  step: number; // last sim step number
+  gameTime: number; // game seconds since start
+  speed: Speed;
+  money: number;
+  reputation: number; // 0..100
+  // All moving objects packed in one Float32Array, so it can be transferred
+  // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
+  movers: Float32Array;
+  ships: ShipView[];
+  containerChanges: ContainerChange[];
+  events: SimEvent[];
+}
+
+/** The whole visible world. Sent once at start or after load. Basic shape for now. */
+export interface FullState {
+  mapId: string;
+  mode: GameMode;
+  startDate: GameStartDate; // from rules.json; the HUD adds gameTime to it
+  gameTime: number;
+  speed: Speed;
+  money: number;
+  reputation: number;
+  containers: Container[];
+  ships: ShipView[];
+  units: Unit[];
+}
+
+/** Details for the inspector panel. Basic shape for now. */
+export interface InspectInfo {
+  objectId: number;
+  title: string;
+  fields: { label: string; value: string | number }[];
+}
+
+export interface SimApi {
+  init(opts: { mapId: string; mode: GameMode; seed: number }): Promise<void>;
+  subscribe(onSnapshot: (s: Snapshot) => void): void; // wrapped in Comlink.proxy by the caller
+  command(cmd: Command): Promise<CommandResult>;
+  getFullState(): Promise<FullState>; // once at start or after load
+  inspect(objectId: number): Promise<InspectInfo>; // details for the right-hand panel
+  save(): Promise<string>; // save JSON (section 10)
+  load(json: string): Promise<void>;
+}

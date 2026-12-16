@@ -12,9 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Game simulasi terminal container berbasis browser (TypeScript strict, Vite, Three.js, React, Zustand, Comlink). Di-deploy ke GitHub Pages di `https://gredychristian.github.io/port-sim/`.
 
-`docs/architecture.md` adalah acuan teknis utama: bentuk protokol, skema data, format save, tick loop, dan daftar tugas minggu 1 (bagian 14). Baca bagian yang relevan sebelum membuat sebuah sistem. Aturan game ada di GDD terpisah (tidak ada di repo). Bila berbeda soal aturan game, GDD yang benar. Bila berbeda soal struktur kode, `architecture.md` yang benar. Dokumen proyek, README, dan pesan lint untuk pengguna ditulis dalam bahasa Indonesia.
+`docs/architecture.md` adalah acuan teknis utama: bentuk protokol, skema data, format save, tick loop, dan daftar tugas minggu 1 (bagian 14). Baca bagian yang relevan sebelum membuat sebuah sistem. Aturan game ada di `docs/gdd.md`. Bila berbeda soal aturan game, GDD yang benar. Bila berbeda soal struktur kode, `architecture.md` yang benar. Dokumen proyek, README, dan pesan lint untuk pengguna ditulis dalam bahasa Indonesia.
 
-Kondisi sekarang: baru scaffold. Sebagian besar file di `src/` masih placeholder bertanda `Placeholder: filled in Task N`, yang menunjuk ke tugas yang sesuai di `architecture.md` bagian 14.
+File yang belum dikerjakan masih berupa placeholder bertanda `Placeholder: filled in Task N`. Tanda itu menunjuk ke tugas yang sesuai di `architecture.md` bagian 14.
 
 ## Perintah
 

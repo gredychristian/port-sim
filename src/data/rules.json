@@ -1,3 +1,4 @@
 {
-  "version": 1
+  "version": 1,
+  "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 }
 }

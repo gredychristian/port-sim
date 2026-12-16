@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SECONDS_PER_DAY,
+  SECONDS_PER_HOUR,
+  SIM_DT,
+  TIME_SCALE,
+  formatGameClock,
+  formatGameDate,
+  gameTimeToDate,
+  type GameStartDate,
+} from './time';
+
+const START: GameStartDate = { year: 2027, month: 1, day: 1, hour: 6, minute: 0 };
+
+describe('time', () => {
+  it('uses a fixed 1 second step and 60x scale at 1x', () => {
+    expect(SIM_DT).toBe(1);
+    expect(TIME_SCALE).toBe(60);
+    // 1 game day = 24 real minutes at 1x (GDD 3.2).
+    expect(SECONDS_PER_DAY / TIME_SCALE / 60).toBe(24);
+  });
+
+  it('returns the start date at gameTime 0', () => {
+    expect(gameTimeToDate(0, START)).toEqual({
+      year: 2027,
+      month: 1,
+      day: 1,
+      hour: 6,
+      minute: 0,
+      second: 0,
+    });
+  });
+
+  it('adds game seconds to the start date', () => {
+    const d = gameTimeToDate(90 * 60 + 5, START);
+    expect([d.hour, d.minute, d.second]).toEqual([7, 30, 5]);
+  });
+
+  it('rolls over days, months and years', () => {
+    // 18 hours after 06:00 on 1 Jan is midnight on 2 Jan.
+    expect(gameTimeToDate(18 * SECONDS_PER_HOUR, START)).toMatchObject({ day: 2, hour: 0 });
+    // 31 days later is 1 Feb.
+    expect(gameTimeToDate(31 * SECONDS_PER_DAY, START)).toMatchObject({ month: 2, day: 1 });
+    // 2027 is not a leap year: 365 days later is 1 Jan 2028.
+    expect(gameTimeToDate(365 * SECONDS_PER_DAY, START)).toMatchObject({
+      year: 2028,
+      month: 1,
+      day: 1,
+    });
+  });
+
+  it('formats date and clock for the HUD', () => {
+    const d = gameTimeToDate(31 * SECONDS_PER_DAY + 3 * SECONDS_PER_HOUR + 5 * 60, START);
+    expect(formatGameDate(d)).toBe('1 Feb 2027');
+    expect(formatGameClock(d)).toBe('09:05');
+    expect(formatGameDate(gameTimeToDate(150 * SECONDS_PER_DAY, START))).toBe('31 Mei 2027');
+  });
+});

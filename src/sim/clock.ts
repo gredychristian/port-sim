@@ -1,3 +1,90 @@
-// Game clock, speed, fixed-step loop.
-// Placeholder: filled in Task 4.
-export {};
+// Game clock, speed, and the fixed-step loop (docs/architecture.md section 6).
+//
+// Two kinds of "tick":
+// - A sim step always covers SIM_DT = 1 game second, so the result is the
+//   same on a fast or a slow computer.
+// - The loop wakes up every TICK_MS = 50 real milliseconds, runs the steps
+//   that are owed for the real time that passed, then sends a snapshot.
+//
+// The parts here take the time and the work as parameters (no worker,
+// no timers inside Clock), so they can be tested in Node.
+import type { Speed } from '../shared/protocol';
+import { SIM_DT, TIME_SCALE } from '../shared/time';
+import type { World } from './world';
+
+/** Emergency brake: never run more steps than this in one tick. */
+export const MAX_STEPS_PER_TICK = 200;
+
+/** Real milliseconds between loop ticks, and so between snapshots (20 Hz). */
+export const TICK_MS = 50;
+
+/** Counts how many sim steps are owed for the real time that passed. */
+export class Clock {
+  private debt = 0; // steps owed but not yet run (may be a fraction)
+
+  /** Steps to run now, after realMs real milliseconds at this speed. */
+  stepsFor(realMs: number, speed: Speed): number {
+    // Multiply before dividing so 50 ms at 5x is exactly 15 steps.
+    this.debt += (realMs * TIME_SCALE * speed) / (1000 * SIM_DT);
+    // The tiny epsilon stops float rounding (0.6 + 0.6 + ... = 2.9999...)
+    // from losing a step.
+    const steps = Math.min(Math.floor(this.debt + 1e-9), MAX_STEPS_PER_TICK);
+    this.debt -= steps;
+    // The computer is far behind: drop the debt instead of letting it pile up.
+    if (this.debt > MAX_STEPS_PER_TICK) this.debt = 0;
+    return steps;
+  }
+}
+
+export interface LoopHooks {
+  now(): number; // real time in ms (performance.now() in the worker)
+  getSpeed(): Speed;
+  step(): void; // one sim step
+  afterTick(): void; // send the snapshot
+}
+
+/** The loop: every TICK_MS, run the owed steps, then send a snapshot. */
+export class SimLoop {
+  private clock = new Clock();
+  private last: number;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private hooks: LoopHooks) {
+    this.last = hooks.now();
+  }
+
+  /** One loop pass. Returns the number of steps run. Called by start(), or directly in tests. */
+  tick(): number {
+    const now = this.hooks.now();
+    const steps = this.clock.stepsFor(now - this.last, this.hooks.getSpeed());
+    this.last = now;
+    for (let i = 0; i < steps; i++) this.hooks.step();
+    this.hooks.afterTick();
+    return steps;
+  }
+
+  start(): void {
+    this.stop();
+    this.last = this.hooks.now();
+    const loop = () => {
+      this.tick();
+      this.timer = setTimeout(loop, TICK_MS);
+    };
+    this.timer = setTimeout(loop, TICK_MS);
+  }
+
+  stop(): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+}
+
+/** One sim step of SIM_DT game seconds. */
+export function stepWorld(w: World): void {
+  // Fixed system order (docs/architecture.md section 6). Do not reorder:
+  // the order changes the result. Systems are added here in later tasks:
+  // applyQueuedCommands, weather, ships, tugs, jobs, cranes, vehicles, yard,
+  // gate, deliveries, contracts, maintenance, economy, reputation.
+  w.gameTime += SIM_DT;
+  w.step++;
+}

@@ -14,3 +14,51 @@ body,
   color: var(--fg);
   font-family: var(--font);
 }
+
+/* ---- HUD top bar ---- */
+.topbar {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  user-select: none;
+}
+
+.topbar-time {
+  display: flex;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-clock {
+  font-weight: 600;
+}
+
+.topbar-speed {
+  display: flex;
+  gap: 4px;
+}
+
+.topbar-speed button {
+  min-width: 40px;
+  padding: 4px 8px;
+  border: 1px solid #d4d8dc;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.topbar-speed button.active {
+  background: var(--fg);
+  border-color: var(--fg);
+  color: #fff;
+}
