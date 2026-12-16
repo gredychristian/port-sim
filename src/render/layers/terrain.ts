@@ -5,6 +5,8 @@
 //   small texture made from the depth grid: the deeper, the darker.
 // - Land: the land polygons, raised LAND_HEIGHT_M above the sea.
 // - Roads: flat grey strips just above the land.
+// - Coastline: dark lines around the land, shown only in the design view
+//   (masterplan look, GDD 4.5).
 //
 // Until the map arrives (or when the preset has not been built yet) the
 // old temporary shapes are shown: a plain sea and a grey land strip along
@@ -20,6 +22,7 @@ const DEEP_M = 20; // at this depth and deeper the sea has SEA_COLOR
 const LAND_COLOR = 0x9c9fa3; // concrete grey (GDD 7.1)
 const ROAD_COLOR = 0x5f6368; // darker grey than the land
 const ROAD_LIFT_M = 0.3; // roads float this much above the land (no flicker)
+const COAST_COLOR = 0x2b3035; // coastline in the design view
 
 /** Height of the land top above the sea surface (y = 0), in meters. */
 export const LAND_HEIGHT_M = 2;
@@ -31,6 +34,8 @@ export interface TerrainLayer {
   object: THREE.Group;
   /** Draws the map, or the temporary shapes when map is null. */
   setMap(map: MapPreset | null): void;
+  /** Shows the coastline lines (design view) or hides them (3D view). */
+  setDesignMode(on: boolean): void;
   dispose(): void;
 }
 
@@ -54,9 +59,11 @@ export function createTerrain(): TerrainLayer {
 
   const landMat = new THREE.MeshLambertMaterial({ color: LAND_COLOR });
   const roadMat = new THREE.MeshLambertMaterial({ color: ROAD_COLOR });
+  const coastMat = new THREE.LineBasicMaterial({ color: COAST_COLOR });
+  let designMode = false;
 
   // Meshes that change with the map. Removed and freed on every setMap().
-  let mapMeshes: THREE.Mesh[] = [];
+  let mapMeshes: (THREE.Mesh | THREE.LineSegments)[] = [];
   let depthTexture: THREE.DataTexture | null = null;
 
   const clear = () => {
@@ -72,7 +79,7 @@ export function createTerrain(): TerrainLayer {
     seaMat.needsUpdate = true;
   };
 
-  const add = (mesh: THREE.Mesh, name: string) => {
+  const add = (mesh: THREE.Mesh | THREE.LineSegments, name: string) => {
     mesh.name = name;
     group.add(mesh);
     mapMeshes.push(mesh);
@@ -90,6 +97,11 @@ export function createTerrain(): TerrainLayer {
     seaMat.needsUpdate = true;
     if (map.land.length > 0) add(new THREE.Mesh(landGeometry(map), landMat), 'land');
     if (map.roads.length > 0) add(new THREE.Mesh(roadGeometry(map.roads), roadMat), 'roads');
+    if (map.land.length > 0) {
+      const coast = new THREE.LineSegments(coastGeometry(map), coastMat);
+      coast.visible = designMode;
+      add(coast, 'coastline');
+    }
   };
 
   setMap(null);
@@ -97,12 +109,17 @@ export function createTerrain(): TerrainLayer {
   return {
     object: group,
     setMap,
+    setDesignMode(on) {
+      designMode = on;
+      for (const obj of mapMeshes) if (obj.name === 'coastline') obj.visible = on;
+    },
     dispose() {
       clear();
       seaGeo.dispose();
       seaMat.dispose();
       landMat.dispose();
       roadMat.dispose();
+      coastMat.dispose();
     },
   };
 }
@@ -171,6 +188,22 @@ function landGeometry(map: MapPreset): THREE.BufferGeometry {
   });
   geo.rotateX(-Math.PI / 2); // shape (x, y, depth) -> world (x, depth, -y) = (x, up, z)
   geo.translate(0, LAND_BOTTOM_M, 0);
+  return geo;
+}
+
+/** Every land polygon's edge as a line, just above the land top. */
+function coastGeometry(map: MapPreset): THREE.BufferGeometry {
+  const y = LAND_HEIGHT_M + 0.1;
+  const pos: number[] = [];
+  for (const ring of map.land) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j]!;
+      const [bx, bz] = ring[i]!;
+      pos.push(ax, y, az, bx, y, bz);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   return geo;
 }
 

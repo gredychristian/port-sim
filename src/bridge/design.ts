@@ -1,0 +1,80 @@
+// Design mode state shared by render/ and ui/ (GDD 4.5).
+//
+// render/ and ui/ may not import each other, so they meet here, like the
+// selection in selection.ts:
+// - design mode on/off: set by ui/ (HUD button, key B), render/ swaps to
+//   the 2D top-down view;
+// - plan preview: ui/ owns the plan (Zustand store) and puts here what
+//   render/ must draw;
+// - pointer in the design view: render/ turns a click into a ground point,
+//   ui/ decides what it means (place an object, select one).
+import type { PlanItem } from '../shared/plan';
+import type { Vec2 } from '../shared/types';
+
+type Listener<T> = (value: T) => void;
+
+/** A small value that others can watch. */
+function watchable<T>(initial: T) {
+  let value = initial;
+  const listeners = new Set<Listener<T>>();
+  return {
+    get: () => value,
+    set(next: T) {
+      if (Object.is(next, value)) return;
+      value = next;
+      for (const listener of listeners) listener(next);
+    },
+    on(callback: Listener<T>): () => void {
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+}
+
+// ---- Design mode on/off ----
+
+const mode = watchable(false);
+
+export const isDesignMode = mode.get;
+export const setDesignMode = mode.set;
+/** Calls callback on every switch. Returns a function that stops it. */
+export const onDesignMode = mode.on;
+
+// ---- Plan preview (ui -> render) ----
+
+/** What render/ draws over the design view. */
+export interface PlanPreview {
+  items: readonly PlanItem[];
+  problemKeys: readonly number[]; // plan items with a problem (drawn red)
+  selectedKey: number | null; // selected plan item
+  selectedStructureId: number | null; // selected built structure
+}
+
+const EMPTY_PREVIEW: PlanPreview = {
+  items: [],
+  problemKeys: [],
+  selectedKey: null,
+  selectedStructureId: null,
+};
+
+const preview = watchable<PlanPreview>(EMPTY_PREVIEW);
+
+export const getPlanPreview = preview.get;
+export const setPlanPreview = preview.set;
+export const onPlanPreview = preview.on;
+
+// ---- Pointer in the design view (render -> ui) ----
+
+/** Left click on the map (ground point in meters), or right click (cancel). */
+export type DesignPointer = { type: 'click'; at: Vec2 } | { type: 'cancel' };
+
+const pointerListeners = new Set<Listener<DesignPointer>>();
+
+export function emitDesignPointer(event: DesignPointer): void {
+  for (const listener of pointerListeners) listener(event);
+}
+
+export function onDesignPointer(callback: Listener<DesignPointer>): () => void {
+  pointerListeners.add(callback);
+  return () => pointerListeners.delete(callback);
+}

@@ -4,12 +4,12 @@
 // route cache, meshes) are rebuilt after load.
 //
 // For now the save holds what World already has: clock, seed, RNG state,
-// speed, ID counter, money, and reputation. Later tasks add structures,
+// speed, ID counter, money, reputation, and structures. Later tasks add
 // units, ships, containers, and so on (raise SAVE_VERSION and add a
 // migration when they do). The dev perf test (?perf=1) is not saved:
 // a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
-import type { GameMode } from '../../shared/types';
+import type { GameMode, Structure } from '../../shared/types';
 import { Rng } from '../rng';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
@@ -17,7 +17,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -35,6 +35,7 @@ export interface SaveData {
   nextId: number;
   economy: { money: number };
   reputation: { value: number };
+  structures: Structure[]; // since version 2
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -54,6 +55,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     nextId: w.nextId,
     economy: { money: w.money },
     reputation: { value: w.reputation },
+    structures: w.structures,
   };
 }
 
@@ -73,6 +75,7 @@ export function loadWorld(json: string): World {
   w.nextId = data.nextId;
   w.money = data.economy.money;
   w.reputation = data.reputation.value;
+  w.structures = data.structures;
   return w;
 }
 
@@ -134,7 +137,40 @@ function check(s: RawSave): SaveData {
     nextId: whole(s.nextId, 'nextId', 1),
     economy: { money },
     reputation: { value: rep },
+    structures: Array.isArray(s.structures)
+      ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
+      : bad('structures'),
   };
+}
+
+/** Checks one saved structure and copies its known fields. */
+function checkStructure(v: unknown, field: string): Structure {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const id = isWholeNumber(v.id) && v.id >= 1 ? v.id : bad('.id');
+  const num = (n: unknown, name: string): number =>
+    typeof n === 'number' && Number.isFinite(n) ? n : bad(name);
+  const positive = (n: unknown, name: string): number => {
+    const x = num(n, name);
+    return x > 0 ? x : bad(name);
+  };
+  switch (v.type) {
+    case 'testBox': {
+      const center = isObject(v.center) ? v.center : bad('.center');
+      return {
+        id,
+        type: 'testBox',
+        center: { x: num(center.x, '.center.x'), z: num(center.z, '.center.z') },
+        rotation: num(v.rotation, '.rotation'),
+        lengthM: positive(v.lengthM, '.lengthM'),
+        widthM: positive(v.widthM, '.widthM'),
+      };
+    }
+    default:
+      return bad('.type');
+  }
 }
 
 function isObject(v: unknown): v is RawSave {

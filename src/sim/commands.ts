@@ -1,10 +1,14 @@
 // Apply player commands to World.
 //
 // Game commands will be queued and applied at the start of the next sim
-// step (docs/architecture.md section 5). setSpeed is the exception: it
-// controls the clock itself, so it applies at once. Otherwise "resume"
-// could never run while paused, because no steps run when paused.
+// step (docs/architecture.md section 5). These apply at once instead:
+// - setSpeed controls the clock itself. Otherwise "resume" could never run
+//   while paused, because no steps run when paused.
+// - applyPlan answers with ok or the list of problems, and the player may
+//   approve a plan while the game is paused. The worker runs one thing at a
+//   time, so it still lands between two sim steps, never inside one.
 import type { Command, CommandResult } from '../shared/protocol';
+import { applyPlan } from './build';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -12,6 +16,8 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'setSpeed':
       w.speed = cmd.speed;
       return { ok: true };
+    case 'applyPlan':
+      return applyPlan(w, cmd.plan);
     case 'devShuffleContainers':
       if (!w.perf) return { ok: false, reason: 'Hanya tersedia di mode uji performa (?perf=1).' };
       w.perf.shuffle = cmd.enabled;

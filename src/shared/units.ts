@@ -25,6 +25,17 @@ export function msToKmh(ms: number): number {
   return ms / MS_PER_KMH;
 }
 
+/**
+ * Money for the player to read, with dots between thousands
+ * (50000000 -> "50.000.000"). The game currency is chosen in Task 20,
+ * so there is no currency sign yet.
+ */
+export function formatMoney(amount: number): string {
+  const sign = amount < 0 ? '-' : '';
+  const digits = String(Math.abs(Math.round(amount)));
+  return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 /** TEU (twenty-foot equivalent unit): a 20 ft container is 1 TEU, a 40 ft is 2. */
 export function teu(size: ContainerSize): 1 | 2 {
   return size === 20 ? 1 : 2;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kmhToMs, knotsToMs, msToKmh, msToKnots, teu } from './units';
+import { formatMoney, kmhToMs, knotsToMs, msToKmh, msToKnots, teu } from './units';
 
 describe('units', () => {
   it('converts knots to m/s and back', () => {
@@ -17,5 +17,15 @@ describe('units', () => {
   it('counts TEU by container size', () => {
     expect(teu(20)).toBe(1);
     expect(teu(40)).toBe(2);
+  });
+});
+
+describe('formatMoney', () => {
+  it('puts dots between thousands', () => {
+    expect(formatMoney(0)).toBe('0');
+    expect(formatMoney(999)).toBe('999');
+    expect(formatMoney(1000)).toBe('1.000');
+    expect(formatMoney(50_000_000)).toBe('50.000.000');
+    expect(formatMoney(-1_500_000)).toBe('-1.500.000');
   });
 });

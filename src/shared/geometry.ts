@@ -1,5 +1,5 @@
-// Polygon and overlap checks, used by sim (validation) and render (build preview).
-// The polygon checks are filled in a later task.
+// Polygon and overlap checks, used by sim (validation) and the main thread
+// (build preview, picking in the design mode).
 import type { ContainerSize, Vec2, YardBlock } from './types';
 
 /** Side of the square play area in meters (docs/architecture.md section 7). */
@@ -23,6 +23,109 @@ export const HIGH_CUBE_HEIGHT_M = 2.9;
  */
 export function angleToDir(angle: number): Vec2 {
   return { x: Math.cos(angle), z: -Math.sin(angle) };
+}
+
+// ---- Polygons (build checks in the sim, build preview on the main thread) ----
+
+/**
+ * Corners of a rectangle, in order around it. lengthM runs in the
+ * direction of rotation, widthM 90 degrees to the left of that.
+ */
+export function rectCorners(
+  center: Vec2,
+  rotation: number,
+  lengthM: number,
+  widthM: number,
+): Vec2[] {
+  const a = angleToDir(rotation);
+  const b = angleToDir(rotation + Math.PI / 2);
+  const hl = lengthM / 2;
+  const hw = widthM / 2;
+  const at = (sa: number, sb: number): Vec2 => ({
+    x: center.x + a.x * hl * sa + b.x * hw * sb,
+    z: center.z + a.z * hl * sa + b.z * hw * sb,
+  });
+  return [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
+}
+
+/** True when every point is inside the play area (MAP_BOUNDS), edges included. */
+export function isInsideMap(points: readonly Vec2[]): boolean {
+  return points.every(
+    (p) =>
+      p.x >= MAP_BOUNDS.minX &&
+      p.x <= MAP_BOUNDS.maxX &&
+      p.z >= MAP_BOUNDS.minZ &&
+      p.z <= MAP_BOUNDS.maxZ,
+  );
+}
+
+/** Point in polygon (even-odd rule). The polygon may go around either way. */
+export function pointInPolygon(p: Vec2, poly: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!;
+    const b = poly[j]!;
+    if (a.z > p.z !== b.z > p.z && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Overlap smaller than this (meters) does not count: objects may touch. */
+const TOUCH_EPS_M = 1e-6;
+
+/**
+ * True when two convex polygons overlap with a real area. Polygons that
+ * only touch along an edge or at a corner do not overlap.
+ * Separating axis test: if some edge direction has a gap between the two
+ * shadows (projections), they do not overlap.
+ */
+export function convexPolygonsOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  for (const poly of [a, b]) {
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]!;
+      const q = poly[(i + 1) % poly.length]!;
+      // Normal of edge p -> q, scaled to length 1 so the gap is in meters.
+      const len = Math.hypot(q.x - p.x, q.z - p.z);
+      if (len === 0) continue;
+      const nx = -(q.z - p.z) / len;
+      const nz = (q.x - p.x) / len;
+      const sa = project(a, nx, nz);
+      const sb = project(b, nx, nz);
+      if (sa.max <= sb.min + TOUCH_EPS_M || sb.max <= sa.min + TOUCH_EPS_M) return false;
+    }
+  }
+  return true;
+}
+
+function project(poly: readonly Vec2[], nx: number, nz: number): { min: number; max: number } {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const p of poly) {
+    const d = p.x * nx + p.z * nz;
+    if (d < min) min = d;
+    if (d > max) max = d;
+  }
+  return { min, max };
+}
+
+/**
+ * True when segment a1-a2 and segment b1-b2 cross each other at one point
+ * inside both. Segments that only touch at an end, or lie on one line, do
+ * not count.
+ */
+export function segmentsCross(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): boolean {
+  const d1 = cross(b1, b2, a1);
+  const d2 = cross(b1, b2, a2);
+  const d3 = cross(a1, a2, b1);
+  const d4 = cross(a1, a2, b2);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** Which side of line o -> p the point q is on (sign of the 2D cross product). */
+function cross(o: Vec2, p: Vec2, q: Vec2): number {
+  return (p.x - o.x) * (q.z - o.z) - (p.z - o.z) * (q.x - o.x);
 }
 
 // ---- Yard slots (GDD 4.3, docs/architecture.md section 9.3) ----

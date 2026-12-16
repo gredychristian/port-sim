@@ -2,14 +2,32 @@
 //
 // render/ only draws. It never decides game rules: everything it shows
 // comes from the sim through bridge/. 1 unit = 1 m.
+//
+// Two views share one scene: the 3D view (perspective camera, camera.ts)
+// and the 2D design view (orthographic camera from above, designView.ts).
+// bridge/design.ts says which one is on.
 import * as THREE from 'three';
+import {
+  emitDesignPointer,
+  getPlanPreview,
+  isDesignMode,
+  onDesignMode,
+  onPlanPreview,
+  type PlanPreview,
+} from '../bridge/design';
 import { getSelectedId, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import { createCameraControls } from './camera';
+import { createDesignView } from './designView';
 import { createFpsCounter, type FpsCounter } from './fps';
+import { createBuildPreviewLayer } from './layers/buildPreview';
 import { createContainerLayer } from './layers/containers';
 import { createMoverLayer } from './layers/movers';
+import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
+
+/** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
+const VIEW_HEIGHT_PER_DISTANCE = 2 * Math.tan(THREE.MathUtils.degToRad(25));
 
 const SKY_COLOR = 0xdce8f0; // plain light sky
 
@@ -41,7 +59,10 @@ export function createRenderer(container: HTMLElement): Renderer {
 
   const containers = createContainerLayer();
   const movers = createMoverLayer();
-  scene.add(containers.object, movers.object);
+  const structures = createStructureLayer();
+  const preview = createBuildPreviewLayer();
+  preview.object.visible = false;
+  scene.add(containers.object, movers.object, structures.object, preview.object);
   const stopFullState = onFullState((full) => {
     if (!full.map) {
       console.warn(
@@ -50,12 +71,24 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     terrain.setMap(full.map);
     containers.reset(full);
+    structures.setStructures(full.structures);
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
     containers.applyChanges(s.containerChanges);
+    if (s.structures) structures.setStructures(s.structures);
     movers.push(s.movers, performance.now());
   });
+
+  // Plan of the design mode (from ui/ through bridge/).
+  const showPlan = (p: PlanPreview) => {
+    preview.setPreview(p);
+    const demolish = new Set<number>();
+    for (const item of p.items) if (item.action === 'demolish') demolish.add(item.structureId);
+    structures.setMarks(demolish, p.selectedStructureId);
+  };
+  showPlan(getPlanPreview());
+  const stopPlan = onPlanPreview(showPlan);
 
   // Selection: left click picks the object under the cursor, right click
   // clears it. Only containers can be picked so far; more layers add
@@ -77,6 +110,33 @@ export function createRenderer(container: HTMLElement): Renderer {
   });
   const fps: FpsCounter | null = import.meta.env.DEV ? createFpsCounter(container) : null;
 
+  // 2D design view. Entering starts where the 3D camera looks, at about
+  // the same scale; leaving moves the 3D camera to where the 2D view was.
+  const design = createDesignView(renderer.domElement, container, {
+    onClick: (at) => emitDesignPointer({ type: 'click', at }),
+    onCancel: () => emitDesignPointer({ type: 'cancel' }),
+  });
+  scene.add(design.object);
+  let designOn = false;
+  const setDesign = (on: boolean) => {
+    if (on === designOn) return;
+    designOn = on;
+    if (on) {
+      const view = controls.getView();
+      controls.setEnabled(false);
+      design.enter(view.target, view.distance * VIEW_HEIGHT_PER_DISTANCE);
+    } else {
+      controls.lookAtGround(design.getCenter());
+      design.exit();
+      controls.setEnabled(true);
+    }
+    preview.object.visible = on;
+    terrain.setDesignMode(on);
+    structures.setDesignMode(on);
+  };
+  setDesign(isDesignMode());
+  const stopDesignMode = onDesignMode(setDesign);
+
   // Match the canvas to the container size.
   const resize = () => {
     const w = container.clientWidth;
@@ -85,6 +145,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    // The design camera reads the canvas size itself, every frame.
   };
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -95,9 +156,10 @@ export function createRenderer(container: HTMLElement): Renderer {
   const frame = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1); // cap after a tab switch
     last = now;
-    controls.update(dt);
+    if (designOn) design.update(dt);
+    else controls.update(dt);
     movers.update(now);
-    renderer.render(scene, camera);
+    renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
   };
@@ -109,8 +171,13 @@ export function createRenderer(container: HTMLElement): Renderer {
       stopFullState();
       stopSnapshot();
       stopSelection();
+      stopPlan();
+      stopDesignMode();
       observer.disconnect();
+      design.dispose();
       controls.dispose();
+      structures.dispose();
+      preview.dispose();
       terrain.dispose();
       fps?.dispose();
       renderer.dispose();

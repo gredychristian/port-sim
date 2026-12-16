@@ -244,6 +244,14 @@ Semua pembangunan lewat mode desain (GDD 4.5).
 4. **Tampilan 2D** memakai renderer Three.js yang sama dengan kamera ortografis dari atas dan material datar. Tidak ada canvas kedua.
 5. Durasi pembangunan (setelah MVP) cukup ditambah di sim: struktur dibuat dengan status `underConstruction` sampai waktunya habis. Alur rencana dan Setujui tidak berubah.
 
+Letak kodenya:
+
+- `shared/plan.ts`: tipe `Plan` (objek bangun dan bongkar), `checkPlan` (validasi dan biaya), `shapePolygon`. Bentuk struktur (`StructureShape`, `Structure`) ada di `shared/types.ts`. Harga bangun dan modal awal ada di `rules.json` (`buildCost`, `startingMoney`).
+- `sim/build.ts`: `applyPlan`, dipanggil langsung oleh command `applyPlan` (bukan lewat antrean), agar bisa menjawab daftar kesalahan dan tetap jalan saat pause.
+- `bridge/design.ts`: perantara `render/` dan `ui/`: mode desain nyala atau mati, preview rencana (ui ke render), dan klik di peta 2D (render ke ui).
+- `ui/design.ts` dan `ui/panels/DesignPanel.tsx`: aksi rencana dan panel rencana. Tombol B pindah mode, Escape atau klik kanan kembali ke alat Pilih, Delete = Hapus objek.
+- `render/designView.ts`: kamera ortografis (utara di atas), geser dan zoom, grid 10 m, 100 m, 1 km, dan skala. `render/layers/buildPreview.ts` menggambar rencana, `render/layers/structures.ts` menggambar struktur yang sudah jadi.
+
 ---
 
 ## 5. Alur pesan antara worker dan thread utama
@@ -300,7 +308,10 @@ export type Command =
   | { type: 'rejectContract'; offerId: number }
   | { type: 'scheduleService'; unitId: number };
 
-export type CommandResult = { ok: true; id?: number } | { ok: false; reason: string };
+// applyPlan yang ditolak juga mengisi issues: kesalahan per objek rencana (key) atau untuk seluruh rencana (key null).
+export type CommandResult =
+  | { ok: true; id?: number }
+  | { ok: false; reason: string; issues?: { key: number | null; reason: string }[] };
 
 export interface SimApi {
   init(opts: { mapId: string; mode: 'sandbox' | 'career'; seed: number }): Promise<void>;
@@ -323,6 +334,7 @@ export interface Snapshot {
   movers: Float32Array;
   ships: ShipView[];          // sedikit (≤ 20), cukup objek biasa
   containerChanges: ContainerChange[];  // hanya container yang berubah sejak snapshot lalu
+  structures: Structure[] | null;       // semua struktur, hanya bila berubah; null = tidak berubah
   events: SimEvent[];
 }
 

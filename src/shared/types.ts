@@ -126,7 +126,42 @@ export interface RulesData {
   containerMix: {
     teuShare40ft: number; // part of all TEU in 40 ft containers, 0..1 (GDD 3.3)
   };
+  startingMoney: number; // money at the start of a new game (GDD 4.5)
+  buildCost: BuildCosts;
 }
+
+/**
+ * Build prices, per m² of area or per m of length (rules.json buildCost).
+ * Placeholder numbers until the economy is balanced (Task 20).
+ */
+export interface BuildCosts {
+  testBoxPerM2: number; // test object of the design mode (Task 10)
+}
+
+// ---- Structures (built by the design mode, GDD 4.5) ----
+
+/**
+ * Test object of the design mode: a flat concrete box on land, used to
+ * prove the plan and approve flow before the real build tools exist.
+ * center is the middle of the box; lengthM runs in the direction of
+ * rotation (radians, 0 = east, counter-clockwise seen from above).
+ */
+export interface TestBoxShape {
+  type: 'testBox';
+  center: Vec2;
+  rotation: number;
+  lengthM: number;
+  widthM: number;
+}
+
+/**
+ * The shape of something that can be built. Quays, yard blocks, roads,
+ * and gates join this union with their build tools (Tasks 11 to 13).
+ */
+export type StructureShape = TestBoxShape;
+
+/** A built structure in the world (runtime state, saved). */
+export type Structure = StructureShape & { id: number };
 
 // ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----
 // Made once by tools/build-map/, never at game time. Coordinates are local

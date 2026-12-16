@@ -7,8 +7,10 @@ import type { World } from './world';
 export function buildSnapshot(w: World): Snapshot {
   const events = w.events;
   const containerChanges = w.containerChanges;
+  const structures = w.structuresChanged ? w.structures : null;
   w.events = [];
   w.containerChanges = [];
+  w.structuresChanged = false;
   return {
     step: w.step,
     gameTime: w.gameTime,
@@ -18,6 +20,7 @@ export function buildSnapshot(w: World): Snapshot {
     movers: w.perf ? perfMovers(w) : new Float32Array(0),
     ships: [],
     containerChanges,
+    structures,
     events,
   };
 }

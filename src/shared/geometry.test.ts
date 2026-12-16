@@ -7,8 +7,13 @@ import {
   YARD_ROW_WIDTH_M,
   YARD_SLOT_LENGTH_M,
   angleToDir,
+  convexPolygonsOverlap,
+  isInsideMap,
   isYardBayValid,
   isYardPlacementValid,
+  pointInPolygon,
+  rectCorners,
+  segmentsCross,
   yardAcrossSpan,
   yardAlongSpan,
   yardBlockSizeM,
@@ -172,5 +177,62 @@ describe('yardSlotCenter', () => {
     const p = yardSlotCenter(block(Math.PI / 2), 0, 0, 40);
     expect(p.x).toBeCloseTo(100 - W / 2); // rows go west when bays go north
     expect(p.z).toBeCloseTo(-200 - L / 2);
+  });
+});
+
+describe('polygons', () => {
+  it('puts rectangle corners around the center, length along the rotation', () => {
+    const c = rectCorners({ x: 100, z: -100 }, 0, 40, 10);
+    expect(c).toEqual([
+      { x: 80, z: -95 },
+      { x: 120, z: -95 },
+      { x: 120, z: -105 },
+      { x: 80, z: -105 },
+    ]);
+    // Turned 90 degrees: the length now runs north (-z).
+    const n = rectCorners({ x: 0, z: 0 }, Math.PI / 2, 40, 10);
+    const zs = n.map((p) => p.z);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(40, 9);
+  });
+
+  it('finds points inside a polygon', () => {
+    const r = rectCorners({ x: 0, z: 0 }, 0.3, 40, 10);
+    expect(pointInPolygon({ x: 0, z: 0 }, r)).toBe(true);
+    expect(pointInPolygon({ x: 0, z: 30 }, r)).toBe(false);
+  });
+
+  it('tells overlap from touching and from a gap', () => {
+    const a = rectCorners({ x: 0, z: 0 }, 0, 10, 10);
+    expect(convexPolygonsOverlap(a, rectCorners({ x: 9, z: 0 }, 0, 10, 10))).toBe(true);
+    expect(convexPolygonsOverlap(a, rectCorners({ x: 10, z: 0 }, 0, 10, 10))).toBe(false);
+    expect(convexPolygonsOverlap(a, rectCorners({ x: 10, z: 10 }, 0, 10, 10))).toBe(false);
+    expect(convexPolygonsOverlap(a, rectCorners({ x: 30, z: 0 }, 0, 10, 10))).toBe(false);
+  });
+
+  it('checks the gap along every edge, also for turned rectangles', () => {
+    // A diamond (square turned 45 degrees) next to the corner of a square:
+    // the bounding boxes overlap, the shapes do not.
+    const a = rectCorners({ x: 0, z: 0 }, 0, 10, 10);
+    const diamond = rectCorners({ x: 11, z: 11 }, Math.PI / 4, 10, 10);
+    expect(convexPolygonsOverlap(a, diamond)).toBe(false);
+    expect(convexPolygonsOverlap(a, rectCorners({ x: 8, z: 8 }, Math.PI / 4, 10, 10))).toBe(true);
+  });
+
+  it('finds segments that cross, but not ones that only touch', () => {
+    const p = (x: number, z: number) => ({ x, z });
+    expect(segmentsCross(p(0, 0), p(10, 10), p(0, 10), p(10, 0))).toBe(true);
+    expect(segmentsCross(p(0, 0), p(10, 0), p(10, 0), p(10, 10))).toBe(false);
+    expect(segmentsCross(p(0, 0), p(10, 0), p(0, 1), p(10, 1))).toBe(false);
+  });
+
+  it('checks that all points are inside the play area', () => {
+    expect(
+      isInsideMap([
+        { x: 0, z: 0 },
+        { x: 15000, z: -15000 },
+      ]),
+    ).toBe(true);
+    expect(isInsideMap([{ x: -1, z: -10 }])).toBe(false);
+    expect(isInsideMap([{ x: 10, z: 1 }])).toBe(false);
   });
 });

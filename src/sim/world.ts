@@ -1,11 +1,21 @@
 // World object: the whole game state. Lives only in the worker.
-// For now it holds the clock, containers, and yard blocks; later tasks add
-// structures, units, ships, and so on.
+// For now it holds the clock, money, structures, containers, and yard
+// blocks; later tasks add units, ships, and so on.
 import type { ContainerChange, SimEvent, Speed } from '../shared/protocol';
-import type { Container, GameMode, MapPreset, YardBlock } from '../shared/types';
+import type {
+  Container,
+  GameMode,
+  MapPreset,
+  RulesData,
+  Structure,
+  YardBlock,
+} from '../shared/types';
+import rulesJson from '../data/rules.json';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import { Rng } from './rng';
+
+const rules: RulesData = rulesJson;
 
 export interface World {
   mapId: string;
@@ -16,9 +26,11 @@ export interface World {
   gameTime: number; // whole game seconds since start
   step: number; // number of sim steps run so far
   speed: Speed;
-  money: number; // filled by the economy system later
+  money: number; // whole money units; starts at rules.json startingMoney
   reputation: number; // 0..100, filled by the reputation system later
   nextId: number; // single counter for every object ID
+  structures: Structure[]; // built by the design mode (applyPlan)
+  structuresChanged: boolean; // send all structures in the next snapshot
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
   containerChanges: ContainerChange[]; // since the last snapshot
@@ -36,9 +48,11 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     gameTime: 0,
     step: 0,
     speed: 1, // GDD 3.2: the game starts at 1x
-    money: 0,
+    money: rules.startingMoney,
     reputation: 0,
     nextId: 1,
+    structures: [],
+    structuresChanged: false,
     yardBlocks: [],
     containers: new Map(),
     containerChanges: [],

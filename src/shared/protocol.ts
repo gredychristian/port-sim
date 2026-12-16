@@ -6,17 +6,20 @@
 //
 // Comlink turns every SimApi call into a Promise on the main thread side.
 import type {
+  BuildCosts,
   Container,
   ContainerLoc,
   GameMode,
   MapPreset,
   ShipState,
   ShippingLine,
+  Structure,
   Unit,
   Vec2,
   WeatherState,
   YardBlock,
 } from './types';
+import type { Plan, PlanIssue } from './plan';
 import type { GameStartDate } from './time';
 
 /** 0 = pause. 1x = 60 times real time (see time.ts). */
@@ -25,6 +28,8 @@ export type Speed = 0 | 1 | 5 | 10;
 /** Player commands. One type per action (discriminated union on `type`). */
 export type Command =
   | { type: 'setSpeed'; speed: Speed }
+  // Design mode (GDD 4.5): build and demolish the whole plan at once, or nothing.
+  | { type: 'applyPlan'; plan: Plan }
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
   | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
@@ -39,8 +44,12 @@ export type Command =
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
   | { type: 'devShuffleContainers'; enabled: boolean };
 
-/** The sim's answer to a Command. When rejected, `reason` is shown to the player. */
-export type CommandResult = { ok: true; id?: number } | { ok: false; reason: string };
+/**
+ * The sim's answer to a Command. When rejected, `reason` is shown to the
+ * player; applyPlan also lists the problem of each plan object in `issues`.
+ */
+export type CommandResult =
+  { ok: true; id?: number } | { ok: false; reason: string; issues?: PlanIssue[] };
 
 /** Game events. Used for notifications and sound, never for game logic on the main thread. */
 export type SimEvent =
@@ -95,6 +104,9 @@ export interface Snapshot {
   movers: Float32Array;
   ships: ShipView[];
   containerChanges: ContainerChange[];
+  // All structures, but only when they changed since the previous snapshot
+  // (there are few, and they change rarely). null = no change.
+  structures: Structure[] | null;
   events: SimEvent[];
 }
 
@@ -110,6 +122,8 @@ export interface FullState {
   money: number;
   reputation: number;
   shippingLines: ShippingLine[]; // container colors
+  buildCosts: BuildCosts; // from rules.json, for the design mode's cost preview
+  structures: Structure[];
   yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];

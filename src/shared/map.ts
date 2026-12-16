@@ -1,5 +1,6 @@
 // Helpers for map presets (src/data/maps/*.json). Used by sim (build rules)
 // and render (sea colors). No DOM: atob() also exists in workers and Node.
+import { segmentsCross } from './geometry';
 import type { MapDepthGrid, MapPoint, MapPreset, Vec2 } from './types';
 
 /** Decodes depth.valuesDm into an Int16Array of decimeters (positive = deep). */
@@ -33,6 +34,27 @@ export function depthAtM(map: MapPreset, depthDm: Int16Array, p: Vec2): number {
 /** True when p is inside any land polygon of the map. */
 export function isOnLand(map: MapPreset, p: Vec2): boolean {
   return map.land.some((ring) => pointInRing(p.x, p.z, ring));
+}
+
+/**
+ * True when the whole polygon lies on land: every corner is on land, and
+ * no edge crosses the coastline (so it does not reach over a bay or the
+ * water between two pieces of land).
+ */
+export function isPolygonOnLand(map: MapPreset, poly: readonly Vec2[]): boolean {
+  if (!poly.every((p) => isOnLand(map, p))) return false;
+  for (const ring of map.land) {
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [ax, az] = ring[j]!;
+      const [bx, bz] = ring[i]!;
+      const a = { x: ax, z: az };
+      const b = { x: bx, z: bz };
+      for (let k = 0; k < poly.length; k++) {
+        if (segmentsCross(poly[k]!, poly[(k + 1) % poly.length]!, a, b)) return false;
+      }
+    }
+  }
+  return true;
 }
 
 /**

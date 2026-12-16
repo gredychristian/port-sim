@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDepthDm, depthAtM, isOnLand, pointInRing } from './map';
+import { decodeDepthDm, depthAtM, isOnLand, isPolygonOnLand, pointInRing } from './map';
 import type { MapPoint, MapPreset } from './types';
 
 /** Encodes like tools/build-map does: Int16Array little-endian, then base64. */
@@ -62,5 +62,39 @@ describe('pointInRing and isOnLand', () => {
     expect(pointInRing(150, -50, square)).toBe(false);
     expect(isOnLand(smallMap(), { x: 10, z: -10 })).toBe(true);
     expect(isOnLand(smallMap(), { x: 150, z: -150 })).toBe(false);
+  });
+});
+
+describe('isPolygonOnLand', () => {
+  // A U-shaped piece of land: a bay of water cuts in from the north
+  // between x = 40 and x = 60, down to z = -40.
+  const u: MapPoint[] = [
+    [0, 0],
+    [100, 0],
+    [100, -100],
+    [60, -100],
+    [60, -40],
+    [40, -40],
+    [40, -100],
+    [0, -100],
+  ];
+  const map = { ...smallMap(), land: [u] };
+  const rect = (x1: number, z1: number, x2: number, z2: number) => [
+    { x: x1, z: z1 },
+    { x: x2, z: z1 },
+    { x: x2, z: z2 },
+    { x: x1, z: z2 },
+  ];
+
+  it('accepts a polygon fully on land', () => {
+    expect(isPolygonOnLand(map, rect(10, -10, 90, -30))).toBe(true);
+  });
+
+  it('rejects a polygon with a corner in the water', () => {
+    expect(isPolygonOnLand(map, rect(30, -50, 50, -60))).toBe(false);
+  });
+
+  it('rejects a polygon that reaches over the bay with all corners on land', () => {
+    expect(isPolygonOnLand(map, rect(20, -60, 80, -80))).toBe(false);
   });
 });

@@ -14,6 +14,16 @@ function playedWorld(): World {
   w.nextId = 42;
   w.money = -1_500_000;
   w.reputation = 63;
+  w.structures = [
+    {
+      id: 40,
+      type: 'testBox',
+      center: { x: 1234.5, z: -876.25 },
+      rotation: 0.3,
+      lengthM: 100,
+      widthM: 60,
+    },
+  ];
   return w;
 }
 
@@ -42,6 +52,7 @@ describe('save', () => {
       nextId: 42,
       economy: { money: -1_500_000 },
       reputation: { value: 63 },
+      structures: [{ id: 40, type: 'testBox', lengthM: 100, widthM: 60 }],
     });
     expect(typeof data.gameVersion).toBe('string');
   });
@@ -51,6 +62,20 @@ describe('save', () => {
     const loaded = loadWorld(saveWorld(original, SAVED_AT));
     const take = (w: World) => Array.from({ length: 20 }, () => w.rng.next());
     expect(take(loaded)).toEqual(take(original));
+  });
+
+  it('a loaded game has the same structures', () => {
+    const original = playedWorld();
+    expect(loadWorld(saveWorld(original, SAVED_AT)).structures).toEqual(original.structures);
+  });
+
+  it('loads a version 1 save (before structures) with no structures', () => {
+    const v1 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v1.structures;
+    v1.version = 1;
+    const loaded = loadWorld(JSON.stringify(v1));
+    expect(loaded.structures).toEqual([]);
+    expect(loaded.gameTime).toBe(500);
   });
 
   it('a loaded game keeps running from the saved time', () => {
@@ -90,6 +115,14 @@ describe('load checks the file', () => {
     expect(() => parseSave(withField(good, 'economy', null))).toThrow('"economy"');
     expect(() => parseSave(withField(good, 'reputation', { value: 101 }))).toThrow(
       '"reputation.value"',
+    );
+    expect(() => parseSave(withField(good, 'structures', null))).toThrow('"structures"');
+    const box = JSON.parse(good).structures[0];
+    expect(() => parseSave(withField(good, 'structures', [{ ...box, widthM: 0 }]))).toThrow(
+      '"structures[0].widthM"',
+    );
+    expect(() => parseSave(withField(good, 'structures', [{ ...box, type: 'ufo' }]))).toThrow(
+      '"structures[0].type"',
     );
   });
 });

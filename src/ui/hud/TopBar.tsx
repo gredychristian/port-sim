@@ -1,9 +1,13 @@
-// Top bar of the HUD: game date and clock, plus the speed buttons.
-// Keyboard (GDD UI): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x.
+// Top bar of the HUD: game date and clock, money, the speed buttons, and
+// the switch between the 3D view and the design mode.
+// Keyboard (GDD UI): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
+// B = design mode (handled in ../design.ts).
 import { useEffect } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Speed } from '../../shared/protocol';
 import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/time';
+import { formatMoney } from '../../shared/units';
+import { toggleDesignMode } from '../design';
 import { useGameStore } from '../store';
 
 const SPEEDS: { speed: Speed; label: string; title: string }[] = [
@@ -46,6 +50,8 @@ export function TopBar() {
   const startDate = useGameStore((s) => s.startDate);
   const gameTime = useGameStore((s) => s.gameTime);
   const speed = useGameStore((s) => s.speed);
+  const money = useGameStore((s) => s.money);
+  const designMode = useGameStore((s) => s.designMode);
   useSpeedKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
@@ -55,6 +61,9 @@ export function TopBar() {
       <div className="topbar-time">
         <span>{date ? formatGameDate(date) : '…'}</span>
         <span className="topbar-clock">{date ? formatGameClock(date) : '--:--'}</span>
+      </div>
+      <div className="topbar-money" title="Uang">
+        {startDate ? formatMoney(money) : '…'}
       </div>
       <div className="topbar-speed" role="group" aria-label="Kecepatan">
         {SPEEDS.map((s) => (
@@ -70,6 +79,15 @@ export function TopBar() {
           </button>
         ))}
       </div>
+      <button
+        type="button"
+        className={designMode ? 'topbar-design active' : 'topbar-design'}
+        aria-pressed={designMode}
+        title="Pindah antara tampilan 3D dan mode desain (tombol B)"
+        onClick={toggleDesignMode}
+      >
+        {designMode ? 'Tampilan 3D' : 'Mode desain'}
+      </button>
     </div>
   );
 }

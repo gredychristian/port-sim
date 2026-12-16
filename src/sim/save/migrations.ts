@@ -11,8 +11,9 @@ export type RawSave = Record<string, unknown>;
 export type Migration = (save: RawSave) => RawSave;
 
 export const migrations: Record<number, Migration> = {
-  // Example for the future:
-  // 1: (s) => ({ ...s, version: 2, weather: s.weather ?? { state: 'calm', until: 0 } }),
+  // Version 2 (Task 10, design mode): structures built by applyPlan.
+  // Older saves had none.
+  1: (s) => ({ ...s, version: 2, structures: [] }),
 };
 
 /** Runs the migrations from the save's version up to target. */

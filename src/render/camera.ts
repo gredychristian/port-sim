@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MAP_BOUNDS } from '../shared/geometry';
+import type { Vec2 } from '../shared/types';
 import { ClickTracker } from './clickDrag';
 import { SmoothZoom, wheelToZoom } from './wheelZoom';
 
@@ -43,6 +44,12 @@ const PAN_KEYS: Record<string, [number, number]> = {
 
 export interface CameraControls {
   update(dtSec: number): void; // call once per frame
+  /** Off while the 2D design view is shown: no mouse or keyboard input. */
+  setEnabled(on: boolean): void;
+  /** Ground point the camera looks at, and the camera's distance to it. */
+  getView(): { target: Vec2; distance: number };
+  /** Slides the camera (same angle and distance) so it looks at this ground point. */
+  lookAtGround(p: Vec2): void;
   dispose(): void;
 }
 
@@ -86,12 +93,14 @@ export function createCameraControls(
     );
   controls.update();
 
+  let enabled = true;
+
   // Keys held down right now (by e.code, so it works on any keyboard layout).
   const held = new Set<string>();
   const isTyping = (t: EventTarget | null) =>
     t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
+    if (!enabled || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
     held.add(e.code);
   };
   const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
@@ -111,7 +120,7 @@ export function createCameraControls(
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
   const onPointerDown = (e: PointerEvent) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (!enabled || e.button !== 0 || !e.isPrimary) return;
     const p = local(e);
     clicks.down(e.pointerId, e.button, p.x, p.y);
   };
@@ -136,6 +145,7 @@ export function createCameraControls(
   const ndc = new THREE.Vector2();
   const hit = new THREE.Vector3();
   const onWheel = (e: WheelEvent) => {
+    if (!enabled) return;
     e.preventDefault(); // no page scroll, no browser zoom on pinch
     zoom.add(wheelToZoom(e.deltaY, e.deltaMode, e.ctrlKey));
     const rect = dom.getBoundingClientRect();
@@ -156,7 +166,7 @@ export function createCameraControls(
   // Right click: no browser menu on the canvas, just deselect.
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    handlers.onDeselect?.();
+    if (enabled) handlers.onDeselect?.();
   };
   dom.addEventListener('pointerdown', onPointerDown);
   // On the window: MapControls captures the pointer, and a drag may end
@@ -241,10 +251,30 @@ export function createCameraControls(
 
   return {
     update(dt) {
+      if (!enabled) return;
       applyKeys(dt);
       applyZoom(dt);
       controls.update();
       keepInside();
+    },
+    setEnabled(on) {
+      enabled = on;
+      controls.enabled = on;
+      held.clear();
+      clicks.cancel();
+      zoom.clear();
+    },
+    getView() {
+      const t = controls.target;
+      return { target: { x: t.x, z: t.z }, distance: camera.position.distanceTo(t) };
+    },
+    lookAtGround(p) {
+      const t = controls.target;
+      camera.position.x += p.x - t.x;
+      camera.position.z += p.z - t.z;
+      t.set(p.x, 0, p.z);
+      keepInside();
+      controls.update();
     },
     dispose() {
       window.removeEventListener('keydown', onKeyDown);

@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import type { Plan, PlanItem } from '../shared/plan';
+import type { MapPreset, TestBoxShape } from '../shared/types';
+import rules from '../data/rules.json';
+import { applyPlan } from './build';
+import { buildSnapshot } from './snapshot';
+import { createWorld, type World } from './world';
+
+/** A small made-up map: land is the square x 0..2000, z -2000..0, the rest is sea. */
+const MAP: MapPreset = {
+  version: 1,
+  id: 'test',
+  name: 'Test',
+  sizeM: 15000,
+  origin: { lat: 0, lon: 0 },
+  land: [
+    [
+      [0, 0],
+      [2000, 0],
+      [2000, -2000],
+      [0, -2000],
+    ],
+  ],
+  roads: [],
+  depth: { cellM: 50, cols: 0, rows: 0, valuesDm: '' },
+  anchorage: [],
+  shippingLane: [],
+  attribution: [],
+};
+
+function world(money = 10_000_000): World {
+  const w = createWorld({ mapId: 'test', mode: 'career', seed: 1 });
+  w.map = MAP;
+  w.money = money;
+  w.nextId = 100;
+  return w;
+}
+
+function box(x: number, z: number, lengthM = 100, widthM = 50): TestBoxShape {
+  return { type: 'testBox', center: { x, z }, rotation: 0, lengthM, widthM };
+}
+
+const build = (key: number, shape: TestBoxShape): PlanItem => ({ key, action: 'build', shape });
+const plan = (...items: PlanItem[]): Plan => ({ items });
+
+/** 100 x 50 m at testBoxPerM2. */
+const BOX_COST = 100 * 50 * rules.buildCost.testBoxPerM2;
+
+describe('applyPlan', () => {
+  it('starts a new game with the starting money from rules.json', () => {
+    const w = createWorld({ mapId: 'test', mode: 'career', seed: 1 });
+    expect(w.money).toBe(rules.startingMoney);
+  });
+
+  it('enough money: takes the cost and builds every object', () => {
+    const w = world();
+    const result = applyPlan(w, plan(build(1, box(500, -500)), build(2, box(1000, -1000))));
+    expect(result).toEqual({ ok: true });
+    expect(w.money).toBe(10_000_000 - 2 * BOX_COST);
+    expect(w.structures).toEqual([
+      { id: 100, ...box(500, -500) },
+      { id: 101, ...box(1000, -1000) },
+    ]);
+    expect(w.nextId).toBe(102);
+  });
+
+  it('sends the new structures once, in the next snapshot', () => {
+    const w = world();
+    applyPlan(w, plan(build(1, box(500, -500))));
+    expect(buildSnapshot(w).structures).toHaveLength(1);
+    expect(buildSnapshot(w).structures).toBeNull();
+  });
+
+  it('exactly enough money is enough', () => {
+    const w = world(BOX_COST);
+    expect(applyPlan(w, plan(build(1, box(500, -500)))).ok).toBe(true);
+    expect(w.money).toBe(0);
+  });
+
+  it('not enough money: rejects the whole plan and changes nothing', () => {
+    const w = world(BOX_COST * 2 - 1);
+    const result = applyPlan(w, plan(build(1, box(500, -500)), build(2, box(1000, -1000))));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toEqual([
+      { key: null, reason: expect.stringContaining('Uang tidak cukup') },
+    ]);
+    expect(w.money).toBe(BOX_COST * 2 - 1);
+    expect(w.structures).toEqual([]);
+    expect(w.nextId).toBe(100);
+    expect(w.structuresChanged).toBe(false);
+  });
+
+  it('an invalid object: rejects the whole plan and names that object', () => {
+    const w = world();
+    const result = applyPlan(
+      w,
+      plan(
+        build(1, box(500, -500)), // fine
+        build(2, box(2500, -500)), // in the sea
+        build(3, box(500, -1500, 0, 50)), // no length
+        build(4, box(-10, -500)), // outside the map
+      ),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues?.map((i) => i.key)).toEqual([2, 3, 4]);
+    expect(result.reason).toContain('3 masalah');
+    expect(w.money).toBe(10_000_000);
+    expect(w.structures).toEqual([]);
+  });
+
+  it('rejects a box that reaches over the coastline', () => {
+    const w = world();
+    const result = applyPlan(w, plan(build(1, box(1980, -500))));
+    expect(result).toEqual({
+      ok: false,
+      reason: 'Harus seluruhnya di atas daratan.',
+      issues: [{ key: 1, reason: 'Harus seluruhnya di atas daratan.' }],
+    });
+  });
+
+  it('rejects overlap with a built structure and inside the plan, but allows touching', () => {
+    const w = world();
+    applyPlan(w, plan(build(1, box(500, -500))));
+    const result = applyPlan(
+      w,
+      plan(
+        build(1, box(550, -500)), // overlaps the built one
+        build(2, box(1000, -1000)),
+        build(3, box(1050, -1000)), // overlaps key 2
+        build(4, box(600, -500)), // touches the built one at x = 550
+      ),
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues?.map((i) => i.key)).toEqual([1, 3]);
+  });
+
+  it('demolishes, and the freed space can be built on in the same plan', () => {
+    const w = world();
+    applyPlan(w, plan(build(1, box(500, -500))));
+    const moneyBefore = w.money;
+    const result = applyPlan(
+      w,
+      plan({ key: 1, action: 'demolish', structureId: 100 }, build(2, box(520, -500))),
+    );
+    expect(result).toEqual({ ok: true });
+    expect(w.structures).toEqual([{ id: 101, ...box(520, -500) }]);
+    expect(w.money).toBe(moneyBefore - BOX_COST);
+  });
+
+  it('rejects demolishing a structure that does not exist', () => {
+    const w = world();
+    const result = applyPlan(w, plan({ key: 7, action: 'demolish', structureId: 999 }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.issues).toEqual([{ key: 7, reason: 'Bangunan ini sudah tidak ada.' }]);
+  });
+
+  it('rejects an empty plan', () => {
+    const result = applyPlan(world(), plan());
+    expect(result).toMatchObject({ ok: false, reason: 'Rencana masih kosong.' });
+  });
+
+  it('keeps only the known fields of a shape', () => {
+    const w = world();
+    const shape = { ...box(500, -500), color: 'red' } as TestBoxShape;
+    applyPlan(w, plan(build(1, shape)));
+    expect(w.structures[0]).toEqual({ id: 100, ...box(500, -500) });
+  });
+});
