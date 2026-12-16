@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Plan, PlanItem } from '../shared/plan';
 import type { MapPreset, TestBoxShape } from '../shared/types';
 import rules from '../data/rules.json';
+import { COAST_MAP } from '../shared/testing/coastMap';
 import { applyPlan } from './build';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
@@ -161,6 +162,39 @@ describe('applyPlan', () => {
   it('rejects an empty plan', () => {
     const result = applyPlan(world(), plan());
     expect(result).toMatchObject({ ok: false, reason: 'Rencana masih kosong.' });
+  });
+
+  it('builds a trestle and the quay at its end together', () => {
+    const w = world(1e12);
+    w.map = COAST_MAP;
+    const trestle = {
+      type: 'trestle' as const,
+      center: { x: 2120, z: -1500 },
+      rotation: 0,
+      lengthM: 260,
+      widthM: 10,
+    };
+    const quay = {
+      type: 'quay' as const,
+      center: { x: 2260, z: -1500 },
+      rotation: Math.PI / 2,
+      lengthM: 200,
+      widthM: 30,
+    };
+    const result = applyPlan(w, {
+      items: [
+        { key: 1, action: 'build', shape: trestle },
+        { key: 2, action: 'build', shape: quay },
+      ],
+    });
+    expect(result).toEqual({ ok: true });
+    expect(w.structures.map((s) => s.type)).toEqual(['trestle', 'quay']);
+    expect(w.money).toBe(
+      1e12 - 260 * 10 * rules.buildCost.trestlePerM2 - 200 * 30 * rules.buildCost.quayPerM2,
+    );
+    // The quay alone, without its trestle, is rejected.
+    const alone = applyPlan(world(1e12), { items: [{ key: 1, action: 'build', shape: quay }] });
+    expect(alone.ok).toBe(false);
   });
 
   it('keeps only the known fields of a shape', () => {

@@ -1,6 +1,7 @@
 // Render layer: the plan of the design mode (GDD 4.5), drawn flat over the
 // design view. Each object to build is a see-through blue area with an
 // outline; red when it has a problem; orange outline when selected.
+// A planned quay also shows its berthing front as a dark blue line.
 // Structures to demolish are marked by the structures layer instead.
 //
 // The plan comes from ui/ through bridge/design.ts (setPlanPreview). The
@@ -8,6 +9,8 @@
 import * as THREE from 'three';
 import type { PlanPreview } from '../../bridge/design';
 import { shapePolygon } from '../../shared/plan';
+import type { BuildRules, MapPreset } from '../../shared/types';
+import { QUAY_FRONT_COLOR, quayFrontLine } from './structures';
 import { LAND_HEIGHT_M } from './terrain';
 
 const PREVIEW_Y_M = LAND_HEIGHT_M + 20; // above the structures and container stacks
@@ -19,6 +22,8 @@ const FILL_OPACITY = 0.35;
 export interface BuildPreviewLayer {
   object: THREE.Group;
   setPreview(preview: PlanPreview): void;
+  /** Map and rules, needed to find a planned quay's front. */
+  setWorld(map: MapPreset | null, rules: BuildRules): void;
   dispose(): void;
 }
 
@@ -39,8 +44,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const okLine = new THREE.LineBasicMaterial({ color: OK_COLOR });
   const problemLine = new THREE.LineBasicMaterial({ color: PROBLEM_COLOR });
   const selectedLine = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
+  const frontLine = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
 
-  let parts: (THREE.Mesh | THREE.LineLoop)[] = [];
+  let parts: (THREE.Mesh | THREE.Line)[] = [];
+  let map: MapPreset | null = null;
+  let rules: BuildRules | null = null;
+  let last: PlanPreview | null = null;
 
   const clear = () => {
     for (const p of parts) {
@@ -52,8 +61,26 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
 
   return {
     object: group,
+    setWorld(m, r) {
+      map = m;
+      rules = r;
+      if (last) this.setPreview(last);
+    },
     setPreview(preview) {
+      last = preview;
       clear();
+      if (preview.guide) {
+        const [a, b] = preview.guide;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute([a.x, PREVIEW_Y_M, a.z, b.x, PREVIEW_Y_M, b.z], 3),
+        );
+        const guide = new THREE.Line(geo, okLine);
+        guide.renderOrder = 2;
+        group.add(guide);
+        parts.push(guide);
+      }
       const problems = new Set(preview.problemKeys);
       for (const item of preview.items) {
         if (item.action !== 'build') continue;
@@ -84,6 +111,14 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
 
         group.add(area, outline);
         parts.push(area, outline);
+
+        if (item.shape.type === 'quay' && map && rules && !bad) {
+          const front = quayFrontLine(item.shape, map, rules, PREVIEW_Y_M + 0.1, frontLine);
+          front.visible = true;
+          front.renderOrder = 3;
+          group.add(front);
+          parts.push(front);
+        }
       }
     },
     dispose() {
@@ -93,6 +128,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
       okLine.dispose();
       problemLine.dispose();
       selectedLine.dispose();
+      frontLine.dispose();
     },
   };
 }

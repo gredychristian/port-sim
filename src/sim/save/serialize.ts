@@ -9,7 +9,7 @@
 // migration when they do). The dev perf test (?perf=1) is not saved:
 // a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
-import type { GameMode, Structure } from '../../shared/types';
+import type { GameMode, Structure, StructureType } from '../../shared/types';
 import { Rng } from '../rng';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
@@ -104,6 +104,8 @@ export function parseSave(json: string): SaveData {
 
 const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
+// Every structure is a rectangle with these fields; only the type differs.
+const STRUCTURE_TYPES: readonly StructureType[] = ['testBox', 'quay', 'trestle'];
 
 /** Checks every field of a version SAVE_VERSION save. */
 function check(s: RawSave): SaveData {
@@ -156,21 +158,16 @@ function checkStructure(v: unknown, field: string): Structure {
     const x = num(n, name);
     return x > 0 ? x : bad(name);
   };
-  switch (v.type) {
-    case 'testBox': {
-      const center = isObject(v.center) ? v.center : bad('.center');
-      return {
-        id,
-        type: 'testBox',
-        center: { x: num(center.x, '.center.x'), z: num(center.z, '.center.z') },
-        rotation: num(v.rotation, '.rotation'),
-        lengthM: positive(v.lengthM, '.lengthM'),
-        widthM: positive(v.widthM, '.widthM'),
-      };
-    }
-    default:
-      return bad('.type');
-  }
+  if (!STRUCTURE_TYPES.includes(v.type as StructureType)) return bad('.type');
+  const center = isObject(v.center) ? v.center : bad('.center');
+  return {
+    id,
+    type: v.type as StructureType,
+    center: { x: num(center.x, '.center.x'), z: num(center.z, '.center.z') },
+    rotation: num(v.rotation, '.rotation'),
+    lengthM: positive(v.lengthM, '.lengthM'),
+    widthM: positive(v.widthM, '.widthM'),
+  };
 }
 
 function isObject(v: unknown): v is RawSave {

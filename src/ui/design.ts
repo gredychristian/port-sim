@@ -1,9 +1,14 @@
 // Design mode actions (GDD 4.5, docs/architecture.md section 4).
 //
-// The plan lives in the Zustand store. This file changes it (place, select,
-// remove, demolish, cancel, approve), checks it with the pure functions of
-// shared/plan.ts for an instant preview, and hands render/ what to draw
-// through bridge/design.ts. Only Setujui (approvePlan) talks to the sim.
+// The plan lives in the Zustand store. This file changes it (draw, place,
+// select, remove, demolish, cancel, approve), checks it with the pure
+// functions of shared/plan.ts for an instant preview, and hands render/
+// what to draw through bridge/design.ts. Only Setujui (approvePlan) talks
+// to the sim.
+//
+// Quays and trestles are drawn as rectangles with three clicks
+// (drawRect.ts). The rectangle being drawn (the draft) follows the cursor
+// and is checked like a plan object, under the key DRAFT_KEY.
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -13,47 +18,158 @@ import {
   type DesignPointer,
 } from '../bridge/design';
 import { sendCommand } from '../bridge/simClient';
+import { quayInfo, type QuayInfo } from '../shared/berth';
 import { pointInPolygon } from '../shared/geometry';
-import { checkPlan, shapePolygon, type PlanCheck, type PlanItem } from '../shared/plan';
-import type { StructureShape, Vec2 } from '../shared/types';
+import {
+  checkPlan,
+  shapeCost,
+  shapePolygon,
+  type Plan,
+  type PlanCheck,
+  type PlanItem,
+} from '../shared/plan';
+import type { StructureShape, StructureType, Vec2 } from '../shared/types';
+import { MIN_SIDE_M, rectFromPoints, snapEnd, snapPoint } from './drawRect';
 import { useGameStore, type GameState, type PlanTool } from './store';
 
 /** Size of the test box placed with one click. A UI default, not a game rule. */
 export const TEST_BOX_SIZE = { lengthM: 100, widthM: 60 } as const;
 
-/** Name of a shape for the player. */
-export function shapeLabel(shape: StructureShape): string {
-  switch (shape.type) {
-    case 'testBox':
-      return 'Kotak uji';
-  }
+/** Plan key of the rectangle being drawn. Real plan keys start at 1. */
+export const DRAFT_KEY = -1;
+
+const LABELS: Record<StructureType, string> = {
+  testBox: 'Kotak uji',
+  quay: 'Dermaga',
+  trestle: 'Trestle',
+};
+
+/** Name of a shape (or shape type) for the player. */
+export function shapeLabel(shape: StructureShape | StructureType): string {
+  return LABELS[typeof shape === 'string' ? shape : shape.type];
 }
 
-// ---- Plan check (memoized: same inputs, same answer object) ----
+/** Tools that draw a rectangle with three clicks. */
+export function isDrawTool(tool: PlanTool): tool is 'quay' | 'trestle' {
+  return tool === 'quay' || tool === 'trestle';
+}
 
-let lastInputs: unknown[] = [];
-let lastCheck: PlanCheck | null = null;
+// ---- Derived values (memoized: same inputs, same answer object) ----
+
+/** Remembers the last answer of f for the same inputs (compared with ===). */
+function memo<T>(inputsOf: (s: GameState) => unknown[], f: (s: GameState) => T) {
+  let last: unknown[] | null = null;
+  let value: T;
+  return (s: GameState): T => {
+    const inputs = inputsOf(s);
+    if (last && inputs.every((v, i) => v === last![i])) return value;
+    last = inputs;
+    value = f(s);
+    return value;
+  };
+}
+
+function check(s: GameState, plan: Plan): PlanCheck | null {
+  if (!s.buildRules) return null;
+  return checkPlan(plan, {
+    money: s.money,
+    structures: s.structures,
+    map: s.map,
+    rules: s.buildRules,
+  });
+}
 
 /** The plan checked against the world as the UI knows it. null before the sim has started. */
-export function planCheckOf(s: GameState): PlanCheck | null {
-  const inputs = [s.plan, s.money, s.structures, s.map, s.buildCosts];
-  if (inputs.every((v, i) => v === lastInputs[i])) return lastCheck;
-  lastInputs = inputs;
-  lastCheck = s.buildCosts
-    ? checkPlan(s.plan, {
-        money: s.money,
-        structures: s.structures,
-        map: s.map,
-        costs: s.buildCosts,
-      })
-    : null;
-  return lastCheck;
-}
+export const planCheckOf = memo(
+  (s) => [s.plan, s.money, s.structures, s.map, s.buildRules],
+  (s) => check(s, s.plan),
+);
 
 /** React hook: the current plan check. */
 export function usePlanCheck(): PlanCheck | null {
   return useGameStore(planCheckOf);
 }
+
+/** What is being drawn: the rectangle (once two corners are set) or the first side as a line. */
+export interface Draft {
+  shape: StructureShape | null;
+  guide: [Vec2, Vec2] | null;
+}
+
+const NO_DRAFT: Draft = { shape: null, guide: null };
+
+export const draftOf = memo(
+  (s) => [s.planTool, s.draftPoints, s.hover, s.snap],
+  (s): Draft => {
+    const tool = s.planTool;
+    const [a, b] = s.draftPoints;
+    if (!isDrawTool(tool) || !a || !s.hover) return NO_DRAFT;
+    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, s.snap)] };
+    const rect = rectFromPoints(a, b, s.hover, s.snap);
+    return rect ? { shape: { type: tool, ...rect }, guide: null } : { shape: null, guide: [a, b] };
+  },
+);
+
+/** The plan plus the draft, checked together: what the preview shows. */
+export const previewCheckOf = memo(
+  (s) => [planCheckOf(s), draftOf(s)],
+  (s) => {
+    const shape = draftOf(s).shape;
+    if (!shape) return planCheckOf(s);
+    return check(s, { items: [...s.plan.items, { key: DRAFT_KEY, action: 'build', shape }] });
+  },
+);
+
+/** What the panel tells about one object: the draft, or the selected one. */
+export interface FocusInfo {
+  title: string;
+  shape: StructureShape;
+  cost: number;
+  problem: string | null;
+  quay: QuayInfo | null; // depth and largest ship, for a quay on a built map
+}
+
+export const focusInfoOf = memo(
+  (s) => [draftOf(s), previewCheckOf(s), s.planSelection, s.plan, s.structures, s.shipClasses],
+  (s): FocusInfo | null => {
+    const draft = draftOf(s).shape;
+    const sel = s.planSelection;
+    let title: string;
+    let shape: StructureShape | undefined;
+    let key: number | null = null;
+    if (draft) {
+      title = `${shapeLabel(draft)} (sedang digambar)`;
+      shape = draft;
+      key = DRAFT_KEY;
+    } else if (sel?.kind === 'item') {
+      const item = s.plan.items.find((i) => i.key === sel.key);
+      if (item?.action !== 'build') return null;
+      title = `${shapeLabel(item.shape)} (rencana)`;
+      shape = item.shape;
+      key = item.key;
+    } else if (sel?.kind === 'structure') {
+      shape = s.structures.find((x) => x.id === sel.id);
+      if (!shape) return null;
+      title = `${shapeLabel(shape)} #${sel.id} (sudah dibangun)`;
+    } else {
+      return null;
+    }
+    const rules = s.buildRules;
+    return {
+      title,
+      shape,
+      cost: rules && key !== null ? shapeCost(shape, rules.buildCost) : 0,
+      problem:
+        key === null
+          ? null
+          : (previewCheckOf(s)?.issues.find((i) => i.key === key)?.reason ?? null),
+      quay:
+        shape.type === 'quay' && s.map && rules
+          ? quayInfo(shape, s.map, rules.berth, s.shipClasses)
+          : null,
+    };
+  },
+);
 
 // ---- Actions ----
 
@@ -67,11 +183,15 @@ export function toggleDesignMode(): void {
 }
 
 export function setPlanTool(planTool: PlanTool): void {
-  set({ planTool });
+  set({ planTool, draftPoints: [] });
+}
+
+export function setSnap(snap: boolean): void {
+  set({ snap });
 }
 
 export function selectPlanItem(key: number): void {
-  set({ planSelection: { kind: 'item', key }, planTool: 'select' });
+  set({ planSelection: { kind: 'item', key }, planTool: 'select', draftPoints: [] });
 }
 
 function addItem(item: PlanItem): void {
@@ -89,6 +209,26 @@ function placeTestBox(at: Vec2): void {
   set({ planSelection: { kind: 'item', key } });
 }
 
+/** One click of the three-click rectangle (drawRect.ts). */
+function drawClick(tool: 'quay' | 'trestle', at: Vec2): void {
+  const { draftPoints, snap } = get();
+  const [a, b] = draftPoints;
+  if (!a) {
+    set({ draftPoints: [snapPoint(at, snap)] });
+  } else if (!b) {
+    const end = snapEnd(a, at, snap);
+    if (Math.hypot(end.x - a.x, end.z - a.z) < MIN_SIDE_M) return;
+    set({ draftPoints: [a, end] });
+  } else {
+    const rect = rectFromPoints(a, b, at, snap);
+    if (!rect) return;
+    const key = nextKey++;
+    addItem({ key, action: 'build', shape: { type: tool, ...rect } });
+    // Stay in the tool, ready for the next one; show this one's numbers.
+    set({ draftPoints: [], planSelection: { kind: 'item', key } });
+  }
+}
+
 /** Selects the topmost thing under a ground point: a plan object first, then a structure. */
 function selectAt(at: Vec2): void {
   const { plan, structures } = get();
@@ -100,7 +240,8 @@ function selectAt(at: Vec2): void {
       return;
     }
   }
-  const hit = structures.find((s) => pointInPolygon(at, shapePolygon(s)));
+  // Built structures: the last built is on top (a quay over its trestle).
+  const hit = [...structures].reverse().find((s) => pointInPolygon(at, shapePolygon(s)));
   set({ planSelection: hit ? { kind: 'structure', id: hit.id } : null });
 }
 
@@ -139,7 +280,7 @@ export function demolishSelected(): void {
 
 /** Batal: throws the whole plan away. */
 export function cancelPlan(): void {
-  set({ plan: { items: [] }, planSelection: null, planMessage: null });
+  set({ plan: { items: [] }, planSelection: null, draftPoints: [], planMessage: null });
 }
 
 /**
@@ -168,43 +309,55 @@ export async function approvePlan(): Promise<void> {
   }
 }
 
-/** Left click or right click on the design view. */
+/** Mouse on the design view: click, move, or right click. */
 function onPointer(e: DesignPointer): void {
-  const { planTool, planSelection } = get();
-  if (e.type === 'cancel') {
-    // Right click: first back to the select tool, then drop the selection.
-    if (planTool !== 'select') set({ planTool: 'select' });
-    else if (planSelection) set({ planSelection: null });
-    return;
+  const { planTool, planSelection, draftPoints } = get();
+  switch (e.type) {
+    case 'move':
+      if (isDrawTool(planTool)) set({ hover: e.at });
+      return;
+    case 'cancel':
+      // Right click: drop the rectangle being drawn, then back to the
+      // select tool, then drop the selection.
+      if (draftPoints.length > 0) set({ draftPoints: [] });
+      else if (planTool !== 'select') set({ planTool: 'select' });
+      else if (planSelection) set({ planSelection: null });
+      return;
+    case 'click':
+      if (isDrawTool(planTool)) drawClick(planTool, e.at);
+      else if (planTool === 'testBox') placeTestBox(e.at);
+      else selectAt(e.at);
   }
-  if (planTool === 'testBox') placeTestBox(e.at);
-  else selectAt(e.at);
 }
 
 onDesignPointer(onPointer);
 
 // ---- Preview for render/ ----
 
-useGameStore.subscribe((s, prev) => {
+// What the last preview was made from. (The memoized helpers are only
+// ever called with the newest state, so they keep their cache.)
+let shown: unknown[] = [];
+
+useGameStore.subscribe((s) => {
   // A selected structure that is gone (demolished, or a new world) is no longer selected.
   const sel = s.planSelection;
   if (sel?.kind === 'structure' && !s.structures.some((x) => x.id === sel.id)) {
     set({ planSelection: null });
     return; // this set() calls the listener again
   }
-  const check = planCheckOf(s);
-  if (
-    s.plan === prev.plan &&
-    s.planSelection === prev.planSelection &&
-    check === planCheckOf(prev)
-  ) {
-    return;
-  }
+  const draft = draftOf(s);
+  const checked = previewCheckOf(s);
+  const inputs = [s.plan, sel, draft, checked];
+  if (inputs.every((v, i) => v === shown[i])) return;
+  shown = inputs;
   setPlanPreview({
-    items: s.plan.items,
-    problemKeys: (check?.issues ?? []).flatMap((i) => (i.key === null ? [] : [i.key])),
+    items: draft.shape
+      ? [...s.plan.items, { key: DRAFT_KEY, action: 'build', shape: draft.shape }]
+      : s.plan.items,
+    problemKeys: (checked?.issues ?? []).flatMap((i) => (i.key === null ? [] : [i.key])),
     selectedKey: sel?.kind === 'item' ? sel.key : null,
     selectedStructureId: sel?.kind === 'structure' ? sel.id : null,
+    guide: draft.guide,
   });
 });
 

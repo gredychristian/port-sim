@@ -19,7 +19,7 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     money: w.money,
     structures: w.structures,
     map: w.map,
-    costs: rules.buildCost,
+    rules,
   });
   if (check.issues.length > 0) {
     const n = check.issues.length;
@@ -48,15 +48,12 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
  * never end up in the world or the save file.
  */
 function toStructure(id: number, shape: StructureShape): Structure {
-  switch (shape.type) {
-    case 'testBox':
-      return {
-        id,
-        type: 'testBox',
-        center: { x: shape.center.x, z: shape.center.z },
-        rotation: shape.rotation,
-        lengthM: shape.lengthM,
-        widthM: shape.widthM,
-      };
-  }
+  return {
+    id,
+    type: shape.type,
+    center: { x: shape.center.x, z: shape.center.z },
+    rotation: shape.rotation,
+    lengthM: shape.lengthM,
+    widthM: shape.widthM,
+  };
 }

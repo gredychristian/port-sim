@@ -3,7 +3,8 @@
 // renderer as the 3D view; the renderer only swaps the camera.
 //
 // Mouse:    left or middle drag = pan, left click = onClick (ground point),
-//           right click = onCancel, scroll = zoom toward the cursor.
+//           right click = onCancel, scroll = zoom toward the cursor,
+//           cursor over the map = onMove (at most once per frame).
 // Keyboard: W A S D = pan. No rotation: north stays up.
 //
 // It also owns the meter grid (10 m, 100 m, 1 km lines that fade in and
@@ -41,6 +42,7 @@ const PAN_KEYS: Record<string, [number, number]> = {
 
 export interface DesignViewHandlers {
   onClick(at: Vec2): void;
+  onMove(at: Vec2): void;
   onCancel(): void;
 }
 
@@ -103,6 +105,8 @@ export function createDesignView(
   const zoom = new SmoothZoom();
   let zoomAnchor: { x: number; y: number } | null = null; // screen point to zoom toward
   let lastDrag: { x: number; y: number } | null = null;
+  let cursor: { x: number; y: number } | null = null; // over the canvas, for onMove
+  let sentCursor = ''; // last ground point sent to onMove
 
   const size = () => ({ w: dom.clientWidth, h: dom.clientHeight });
   const local = (e: MouseEvent) => {
@@ -123,8 +127,10 @@ export function createDesignView(
     lastDrag = p;
   };
   const onPointerMove = (e: PointerEvent) => {
-    if (!active || !lastDrag) return;
+    if (!active) return;
     const p = local(e);
+    cursor = e.target === dom ? p : null;
+    if (!lastDrag) return;
     if (clicks.move(e.pointerId, p.x, p.y)) {
       // Drag: the ground under the pointer follows it.
       center.x -= (p.x - lastDrag.x) * mpp;
@@ -213,6 +219,17 @@ export function createDesignView(
     center.z += south * step;
   };
 
+  // The ground under the cursor changes when the cursor moves, and also
+  // when the view pans or zooms under a still cursor: check every frame.
+  const sendMove = () => {
+    if (!cursor || lastDrag) return;
+    const at = ground(cursor.x, cursor.y);
+    const key = `${at.x},${at.z}`;
+    if (key === sentCursor) return;
+    sentCursor = key;
+    handlers.onMove(at);
+  };
+
   const updateCamera = () => {
     const { w, h } = size();
     camera.left = (-w / 2) * mpp;
@@ -271,6 +288,7 @@ export function createDesignView(
       keepInside();
       updateCamera();
       updateGridAndScale();
+      sendMove();
     },
     dispose() {
       dom.removeEventListener('pointerdown', onPointerDown);

@@ -23,6 +23,22 @@ function playedWorld(): World {
       lengthM: 100,
       widthM: 60,
     },
+    {
+      id: 41,
+      type: 'trestle',
+      center: { x: 2120, z: -1500 },
+      rotation: 0,
+      lengthM: 260,
+      widthM: 10,
+    },
+    {
+      id: 42,
+      type: 'quay',
+      center: { x: 2260, z: -1500 },
+      rotation: 1.5,
+      lengthM: 200,
+      widthM: 30,
+    },
   ];
   return w;
 }
@@ -52,7 +68,11 @@ describe('save', () => {
       nextId: 42,
       economy: { money: -1_500_000 },
       reputation: { value: 63 },
-      structures: [{ id: 40, type: 'testBox', lengthM: 100, widthM: 60 }],
+      structures: [
+        { id: 40, type: 'testBox', lengthM: 100, widthM: 60 },
+        { id: 41, type: 'trestle' },
+        { id: 42, type: 'quay' },
+      ],
     });
     expect(typeof data.gameVersion).toBe('string');
   });

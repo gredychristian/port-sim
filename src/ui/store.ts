@@ -14,10 +14,10 @@ import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
 import type { Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
-import type { BuildCosts, MapPreset, Structure } from '../shared/types';
+import type { BuildRules, MapPreset, ShipClass, Structure, Vec2 } from '../shared/types';
 
-/** What a left click on the design view does. */
-export type PlanTool = 'select' | 'testBox';
+/** What a left click on the design view does: select, or draw one kind of object. */
+export type PlanTool = 'select' | 'quay' | 'trestle' | 'testBox';
 
 /** What is selected in the design view: a plan item, or a built structure. */
 export type PlanSelection =
@@ -37,7 +37,8 @@ export interface GameState {
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
-  buildCosts: BuildCosts | null; // null until the sim has started
+  buildRules: BuildRules | null; // null until the sim has started
+  shipClasses: ShipClass[];
   structures: Structure[];
 
   // ---- Design mode ----
@@ -45,6 +46,9 @@ export interface GameState {
   plan: Plan;
   planTool: PlanTool;
   planSelection: PlanSelection;
+  draftPoints: Vec2[]; // corners clicked so far for the rectangle being drawn (0 to 2)
+  hover: Vec2 | null; // ground point under the cursor in the design view
+  snap: boolean; // snap drawing to 1 m and 15 degrees
   planBusy: boolean; // waiting for the sim's answer to Setujui
   planMessage: string | null; // why the sim rejected the last Setujui
 }
@@ -61,12 +65,16 @@ export const useGameStore = create<GameState>()(() => ({
   reputation: 0,
   selectedId: getSelectedId(),
   map: null,
-  buildCosts: null,
+  buildRules: null,
+  shipClasses: [],
   structures: [],
   designMode: isDesignMode(),
   plan: { items: [] },
   planTool: 'select',
   planSelection: null,
+  draftPoints: [],
+  hover: null,
+  snap: true,
   planBusy: false,
   planMessage: null,
 }));
@@ -89,11 +97,13 @@ onFullState((full) => {
     money: full.money,
     reputation: full.reputation,
     map: full.map,
-    buildCosts: full.buildCosts,
+    buildRules: full.buildRules,
+    shipClasses: full.shipClasses,
     structures: full.structures,
     // A new world (start or load): the old plan means nothing there.
     plan: { items: [] },
     planSelection: null,
+    draftPoints: [],
     planMessage: null,
   });
 });

@@ -172,7 +172,7 @@ body {
   top: 56px;
   left: 8px;
   width: 280px;
-  max-height: calc(100% - 100px);
+  max-height: calc(100% - 150px); /* keep the scale bar (bottom left) visible */
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -310,4 +310,16 @@ body {
   height: 4px;
   border: 1px solid var(--fg);
   border-top: none;
+}
+
+.design-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-focus {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #f1f3f5;
 }

@@ -71,7 +71,9 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     terrain.setMap(full.map);
     containers.reset(full);
+    structures.setWorld(full.map, full.buildRules);
     structures.setStructures(full.structures);
+    preview.setWorld(full.map, full.buildRules);
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
@@ -114,6 +116,7 @@ export function createRenderer(container: HTMLElement): Renderer {
   // the same scale; leaving moves the 3D camera to where the 2D view was.
   const design = createDesignView(renderer.domElement, container, {
     onClick: (at) => emitDesignPointer({ type: 'click', at }),
+    onMove: (at) => emitDesignPointer({ type: 'move', at }),
     onCancel: () => emitDesignPointer({ type: 'cancel' }),
   });
   scene.add(design.object);

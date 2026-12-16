@@ -8,10 +8,28 @@
 // - by the UI, on every change, for an instant preview (cost, red objects);
 // - by the sim, when the plan arrives with the applyPlan command, for the
 //   final decision. The sim never trusts the UI's answer.
-import { isInsideMap, convexPolygonsOverlap, rectCorners } from './geometry';
-import { isPolygonOnLand } from './map';
+//
+// Build rules (GDD 4.1 and 4.3):
+// - everything inside the play area, nothing overlapping, except a quay
+//   and a trestle, which join by overlapping;
+// - test box: wholly on land;
+// - trestle: starts on land, reaches out over the sea, at most
+//   build.trestleMaxLengthM long;
+// - quay: touches land, or a trestle; its front (shared/berth.ts) faces
+//   water. A plan may not leave a quay cut off from land.
+import { quayFront } from './berth';
+import { convexPolygonsOverlap, convexPolygonsTouch, isInsideMap, rectCorners } from './geometry';
+import { isPolygonOnLand, polygonTouchesLand } from './map';
 import { formatMoney } from './units';
-import type { BuildCosts, MapPreset, Structure, StructureShape, Vec2 } from './types';
+import type {
+  BuildCosts,
+  BuildRules,
+  MapPreset,
+  Structure,
+  StructureShape,
+  StructureType,
+  Vec2,
+} from './types';
 
 /**
  * One line of the plan. key is given by the UI and is unique inside the
@@ -42,26 +60,29 @@ export interface PlanCheck {
 export interface PlanContext {
   money: number;
   structures: readonly Structure[];
-  map: MapPreset | null; // null = map preset not built yet: no land check
-  costs: BuildCosts;
+  map: MapPreset | null; // null = map preset not built yet: no land or water checks
+  rules: BuildRules;
 }
+
+/** A quay and a trestle closer than this count as joined. */
+export const JOIN_TOLERANCE_M = 0.5;
 
 /** Outline of a shape on the ground, as a convex polygon. */
 export function shapePolygon(shape: StructureShape): Vec2[] {
-  switch (shape.type) {
-    case 'testBox':
-      return rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
-  }
+  return rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
 }
+
+const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
+  testBox: 'testBoxPerM2',
+  quay: 'quayPerM2',
+  trestle: 'trestlePerM2',
+};
 
 /** Build cost of one shape. A shape with broken numbers costs 0 (it is rejected anyway). */
 export function shapeCost(shape: StructureShape, costs: BuildCosts): number {
-  switch (shape.type) {
-    case 'testBox': {
-      const cost = Math.round(shape.lengthM * shape.widthM * costs.testBoxPerM2);
-      return Number.isFinite(cost) && cost > 0 ? cost : 0;
-    }
-  }
+  const perM2 = costs[COST_PER_M2[shape.type]];
+  const cost = Math.round(shape.lengthM * shape.widthM * perM2);
+  return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
 
 /** Total build cost of a plan. Demolishing is free for now. */
@@ -73,14 +94,27 @@ export function planCost(plan: Plan, costs: BuildCosts): number {
   return total;
 }
 
+/** Two shapes may overlap only when one is a quay and the other a trestle. */
+function mayOverlap(a: StructureType, b: StructureType): boolean {
+  return (a === 'quay' && b === 'trestle') || (a === 'trestle' && b === 'quay');
+}
+
+interface Placed {
+  key: number | null; // null = an existing structure
+  id: number | null; // world id of an existing structure
+  shape: StructureShape;
+  poly: Vec2[];
+}
+
 /**
  * Checks the whole plan against the world. Each object is checked on its
- * own (numbers, map area, land, overlap), then the plan as a whole (empty,
- * money). The structures this plan demolishes no longer block new ones.
+ * own (numbers, map area, land and water), then against the others
+ * (overlap, quay joined to land), then the plan as a whole (empty, money).
+ * The structures this plan demolishes no longer block new ones.
  */
 export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
   const issues: PlanIssue[] = [];
-  const cost = planCost(plan, ctx.costs);
+  const cost = planCost(plan, ctx.rules.buildCost);
 
   const keys = new Set<number>();
   for (const item of plan.items) {
@@ -105,32 +139,57 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     }
   }
 
-  // New objects: valid on their own first, then no overlap.
-  const kept = ctx.structures.filter((s) => !demolished.has(s.id)).map((s) => shapePolygon(s));
-  const builds: { key: number; poly: Vec2[] }[] = [];
+  // What stands after the plan: kept structures, then the valid new objects.
+  const standing: Placed[] = ctx.structures
+    .filter((s) => !demolished.has(s.id))
+    .map((s) => ({ key: null, id: s.id, shape: s, poly: shapePolygon(s) }));
+  const builds: Placed[] = [];
   for (const item of plan.items) {
     if (item.action !== 'build') continue;
-    const reason = checkShape(item.shape, ctx.map);
+    const reason = checkShape(item.shape, ctx);
     if (reason) {
       issues.push({ key: item.key, reason });
       continue;
     }
-    const poly = shapePolygon(item.shape);
-    if (kept.some((other) => convexPolygonsOverlap(poly, other))) {
-      issues.push({ key: item.key, reason: 'Tumpang tindih dengan bangunan yang sudah ada.' });
+    const placed: Placed = {
+      key: item.key,
+      id: null,
+      shape: item.shape,
+      poly: shapePolygon(item.shape),
+    };
+    const clash = [...standing, ...builds].find(
+      (o) =>
+        !mayOverlap(placed.shape.type, o.shape.type) && convexPolygonsOverlap(placed.poly, o.poly),
+    );
+    if (clash) {
+      issues.push({
+        key: item.key,
+        reason:
+          clash.key === null
+            ? 'Tumpang tindih dengan bangunan yang sudah ada.'
+            : 'Tumpang tindih dengan objek lain di rencana ini.',
+      });
       continue;
     }
-    builds.push({ key: item.key, poly });
+    builds.push(placed);
   }
-  for (let i = 0; i < builds.length; i++) {
-    for (let j = 0; j < i; j++) {
-      if (convexPolygonsOverlap(builds[i]!.poly, builds[j]!.poly)) {
-        issues.push({
-          key: builds[i]!.key,
-          reason: 'Tumpang tindih dengan objek lain di rencana ini.',
-        });
-        break;
-      }
+
+  // Every quay that stands after the plan must touch land or a trestle.
+  // (Every trestle starts on land, checked above for new ones.)
+  if (ctx.map) {
+    const all = [...standing, ...builds];
+    const trestles = all.filter((p) => p.shape.type === 'trestle');
+    for (const q of all) {
+      if (q.shape.type !== 'quay') continue;
+      const joined =
+        polygonTouchesLand(ctx.map, q.poly) ||
+        trestles.some((t) => convexPolygonsTouch(q.poly, t.poly, JOIN_TOLERANCE_M));
+      if (joined) continue;
+      issues.push(
+        q.key === null
+          ? { key: null, reason: `Dermaga #${q.id} akan terputus dari daratan.` }
+          : { key: q.key, reason: 'Dermaga harus menempel daratan atau tersambung ke trestle.' },
+      );
     }
   }
 
@@ -141,23 +200,45 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
       reason: `Uang tidak cukup: butuh ${formatMoney(cost)}, ada ${formatMoney(ctx.money)}.`,
     });
   }
+  // Problems of plan objects first, in plan order, then those of the whole plan.
+  const order = new Map(plan.items.map((item, i) => [item.key, i]));
+  issues.sort(
+    (a, b) =>
+      (a.key === null ? Infinity : order.get(a.key)!) -
+      (b.key === null ? Infinity : order.get(b.key)!),
+  );
   return { cost, issues };
 }
 
+const KNOWN_TYPES: readonly string[] = Object.keys(COST_PER_M2);
+
 /** Problems of one shape on its own, or null when it is fine. */
-function checkShape(shape: StructureShape, map: MapPreset | null): string | null {
-  switch (shape.type) {
-    case 'testBox': {
-      const nums = [shape.center.x, shape.center.z, shape.rotation, shape.lengthM, shape.widthM];
-      if (!nums.every(Number.isFinite)) return 'Ukuran atau posisi tidak valid.';
-      if (shape.lengthM <= 0 || shape.widthM <= 0) return 'Panjang dan lebar harus lebih dari 0 m.';
-      break;
-    }
-    default:
-      return 'Jenis objek tidak dikenal.';
-  }
+function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
+  if (!KNOWN_TYPES.includes(shape.type)) return 'Jenis objek tidak dikenal.';
+  const nums = [shape.center.x, shape.center.z, shape.rotation, shape.lengthM, shape.widthM];
+  if (!nums.every(Number.isFinite)) return 'Ukuran atau posisi tidak valid.';
+  if (shape.lengthM <= 0 || shape.widthM <= 0) return 'Panjang dan lebar harus lebih dari 0 m.';
   const poly = shapePolygon(shape);
   if (!isInsideMap(poly)) return 'Di luar area peta.';
-  if (map && !isPolygonOnLand(map, poly)) return 'Harus seluruhnya di atas daratan.';
-  return null;
+  const map = ctx.map;
+
+  switch (shape.type) {
+    case 'testBox':
+      if (map && !isPolygonOnLand(map, poly)) return 'Harus seluruhnya di atas daratan.';
+      return null;
+    case 'trestle': {
+      const max = ctx.rules.build.trestleMaxLengthM;
+      if (Math.max(shape.lengthM, shape.widthM) > max) {
+        return `Trestle terlalu panjang: paling panjang ${formatMoney(max)} m.`;
+      }
+      if (map && !polygonTouchesLand(map, poly)) return 'Trestle harus berpangkal di daratan.';
+      if (map && isPolygonOnLand(map, poly)) return 'Trestle harus menjorok ke laut.';
+      return null;
+    }
+    case 'quay':
+      if (map && quayFront(shape, map, ctx.rules.berth).depthsM.every((d) => d <= 0)) {
+        return 'Sisi depan dermaga harus menghadap laut.';
+      }
+      return null;
+  }
 }

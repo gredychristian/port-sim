@@ -128,6 +128,8 @@ export interface RulesData {
   };
   startingMoney: number; // money at the start of a new game (GDD 4.5)
   buildCost: BuildCosts;
+  build: BuildLimits;
+  berth: BerthRules;
 }
 
 /**
@@ -136,18 +138,49 @@ export interface RulesData {
  */
 export interface BuildCosts {
   testBoxPerM2: number; // test object of the design mode (Task 10)
+  quayPerM2: number;
+  trestlePerM2: number;
+}
+
+/** The parts of rules.json the design mode needs (sent to the UI in FullState). */
+export type BuildRules = Pick<RulesData, 'buildCost' | 'build' | 'berth'>;
+
+/** Limits on what may be built (rules.json build). */
+export interface BuildLimits {
+  /** Longest trestle: places farther from the shore cannot be built on (GDD 4.1). */
+  trestleMaxLengthM: number;
+}
+
+/** Berthing rule (GDD 3.4.7, rules.json berth). */
+export interface BerthRules {
+  safetyLengthM: number; // quay stretch needed = ship length + this
+  depthMarginM: number; // water depth needed = ship draft + this
+  depthSampleOffsetM: number; // depth is read this far out from the quay front
+}
+
+/** One ship size class (src/data/ships.json). More fields come with the ship system (Task 15). */
+export interface ShipClass {
+  id: string;
+  name: string;
+  lengthM: number;
+  beamM: number;
+  draftM: number;
+  capacityTeu: number;
+}
+
+export interface ShipsData {
+  version: number;
+  classes: ShipClass[];
 }
 
 // ---- Structures (built by the design mode, GDD 4.5) ----
 
 /**
- * Test object of the design mode: a flat concrete box on land, used to
- * prove the plan and approve flow before the real build tools exist.
- * center is the middle of the box; lengthM runs in the direction of
- * rotation (radians, 0 = east, counter-clockwise seen from above).
+ * A rectangle on the ground. center is its middle; lengthM runs in the
+ * direction of rotation (radians, 0 = east, counter-clockwise seen from
+ * above), widthM 90 degrees to the left of that.
  */
-export interface TestBoxShape {
-  type: 'testBox';
+export interface RectShape {
   center: Vec2;
   rotation: number;
   lengthM: number;
@@ -155,10 +188,33 @@ export interface TestBoxShape {
 }
 
 /**
- * The shape of something that can be built. Quays, yard blocks, roads,
- * and gates join this union with their build tools (Tasks 11 to 13).
+ * Test object of the design mode: a flat concrete box on land, used to
+ * prove the plan and approve flow (Task 10).
  */
-export type StructureShape = TestBoxShape;
+export interface TestBoxShape extends RectShape {
+  type: 'testBox';
+}
+
+/**
+ * A quay (GDD 4.3): touches the coast, or the end of a trestle. Its front,
+ * where ships berth, is the long side over deeper water (shared/berth.ts).
+ */
+export interface QuayShape extends RectShape {
+  type: 'quay';
+}
+
+/** A trestle: a bridge on piles from the land out to a quay over the sea. */
+export interface TrestleShape extends RectShape {
+  type: 'trestle';
+}
+
+/**
+ * The shape of something that can be built. Yard blocks, roads, and
+ * gates join this union with their build tools (Tasks 12 and 13).
+ */
+export type StructureShape = TestBoxShape | QuayShape | TrestleShape;
+
+export type StructureType = StructureShape['type'];
 
 /** A built structure in the world (runtime state, saved). */
 export type Structure = StructureShape & { id: number };

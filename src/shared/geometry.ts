@@ -82,6 +82,24 @@ const TOUCH_EPS_M = 1e-6;
  * shadows (projections), they do not overlap.
  */
 export function convexPolygonsOverlap(a: readonly Vec2[], b: readonly Vec2[]): boolean {
+  return convexGap(a, b) < -TOUCH_EPS_M;
+}
+
+/**
+ * True when two convex polygons overlap or come within tolM meters of each
+ * other (for "is this joined to that", where an exact touch is hard to draw).
+ */
+export function convexPolygonsTouch(a: readonly Vec2[], b: readonly Vec2[], tolM: number): boolean {
+  return convexGap(a, b) <= tolM;
+}
+
+/**
+ * Widest gap between the two shadows (projections) over every edge
+ * direction: > 0 = apart by at least that much, < 0 = overlapping.
+ * Separating axis test for convex polygons.
+ */
+function convexGap(a: readonly Vec2[], b: readonly Vec2[]): number {
+  let gap = -Infinity;
   for (const poly of [a, b]) {
     for (let i = 0; i < poly.length; i++) {
       const p = poly[i]!;
@@ -93,10 +111,10 @@ export function convexPolygonsOverlap(a: readonly Vec2[], b: readonly Vec2[]): b
       const nz = (q.x - p.x) / len;
       const sa = project(a, nx, nz);
       const sb = project(b, nx, nz);
-      if (sa.max <= sb.min + TOUCH_EPS_M || sb.max <= sa.min + TOUCH_EPS_M) return false;
+      gap = Math.max(gap, sb.min - sa.max, sa.min - sb.max);
     }
   }
-  return true;
+  return gap;
 }
 
 function project(poly: readonly Vec2[], nx: number, nz: number): { min: number; max: number } {

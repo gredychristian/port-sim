@@ -251,6 +251,7 @@ Letak kodenya:
 - `bridge/design.ts`: perantara `render/` dan `ui/`: mode desain nyala atau mati, preview rencana (ui ke render), dan klik di peta 2D (render ke ui).
 - `ui/design.ts` dan `ui/panels/DesignPanel.tsx`: aksi rencana dan panel rencana. Tombol B pindah mode, Escape atau klik kanan kembali ke alat Pilih, Delete = Hapus objek.
 - `render/designView.ts`: kamera ortografis (utara di atas), geser dan zoom, grid 10 m, 100 m, 1 km, dan skala. `render/layers/buildPreview.ts` menggambar rencana, `render/layers/structures.ts` menggambar struktur yang sudah jadi.
+- Dermaga dan trestle (Tugas 11): digambar dengan 3 klik di `ui/drawRect.ts` (titik awal, titik akhir, lalu lebar; snap 1 m dan 15°). Aturannya di `checkPlan`: trestle berpangkal di darat dan menjorok ke laut, paling panjang `rules.build.trestleMaxLengthM`; dermaga menempel darat atau tumpang tindih dengan trestle (hanya pasangan dermaga dan trestle yang boleh tumpang tindih). `shared/berth.ts` mencari sisi depan dermaga (sisi panjang yang lebih dalam), membaca kedalaman tiap 5 m di depannya, dan memilih kapal terbesar dari `ships.json` menurut GDD 3.4.7 (`rules.berth`). Test yang memakai data asli ada di `tests/berth.test.ts` dan `tests/quayRules.test.ts`, dengan peta uji `shared/testing/coastMap.ts`.
 
 ---
 

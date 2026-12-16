@@ -48,6 +48,7 @@ export interface PlanPreview {
   problemKeys: readonly number[]; // plan items with a problem (drawn red)
   selectedKey: number | null; // selected plan item
   selectedStructureId: number | null; // selected built structure
+  guide: readonly [Vec2, Vec2] | null; // line being drawn (first side of a rectangle)
 }
 
 const EMPTY_PREVIEW: PlanPreview = {
@@ -55,6 +56,7 @@ const EMPTY_PREVIEW: PlanPreview = {
   problemKeys: [],
   selectedKey: null,
   selectedStructureId: null,
+  guide: null,
 };
 
 const preview = watchable<PlanPreview>(EMPTY_PREVIEW);
@@ -65,8 +67,12 @@ export const onPlanPreview = preview.on;
 
 // ---- Pointer in the design view (render -> ui) ----
 
-/** Left click on the map (ground point in meters), or right click (cancel). */
-export type DesignPointer = { type: 'click'; at: Vec2 } | { type: 'cancel' };
+/**
+ * Left click on the map (ground point in meters), the cursor moving over
+ * the map (at most once per frame), or right click (cancel).
+ */
+export type DesignPointer =
+  { type: 'click'; at: Vec2 } | { type: 'move'; at: Vec2 } | { type: 'cancel' };
 
 const pointerListeners = new Set<Listener<DesignPointer>>();
 

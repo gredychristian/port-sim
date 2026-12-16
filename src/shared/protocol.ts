@@ -6,12 +6,13 @@
 //
 // Comlink turns every SimApi call into a Promise on the main thread side.
 import type {
-  BuildCosts,
+  BuildRules,
   Container,
   ContainerLoc,
   GameMode,
   MapPreset,
   ShipState,
+  ShipClass,
   ShippingLine,
   Structure,
   Unit,
@@ -122,7 +123,8 @@ export interface FullState {
   money: number;
   reputation: number;
   shippingLines: ShippingLine[]; // container colors
-  buildCosts: BuildCosts; // from rules.json, for the design mode's cost preview
+  buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
+  shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay
   structures: Structure[];
   yardBlocks: YardBlock[];
   containers: Container[];

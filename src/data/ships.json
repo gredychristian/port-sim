@@ -1,3 +1,37 @@
 {
-  "version": 1
+  "version": 2,
+  "classes": [
+    {
+      "id": "feeder-1700",
+      "name": "Feeder",
+      "lengthM": 150,
+      "beamM": 25,
+      "draftM": 9,
+      "capacityTeu": 1700
+    },
+    {
+      "id": "panamax-4500",
+      "name": "Panamax",
+      "lengthM": 294,
+      "beamM": 32,
+      "draftM": 12,
+      "capacityTeu": 4500
+    },
+    {
+      "id": "neo-panamax-13000",
+      "name": "Neo-Panamax",
+      "lengthM": 366,
+      "beamM": 49,
+      "draftM": 15,
+      "capacityTeu": 13000
+    },
+    {
+      "id": "ulcv-24000",
+      "name": "ULCV",
+      "lengthM": 400,
+      "beamM": 61,
+      "draftM": 16,
+      "capacityTeu": 24000
+    }
+  ]
 }
