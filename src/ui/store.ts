@@ -14,10 +14,20 @@ import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
 import type { Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
-import type { BuildRules, MapPreset, ShipClass, Structure, Vec2 } from '../shared/types';
+import type {
+  BuildRules,
+  ContainerFlow,
+  MapPreset,
+  ShipClass,
+  Structure,
+  Vec2,
+} from '../shared/types';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
-export type PlanTool = 'select' | 'quay' | 'trestle' | 'testBox';
+export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'testBox';
+
+/** How the direction of a drawn side snaps: 15 degree steps, or the typed angle. */
+export type AngleMode = 'step' | 'fixed';
 
 /** What is selected in the design view: a plan item, or a built structure. */
 export type PlanSelection =
@@ -48,7 +58,9 @@ export interface GameState {
   planSelection: PlanSelection;
   draftPoints: Vec2[]; // corners clicked so far for the rectangle being drawn (0 to 2)
   hover: Vec2 | null; // ground point under the cursor in the design view
-  snap: boolean; // snap drawing to 1 m and 15 degrees
+  angleMode: AngleMode;
+  fixedAngleDeg: number; // typed angle of the drawn side, degrees, 0 = east, counter-clockwise
+  yardUse: ContainerFlow; // use of the next yard block drawn
   planBusy: boolean; // waiting for the sim's answer to Setujui
   planMessage: string | null; // why the sim rejected the last Setujui
 }
@@ -74,7 +86,9 @@ export const useGameStore = create<GameState>()(() => ({
   planSelection: null,
   draftPoints: [],
   hover: null,
-  snap: true,
+  angleMode: 'step',
+  fixedAngleDeg: 0,
+  yardUse: 'import',
   planBusy: false,
   planMessage: null,
 }));

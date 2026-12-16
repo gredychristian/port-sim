@@ -6,9 +6,12 @@
 // what to draw through bridge/design.ts. Only Setujui (approvePlan) talks
 // to the sim.
 //
-// Quays and trestles are drawn as rectangles with three clicks
-// (drawRect.ts). The rectangle being drawn (the draft) follows the cursor
-// and is checked like a plan object, under the key DRAFT_KEY.
+// Quays, trestles, and yard blocks are drawn as rectangles with three
+// clicks (drawRect.ts). The rectangle being drawn (the draft) follows the
+// cursor and is checked like a plan object, under the key DRAFT_KEY.
+// A yard block gets the use chosen for new blocks (yardUse); a block's use
+// can be changed later (setSelectedUse), for a built one by a setYardUse
+// plan item.
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -28,9 +31,16 @@ import {
   type PlanCheck,
   type PlanItem,
 } from '../shared/plan';
-import type { StructureShape, StructureType, Vec2 } from '../shared/types';
-import { MIN_SIDE_M, rectFromPoints, snapEnd, snapPoint } from './drawRect';
-import { useGameStore, type GameState, type PlanTool } from './store';
+import type {
+  ContainerFlow,
+  RectShape,
+  StructureShape,
+  StructureType,
+  Vec2,
+} from '../shared/types';
+import { yardLayout, type YardLayout } from '../shared/yard';
+import { MIN_SIDE_M, rectFromPoints, snapEnd, snapPoint, type AngleSnap } from './drawRect';
+import { useGameStore, type AngleMode, type GameState, type PlanTool } from './store';
 
 /** Size of the test box placed with one click. A UI default, not a game rule. */
 export const TEST_BOX_SIZE = { lengthM: 100, widthM: 60 } as const;
@@ -42,16 +52,36 @@ const LABELS: Record<StructureType, string> = {
   testBox: 'Kotak uji',
   quay: 'Dermaga',
   trestle: 'Trestle',
+  yardBlock: 'Blok yard',
 };
+
+const FLOW_LABELS: Record<ContainerFlow, string> = { import: 'Impor', export: 'Ekspor' };
+
+/** Name of a yard block use for the player. */
+export function flowLabel(use: ContainerFlow): string {
+  return FLOW_LABELS[use];
+}
 
 /** Name of a shape (or shape type) for the player. */
 export function shapeLabel(shape: StructureShape | StructureType): string {
   return LABELS[typeof shape === 'string' ? shape : shape.type];
 }
 
+type DrawTool = 'quay' | 'trestle' | 'yardBlock';
+
 /** Tools that draw a rectangle with three clicks. */
-export function isDrawTool(tool: PlanTool): tool is 'quay' | 'trestle' {
-  return tool === 'quay' || tool === 'trestle';
+export function isDrawTool(tool: PlanTool): tool is DrawTool {
+  return tool === 'quay' || tool === 'trestle' || tool === 'yardBlock';
+}
+
+function shapeOf(tool: DrawTool, rect: RectShape, yardUse: ContainerFlow): StructureShape {
+  return tool === 'yardBlock' ? { type: tool, ...rect, use: yardUse } : { type: tool, ...rect };
+}
+
+function angleSnapOf(s: GameState): AngleSnap {
+  return s.angleMode === 'fixed'
+    ? { kind: 'fixed', angle: (s.fixedAngleDeg * Math.PI) / 180 }
+    : { kind: 'step' };
 }
 
 // ---- Derived values (memoized: same inputs, same answer object) ----
@@ -99,14 +129,16 @@ export interface Draft {
 const NO_DRAFT: Draft = { shape: null, guide: null };
 
 export const draftOf = memo(
-  (s) => [s.planTool, s.draftPoints, s.hover, s.snap],
+  (s) => [s.planTool, s.draftPoints, s.hover, s.angleMode, s.fixedAngleDeg, s.yardUse],
   (s): Draft => {
     const tool = s.planTool;
     const [a, b] = s.draftPoints;
     if (!isDrawTool(tool) || !a || !s.hover) return NO_DRAFT;
-    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, s.snap)] };
-    const rect = rectFromPoints(a, b, s.hover, s.snap);
-    return rect ? { shape: { type: tool, ...rect }, guide: null } : { shape: null, guide: [a, b] };
+    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, angleSnapOf(s))] };
+    const rect = rectFromPoints(a, b, s.hover);
+    return rect
+      ? { shape: shapeOf(tool, rect, s.yardUse), guide: null }
+      : { shape: null, guide: [a, b] };
   },
 );
 
@@ -127,6 +159,15 @@ export interface FocusInfo {
   cost: number;
   problem: string | null;
   quay: QuayInfo | null; // depth and largest ship, for a quay on a built map
+  yard: YardInfo | null;
+}
+
+/** Slot grid and use of a yard block. */
+export interface YardInfo {
+  layout: YardLayout;
+  use: ContainerFlow; // after the plan
+  builtUse: ContainerFlow | null; // a built block whose use the plan changes: its use now
+  canChangeUse: boolean; // false for the draft: it follows the use for new blocks
 }
 
 export const focusInfoOf = memo(
@@ -137,6 +178,7 @@ export const focusInfoOf = memo(
     let title: string;
     let shape: StructureShape | undefined;
     let key: number | null = null;
+    let use: ContainerFlow | null = null; // a built yard block's use after the plan
     if (draft) {
       title = `${shapeLabel(draft)} (sedang digambar)`;
       shape = draft;
@@ -151,6 +193,7 @@ export const focusInfoOf = memo(
       shape = s.structures.find((x) => x.id === sel.id);
       if (!shape) return null;
       title = `${shapeLabel(shape)} #${sel.id} (sudah dibangun)`;
+      use = yardUseChangeOf(s, sel.id)?.use ?? null;
     } else {
       return null;
     }
@@ -167,9 +210,26 @@ export const focusInfoOf = memo(
         shape.type === 'quay' && s.map && rules
           ? quayInfo(shape, s.map, rules.berth, s.shipClasses)
           : null,
+      yard:
+        shape.type === 'yardBlock' && rules
+          ? {
+              layout: yardLayout(shape, rules.yard),
+              use: use ?? shape.use,
+              builtUse: use && use !== shape.use ? shape.use : null,
+              canChangeUse: key !== DRAFT_KEY,
+            }
+          : null,
     };
   },
 );
+
+/** The plan item that changes the use of a built yard block, if any. */
+function yardUseChangeOf(s: GameState, structureId: number) {
+  return s.plan.items.find(
+    (i): i is Extract<PlanItem, { action: 'setYardUse' }> =>
+      i.action === 'setYardUse' && i.structureId === structureId,
+  );
+}
 
 // ---- Actions ----
 
@@ -186,12 +246,64 @@ export function setPlanTool(planTool: PlanTool): void {
   set({ planTool, draftPoints: [] });
 }
 
-export function setSnap(snap: boolean): void {
-  set({ snap });
+export function setAngleMode(angleMode: AngleMode): void {
+  set({ angleMode });
 }
 
+export function setFixedAngleDeg(fixedAngleDeg: number): void {
+  if (Number.isFinite(fixedAngleDeg)) set({ fixedAngleDeg });
+}
+
+/** Use of the next yard block drawn. */
+export function setYardUse(yardUse: ContainerFlow): void {
+  set({ yardUse });
+}
+
+/**
+ * Selects a plan item from the list. Demolishing a structure or changing
+ * its use selects the structure itself, so the panel shows its numbers.
+ */
 export function selectPlanItem(key: number): void {
-  set({ planSelection: { kind: 'item', key }, planTool: 'select', draftPoints: [] });
+  const item = get().plan.items.find((i) => i.key === key);
+  set({
+    planSelection:
+      item && item.action !== 'build'
+        ? { kind: 'structure', id: item.structureId }
+        : { kind: 'item', key },
+    planTool: 'select',
+    draftPoints: [],
+  });
+}
+
+/**
+ * Changes the use of the selected yard block: a planned one directly, a
+ * built one by a setYardUse plan item (or by removing that item when the
+ * use goes back to what is built).
+ */
+export function setSelectedUse(use: ContainerFlow): void {
+  const s = get();
+  const sel = s.planSelection;
+  if (sel?.kind === 'item') {
+    set({
+      plan: {
+        items: s.plan.items.map((i) =>
+          i.key === sel.key && i.action === 'build' && i.shape.type === 'yardBlock'
+            ? { ...i, shape: { ...i.shape, use } }
+            : i,
+        ),
+      },
+      planMessage: null,
+    });
+  } else if (sel?.kind === 'structure') {
+    const built = s.structures.find((x) => x.id === sel.id);
+    if (built?.type !== 'yardBlock') return;
+    const old = yardUseChangeOf(s, sel.id);
+    const items = s.plan.items.filter((i) => i !== old);
+    if (use !== built.use) {
+      items.push({ key: old?.key ?? nextKey++, action: 'setYardUse', structureId: sel.id, use });
+    }
+    set({ plan: { items }, planMessage: null });
+  }
 }
 
 function addItem(item: PlanItem): void {
@@ -210,20 +322,20 @@ function placeTestBox(at: Vec2): void {
 }
 
 /** One click of the three-click rectangle (drawRect.ts). */
-function drawClick(tool: 'quay' | 'trestle', at: Vec2): void {
-  const { draftPoints, snap } = get();
-  const [a, b] = draftPoints;
+function drawClick(tool: DrawTool, at: Vec2): void {
+  const s = get();
+  const [a, b] = s.draftPoints;
   if (!a) {
-    set({ draftPoints: [snapPoint(at, snap)] });
+    set({ draftPoints: [snapPoint(at)] });
   } else if (!b) {
-    const end = snapEnd(a, at, snap);
+    const end = snapEnd(a, at, angleSnapOf(s));
     if (Math.hypot(end.x - a.x, end.z - a.z) < MIN_SIDE_M) return;
     set({ draftPoints: [a, end] });
   } else {
-    const rect = rectFromPoints(a, b, at, snap);
+    const rect = rectFromPoints(a, b, at);
     if (!rect) return;
     const key = nextKey++;
-    addItem({ key, action: 'build', shape: { type: tool, ...rect } });
+    addItem({ key, action: 'build', shape: shapeOf(tool, rect, s.yardUse) });
     // Stay in the tool, ready for the next one; show this one's numbers.
     set({ draftPoints: [], planSelection: { kind: 'item', key } });
   }
@@ -245,16 +357,21 @@ function selectAt(at: Vec2): void {
   set({ planSelection: hit ? { kind: 'structure', id: hit.id } : null });
 }
 
-/** The plan item that is selected, or that demolishes the selected structure. */
+/** The plan item that is selected, or that demolishes (or changes) the selected structure. */
 function selectedItem(s: GameState): PlanItem | undefined {
   const sel = s.planSelection;
   if (!sel) return undefined;
   return s.plan.items.find((i) =>
-    sel.kind === 'item' ? i.key === sel.key : i.action === 'demolish' && i.structureId === sel.id,
+    sel.kind === 'item' ? i.key === sel.key : i.action !== 'build' && i.structureId === sel.id,
   );
 }
 
-/** Hapus objek: takes the selected object off the plan (or un-marks a demolish). */
+/** True when the plan demolishes this structure. */
+export function isMarkedForDemolish(s: GameState, structureId: number): boolean {
+  return s.plan.items.some((i) => i.action === 'demolish' && i.structureId === structureId);
+}
+
+/** Hapus objek: takes the selected object off the plan (or un-marks a demolish or use change). */
 export function removeSelected(): void {
   const item = selectedItem(get());
   if (!item) return;
@@ -274,7 +391,10 @@ export function canRemoveSelected(s: GameState): boolean {
 export function demolishSelected(): void {
   const s = get();
   const sel = s.planSelection;
-  if (sel?.kind !== 'structure' || selectedItem(s)) return;
+  if (sel?.kind !== 'structure' || isMarkedForDemolish(s, sel.id)) return;
+  // A use change of a block that goes is pointless: drop it.
+  const change = yardUseChangeOf(s, sel.id);
+  if (change) set({ plan: { items: s.plan.items.filter((i) => i !== change) } });
   addItem({ key: nextKey++, action: 'demolish', structureId: sel.id });
 }
 

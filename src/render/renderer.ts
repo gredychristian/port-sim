@@ -17,6 +17,7 @@ import {
 } from '../bridge/design';
 import { getSelectedId, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
+import type { ContainerFlow } from '../shared/types';
 import { createCameraControls } from './camera';
 import { createDesignView } from './designView';
 import { createFpsCounter, type FpsCounter } from './fps';
@@ -86,8 +87,12 @@ export function createRenderer(container: HTMLElement): Renderer {
   const showPlan = (p: PlanPreview) => {
     preview.setPreview(p);
     const demolish = new Set<number>();
-    for (const item of p.items) if (item.action === 'demolish') demolish.add(item.structureId);
-    structures.setMarks(demolish, p.selectedStructureId);
+    const newUses = new Map<number, ContainerFlow>();
+    for (const item of p.items) {
+      if (item.action === 'demolish') demolish.add(item.structureId);
+      else if (item.action === 'setYardUse') newUses.set(item.structureId, item.use);
+    }
+    structures.setMarks(demolish, p.selectedStructureId, newUses);
   };
   showPlan(getPlanPreview());
   const stopPlan = onPlanPreview(showPlan);

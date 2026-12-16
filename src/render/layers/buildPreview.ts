@@ -1,7 +1,8 @@
 // Render layer: the plan of the design mode (GDD 4.5), drawn flat over the
 // design view. Each object to build is a see-through blue area with an
 // outline; red when it has a problem; orange outline when selected.
-// A planned quay also shows its berthing front as a dark blue line.
+// A planned quay also shows its berthing front as a dark blue line; a
+// planned yard block its drive lane, use-colored edge, and slot grid.
 // Structures to demolish are marked by the structures layer instead.
 //
 // The plan comes from ui/ through bridge/design.ts (setPlanPreview). The
@@ -10,7 +11,14 @@ import * as THREE from 'three';
 import type { PlanPreview } from '../../bridge/design';
 import { shapePolygon } from '../../shared/plan';
 import type { BuildRules, MapPreset } from '../../shared/types';
-import { QUAY_FRONT_COLOR, quayFrontLine } from './structures';
+import {
+  QUAY_FRONT_COLOR,
+  createYardMaterials,
+  disposeYardMaterials,
+  flatPolygon,
+  quayFrontLine,
+  yardParts,
+} from './structures';
 import { LAND_HEIGHT_M } from './terrain';
 
 const PREVIEW_Y_M = LAND_HEIGHT_M + 20; // above the structures and container stacks
@@ -45,8 +53,9 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const problemLine = new THREE.LineBasicMaterial({ color: PROBLEM_COLOR });
   const selectedLine = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
   const frontLine = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
+  const yardMats = createYardMaterials({ seeThrough: true });
 
-  let parts: (THREE.Mesh | THREE.Line)[] = [];
+  let parts: THREE.Object3D[] = [];
   let map: MapPreset | null = null;
   let rules: BuildRules | null = null;
   let last: PlanPreview | null = null;
@@ -54,7 +63,9 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const clear = () => {
     for (const p of parts) {
       group.remove(p);
-      p.geometry.dispose();
+      p.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.Line) o.geometry.dispose();
+      });
     }
     parts = [];
   };
@@ -87,13 +98,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
         const poly = shapePolygon(item.shape);
         const bad = problems.has(item.key);
 
-        // ShapeGeometry lies in the XY plane: use (x, -z), then lay it flat.
-        const shapeGeo = new THREE.ShapeGeometry(
-          new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.z))),
-        );
-        shapeGeo.rotateX(-Math.PI / 2);
-        shapeGeo.translate(0, PREVIEW_Y_M, 0);
-        const area = new THREE.Mesh(shapeGeo, bad ? problemFill : okFill);
+        const area = new THREE.Mesh(flatPolygon(poly, PREVIEW_Y_M), bad ? problemFill : okFill);
         area.renderOrder = 1; // after the opaque world
 
         const lineGeo = new THREE.BufferGeometry();
@@ -119,6 +124,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
           group.add(front);
           parts.push(front);
         }
+        if (item.shape.type === 'yardBlock' && rules) {
+          const yard = yardParts(item.shape, rules.yard, PREVIEW_Y_M, yardMats).object;
+          yard.traverse((o) => (o.renderOrder = 2));
+          group.add(yard);
+          parts.push(yard);
+        }
       }
     },
     dispose() {
@@ -129,6 +140,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
       problemLine.dispose();
       selectedLine.dispose();
       frontLine.dispose();
+      disposeYardMaterials(yardMats);
     },
   };
 }

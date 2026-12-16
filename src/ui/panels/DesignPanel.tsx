@@ -1,9 +1,10 @@
-// Plan panel of the design mode (GDD 4.5): tools, the numbers of the
-// object being drawn or selected (size, water depth, largest ship), the
-// plan's objects, total cost against the money, and Setujui / Batal /
-// Hapus objek.
-import { shapeCost } from '../../shared/plan';
-import type { BerthRules, ShipClass } from '../../shared/types';
+// Plan panel of the design mode (GDD 4.5): tools and their options (angle
+// snap, use of new yard blocks), the numbers of the object being drawn or
+// selected (size, angle, water depth, largest ship, yard slots), the plan's
+// objects, total cost against the money, and Setujui / Batal / Hapus objek.
+import { useState } from 'react';
+import { shapeCost, type PlanItem } from '../../shared/plan';
+import type { BerthRules, ContainerFlow, RectShape, ShipClass, Vec2 } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
 import {
   TEST_BOX_SIZE,
@@ -11,24 +12,34 @@ import {
   canRemoveSelected,
   cancelPlan,
   demolishSelected,
+  draftOf,
   focusInfoOf,
   isDrawTool,
+  isMarkedForDemolish,
   removeSelected,
   selectPlanItem,
+  setAngleMode,
+  setFixedAngleDeg,
   setPlanTool,
-  setSnap,
+  setSelectedUse,
+  setYardUse,
   shapeLabel,
+  flowLabel,
   usePlanCheck,
   type FocusInfo,
 } from '../design';
+import { normalizeAngle } from '../drawRect';
 import { useGameStore, type PlanTool } from '../store';
 
 const TOOLS: { tool: PlanTool; label: string }[] = [
   { tool: 'select', label: 'Pilih' },
   { tool: 'quay', label: 'Dermaga' },
   { tool: 'trestle', label: 'Trestle' },
+  { tool: 'yardBlock', label: 'Blok yard' },
   { tool: 'testBox', label: 'Kotak uji' },
 ];
+
+const USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** What to do next, by tool and by how many corners are already clicked. */
 function hintFor(tool: PlanTool, clicked: number): string {
@@ -36,10 +47,11 @@ function hintFor(tool: PlanTool, clicked: number): string {
   if (tool === 'testBox') {
     return `Klik daratan untuk menaruh kotak uji ${TEST_BOX_SIZE.lengthM} × ${TEST_BOX_SIZE.widthM} m.`;
   }
-  const start =
-    tool === 'quay'
-      ? 'Klik titik awal sisi panjang dermaga, sebaiknya di garis pantai atau di ujung trestle.'
-      : 'Klik titik awal trestle di daratan.';
+  const start = {
+    quay: 'Klik titik awal sisi panjang dermaga, sebaiknya di garis pantai atau di ujung trestle.',
+    trestle: 'Klik titik awal trestle di daratan.',
+    yardBlock: 'Klik titik awal sisi panjang blok. Sisi pertama ini menjadi jalur alat.',
+  }[tool];
   const steps = [
     start,
     'Klik titik akhir sisi itu (panjang dan arah).',
@@ -57,11 +69,43 @@ function shipText(ship: ShipClass): string {
   return `${ship.name} (${meters(ship.lengthM)}, draft ${meters(ship.draftM)})`;
 }
 
+/** Whole numbers with dots between thousands: "12.500". */
+function count(v: number): string {
+  return formatMoney(v);
+}
+
+/**
+ * Direction of a side as the player reads it: 0 to 180 degrees (a line
+ * at 30 degrees is also at 210), 0 = east, counter-clockwise.
+ */
+function lineDegrees(angle: number): string {
+  const d = ((normalizeAngle(angle) * 180) / Math.PI) % 180;
+  return `${String(Math.round(d * 10) / 10).replace('.', ',')}°`;
+}
+
+function lineAngle(a: Vec2, b: Vec2): number {
+  return Math.atan2(a.z - b.z, b.x - a.x);
+}
+
+function itemLabel(item: PlanItem): string {
+  switch (item.action) {
+    case 'build': {
+      const s = item.shape;
+      const use = s.type === 'yardBlock' ? ` (${flowLabel(s.use)})` : '';
+      return `${shapeLabel(s)}${use} ${meters(s.lengthM)} × ${meters(s.widthM)}`;
+    }
+    case 'demolish':
+      return `Bongkar bangunan #${item.structureId}`;
+    case 'setYardUse':
+      return `Blok yard #${item.structureId} jadi ${flowLabel(item.use)}`;
+  }
+}
+
 export function DesignPanel() {
   const plan = useGameStore((s) => s.plan);
   const tool = useGameStore((s) => s.planTool);
   const clicked = useGameStore((s) => s.draftPoints.length);
-  const snap = useGameStore((s) => s.snap);
+  const guide = useGameStore((s) => draftOf(s).guide);
   const selection = useGameStore((s) => s.planSelection);
   const money = useGameStore((s) => s.money);
   const rules = useGameStore((s) => s.buildRules);
@@ -79,9 +123,9 @@ export function DesignPanel() {
   const planIssues = issues.filter((i) => i.key === null && plan.items.length > 0);
   const canApprove = !busy && check !== null && issues.length === 0;
 
-  const isMarked =
-    selection?.kind === 'structure' &&
-    plan.items.some((i) => i.action === 'demolish' && i.structureId === selection.id);
+  const isMarked = useGameStore(
+    (s) => selection?.kind === 'structure' && isMarkedForDemolish(s, selection.id),
+  );
 
   return (
     <div className="design-panel">
@@ -100,17 +144,20 @@ export function DesignPanel() {
         ))}
       </div>
       <p className="design-hint">{hintFor(tool, clicked)}</p>
-      {isDrawTool(tool) && (
-        <label className="design-check">
-          <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
-          Snap 1 m dan 15°
-        </label>
+      {isDrawTool(tool) && <AngleOptions />}
+      {tool === 'yardBlock' && <NewYardUse />}
+      {guide && (
+        <p className="design-hint">
+          Sisi pertama: {meters(Math.hypot(guide[1].x - guide[0].x, guide[1].z - guide[0].z))},
+          sudut {lineDegrees(lineAngle(guide[0], guide[1]))}
+        </p>
       )}
 
       {focus && (
         <FocusBlock
           focus={focus}
           berth={rules?.berth ?? null}
+          tiers={rules?.yard.capacityTiers ?? 0}
           shipClasses={shipClasses}
           canDemolish={selection?.kind === 'structure' && !isMarked}
         />
@@ -125,12 +172,9 @@ export function DesignPanel() {
             const selected =
               (selection?.kind === 'item' && selection.key === item.key) ||
               (selection?.kind === 'structure' &&
-                item.action === 'demolish' &&
+                item.action !== 'build' &&
                 item.structureId === selection.id);
-            const label =
-              item.action === 'build'
-                ? `${shapeLabel(item.shape)} ${meters(item.shape.lengthM)} × ${meters(item.shape.widthM)}`
-                : `Bongkar bangunan #${item.structureId}`;
+            const label = itemLabel(item);
             const itemCost =
               item.action === 'build' && rules ? shapeCost(item.shape, rules.buildCost) : 0;
             return (
@@ -193,15 +237,92 @@ export function DesignPanel() {
   );
 }
 
+/** Angle snap of the drawn side: 15 degree steps, or a typed angle. */
+function AngleOptions() {
+  const mode = useGameStore((s) => s.angleMode);
+  const fixedDeg = useGameStore((s) => s.fixedAngleDeg);
+  // The text as typed; the store only takes valid numbers.
+  const [text, setText] = useState(String(fixedDeg));
+  return (
+    <div className="design-options" role="radiogroup" aria-label="Sudut sisi">
+      <span>Sudut:</span>
+      <label>
+        <input
+          type="radio"
+          name="angle-mode"
+          checked={mode === 'step'}
+          onChange={() => setAngleMode('step')}
+        />
+        per 15°
+      </label>
+      <label>
+        <input
+          type="radio"
+          name="angle-mode"
+          checked={mode === 'fixed'}
+          onChange={() => setAngleMode('fixed')}
+        />
+        tetap
+      </label>
+      <input
+        type="number"
+        className="design-angle"
+        step="any"
+        value={text}
+        aria-label="Sudut tetap dalam derajat"
+        title="0° = timur, 90° = utara"
+        onFocus={() => setAngleMode('fixed')}
+        onChange={(e) => {
+          setText(e.target.value);
+          setFixedAngleDeg(Number.parseFloat(e.target.value.replace(',', '.')));
+        }}
+      />
+      °
+    </div>
+  );
+}
+
+/** Use of the next yard block drawn. */
+function NewYardUse() {
+  const use = useGameStore((s) => s.yardUse);
+  return (
+    <div className="design-options" role="group" aria-label="Peruntukan blok baru">
+      <span>Peruntukan:</span>
+      <UseButtons use={use} onPick={setYardUse} />
+    </div>
+  );
+}
+
+function UseButtons(props: { use: ContainerFlow; onPick: (use: ContainerFlow) => void }) {
+  return (
+    <span className="design-use">
+      {USES.map((u) => (
+        <button
+          key={u}
+          type="button"
+          className={`use-${u}`}
+          aria-pressed={props.use === u}
+          onClick={() => props.onPick(u)}
+        >
+          {flowLabel(u)}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 /** Numbers of the object being drawn or selected. */
 function FocusBlock(props: {
   focus: FocusInfo;
   berth: BerthRules | null;
+  tiers: number; // stack height of the yard capacity shown
   shipClasses: readonly ShipClass[];
   canDemolish: boolean;
 }) {
-  const { focus, berth, shipClasses, canDemolish } = props;
+  const { focus, berth, tiers, shipClasses, canDemolish } = props;
   const quay = focus.quay;
+  const yard = focus.yard;
+  const shape: RectShape = focus.shape;
   const smallest = [...shipClasses].sort((a, b) => a.lengthM - b.lengthM)[0];
   return (
     <div className="design-section design-focus">
@@ -211,6 +332,8 @@ function FocusBlock(props: {
         <dd>{meters(focus.shape.lengthM)}</dd>
         <dt>Lebar</dt>
         <dd>{meters(focus.shape.widthM)}</dd>
+        <dt>Sudut</dt>
+        <dd>{lineDegrees(shape.rotation)}</dd>
         {focus.cost > 0 && (
           <>
             <dt>Biaya</dt>
@@ -227,7 +350,32 @@ function FocusBlock(props: {
             </dd>
           </>
         )}
+        {yard && (
+          <>
+            <dt>Row</dt>
+            <dd>{count(yard.layout.rows)}</dd>
+            <dt>Lajur slot</dt>
+            <dd>{count(yard.layout.lanes)}</dd>
+            <dt>Slot</dt>
+            <dd>{count(yard.layout.slots)}</dd>
+            <dt>Kapasitas ({tiers} tier)</dt>
+            <dd>{count(yard.layout.capacityTeu)} TEU</dd>
+          </>
+        )}
       </dl>
+      {yard && (
+        <div className="design-options">
+          <span>Peruntukan:</span>
+          {yard.canChangeUse ? (
+            <UseButtons use={yard.use} onPick={setSelectedUse} />
+          ) : (
+            <strong>{flowLabel(yard.use)}</strong>
+          )}
+          {yard.builtUse && (
+            <span className="design-hint">(sekarang {flowLabel(yard.builtUse)})</span>
+          )}
+        </div>
+      )}
       {quay && (
         <div>
           Kapal terbesar:{' '}

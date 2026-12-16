@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stepWorld } from '../clock';
+import { yardBlocksOf } from '../build';
 import { createWorld, type World } from '../world';
 import { SAVE_FORMAT, SAVE_VERSION, loadWorld, parseSave, saveWorld } from './serialize';
 
@@ -39,7 +40,17 @@ function playedWorld(): World {
       lengthM: 200,
       widthM: 30,
     },
+    {
+      id: 39,
+      type: 'yardBlock',
+      center: { x: 1500, z: -800 },
+      rotation: 0.25,
+      lengthM: 180,
+      widthM: 45,
+      use: 'export',
+    },
   ];
+  w.yardBlocks = yardBlocksOf(w.structures);
   return w;
 }
 
@@ -72,6 +83,7 @@ describe('save', () => {
         { id: 40, type: 'testBox', lengthM: 100, widthM: 60 },
         { id: 41, type: 'trestle' },
         { id: 42, type: 'quay' },
+        { id: 39, type: 'yardBlock', use: 'export' },
       ],
     });
     expect(typeof data.gameVersion).toBe('string');
@@ -87,6 +99,33 @@ describe('save', () => {
   it('a loaded game has the same structures', () => {
     const original = playedWorld();
     expect(loadWorld(saveWorld(original, SAVED_AT)).structures).toEqual(original.structures);
+  });
+
+  it('rebuilds the yard blocks of the yard structures on load (they are not saved)', () => {
+    const original = playedWorld();
+    const data = JSON.parse(saveWorld(original, SAVED_AT));
+    expect(data.yardBlocks).toBeUndefined();
+    const loaded = loadWorld(JSON.stringify(data));
+    expect(loaded.yardBlocks).toEqual(original.yardBlocks);
+    expect(loaded.yardBlocks).toHaveLength(1);
+    expect(loaded.yardBlocks[0]).toMatchObject({ id: 39, use: 'export' });
+  });
+
+  it('loads a version 2 save (before yard blocks) as it is', () => {
+    const v2 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    v2.structures = v2.structures.filter((s: { type: string }) => s.type !== 'yardBlock');
+    v2.version = 2;
+    const loaded = loadWorld(JSON.stringify(v2));
+    expect(loaded.structures.map((s) => s.id)).toEqual([40, 41, 42]);
+    expect(loaded.yardBlocks).toEqual([]);
+  });
+
+  it('rejects a yard block without a known use', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.structures[3].use = 'transit';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow(
+      'File save rusak: isi "structures[3].use" tidak valid.',
+    );
   });
 
   it('loads a version 1 save (before structures) with no structures', () => {

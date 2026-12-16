@@ -90,7 +90,12 @@ export function createSimApi(): SimApi {
         money: w.money,
         reputation: w.reputation,
         shippingLines: lines.lines,
-        buildRules: { buildCost: rules.buildCost, build: rules.build, berth: rules.berth },
+        buildRules: {
+          buildCost: rules.buildCost,
+          build: rules.build,
+          berth: rules.berth,
+          yard: rules.yard,
+        },
         shipClasses: ships.classes,
         structures: w.structures,
         yardBlocks: w.yardBlocks,

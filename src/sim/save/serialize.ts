@@ -9,7 +9,8 @@
 // migration when they do). The dev perf test (?perf=1) is not saved:
 // a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
-import type { GameMode, Structure, StructureType } from '../../shared/types';
+import type { ContainerFlow, GameMode, Structure, StructureType } from '../../shared/types';
+import { yardBlocksOf } from '../build';
 import { Rng } from '../rng';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
@@ -17,7 +18,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -35,7 +36,7 @@ export interface SaveData {
   nextId: number;
   economy: { money: number };
   reputation: { value: number };
-  structures: Structure[]; // since version 2
+  structures: Structure[]; // since version 2; yard blocks since version 3
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -76,6 +77,7 @@ export function loadWorld(json: string): World {
   w.money = data.economy.money;
   w.reputation = data.reputation.value;
   w.structures = data.structures;
+  w.yardBlocks = yardBlocksOf(w.structures);
   return w;
 }
 
@@ -104,8 +106,10 @@ export function parseSave(json: string): SaveData {
 
 const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
-// Every structure is a rectangle with these fields; only the type differs.
-const STRUCTURE_TYPES: readonly StructureType[] = ['testBox', 'quay', 'trestle'];
+// Every structure is a rectangle with these fields; only the type differs,
+// and a yard block also has its use.
+const STRUCTURE_TYPES: readonly StructureType[] = ['testBox', 'quay', 'trestle', 'yardBlock'];
+const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** Checks every field of a version SAVE_VERSION save. */
 function check(s: RawSave): SaveData {
@@ -158,16 +162,19 @@ function checkStructure(v: unknown, field: string): Structure {
     const x = num(n, name);
     return x > 0 ? x : bad(name);
   };
-  if (!STRUCTURE_TYPES.includes(v.type as StructureType)) return bad('.type');
+  const type = STRUCTURE_TYPES.includes(v.type as StructureType)
+    ? (v.type as StructureType)
+    : bad('.type');
   const center = isObject(v.center) ? v.center : bad('.center');
-  return {
-    id,
-    type: v.type as StructureType,
+  const rect = {
     center: { x: num(center.x, '.center.x'), z: num(center.z, '.center.z') },
     rotation: num(v.rotation, '.rotation'),
     lengthM: positive(v.lengthM, '.lengthM'),
     widthM: positive(v.widthM, '.widthM'),
   };
+  if (type !== 'yardBlock') return { id, type, ...rect };
+  const use = YARD_USES.includes(v.use as ContainerFlow) ? (v.use as ContainerFlow) : bad('.use');
+  return { id, type, ...rect, use };
 }
 
 function isObject(v: unknown): v is RawSave {

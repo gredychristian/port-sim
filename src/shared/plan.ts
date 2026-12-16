@@ -16,14 +16,19 @@
 // - trestle: starts on land, reaches out over the sea, at most
 //   build.trestleMaxLengthM long;
 // - quay: touches land, or a trestle; its front (shared/berth.ts) faces
-//   water. A plan may not leave a quay cut off from land.
+//   water. A plan may not leave a quay cut off from land;
+// - yard block: wholly on land, big enough for one row and one slot lane
+//   after the drive lane (shared/yard.ts). Its use (import or export) can
+//   be changed later by a setYardUse item, for free.
 import { quayFront } from './berth';
 import { convexPolygonsOverlap, convexPolygonsTouch, isInsideMap, rectCorners } from './geometry';
 import { isPolygonOnLand, polygonTouchesLand } from './map';
 import { formatMoney } from './units';
+import { yardLayout } from './yard';
 import type {
   BuildCosts,
   BuildRules,
+  ContainerFlow,
   MapPreset,
   Structure,
   StructureShape,
@@ -38,7 +43,8 @@ import type {
  */
 export type PlanItem =
   | { key: number; action: 'build'; shape: StructureShape }
-  | { key: number; action: 'demolish'; structureId: number };
+  | { key: number; action: 'demolish'; structureId: number }
+  | { key: number; action: 'setYardUse'; structureId: number; use: ContainerFlow };
 
 export interface Plan {
   items: PlanItem[];
@@ -76,7 +82,10 @@ const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
   testBox: 'testBoxPerM2',
   quay: 'quayPerM2',
   trestle: 'trestlePerM2',
+  yardBlock: 'yardPerM2',
 };
+
+const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** Build cost of one shape. A shape with broken numbers costs 0 (it is rejected anyway). */
 export function shapeCost(shape: StructureShape, costs: BuildCosts): number {
@@ -85,7 +94,7 @@ export function shapeCost(shape: StructureShape, costs: BuildCosts): number {
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
 
-/** Total build cost of a plan. Demolishing is free for now. */
+/** Total build cost of a plan. Demolishing and changing a yard block's use are free for now. */
 export function planCost(plan: Plan, costs: BuildCosts): number {
   let total = 0;
   for (const item of plan.items) {
@@ -137,6 +146,23 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     } else {
       demolished.add(item.structureId);
     }
+  }
+
+  // Yard use changes: a built yard block that stays, once each.
+  const useChanged = new Set<number>();
+  for (const item of plan.items) {
+    if (item.action !== 'setYardUse') continue;
+    const target = ctx.structures.find((s) => s.id === item.structureId);
+    let reason: string | null = null;
+    if (!target) reason = 'Bangunan ini sudah tidak ada.';
+    else if (target.type !== 'yardBlock') reason = 'Bukan blok yard.';
+    else if (!YARD_USES.includes(item.use)) reason = 'Peruntukan blok tidak dikenal.';
+    else if (demolished.has(item.structureId)) reason = 'Blok ini juga ditandai untuk dibongkar.';
+    else if (useChanged.has(item.structureId)) {
+      reason = 'Peruntukan blok ini sudah diubah di rencana ini.';
+    }
+    if (reason) issues.push({ key: item.key, reason });
+    else useChanged.add(item.structureId);
   }
 
   // What stands after the plan: kept structures, then the valid new objects.
@@ -240,5 +266,14 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
         return 'Sisi depan dermaga harus menghadap laut.';
       }
       return null;
+    case 'yardBlock': {
+      if (!YARD_USES.includes(shape.use)) return 'Peruntukan blok tidak dikenal.';
+      const layout = yardLayout(shape, ctx.rules.yard);
+      if (layout.rows < 1 || layout.lanes < 1) {
+        return 'Blok terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.';
+      }
+      if (map && !isPolygonOnLand(map, poly)) return 'Blok yard harus seluruhnya di atas daratan.';
+      return null;
+    }
   }
 }

@@ -14,6 +14,9 @@ export const migrations: Record<number, Migration> = {
   // Version 2 (Task 10, design mode): structures built by applyPlan.
   // Older saves had none.
   1: (s) => ({ ...s, version: 2, structures: [] }),
+  // Version 3 (Task 12): structures may be yard blocks, which also have a
+  // use. Older saves had none, so their data stays as it is.
+  2: (s) => ({ ...s, version: 3 }),
 };
 
 /** Runs the migrations from the save's version up to target. */

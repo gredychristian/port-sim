@@ -1,6 +1,6 @@
 # GDD Container Terminal
 
-> Sumber utama GDD ada di project claude.ai (Claude Doc). File ini salinan ekspor per 16 Des 2026.
+> Sumber utama GDD ada di project claude.ai (Claude Doc). File ini salinan ekspor per 17 Des 2026.
 
 ## 1. Ringkasan
 
@@ -199,10 +199,10 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
-3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Istilah: **row** adalah garis memanjang blok, searah panjang container. **Lajur slot** adalah satu garis melintang blok, yaitu slot di posisi memanjang yang sama di semua row. Setiap lajur slot hanya berisi satu ukuran: lajur 20 ft atau lajur 40 ft. Ukuran tidak boleh dicampur dalam satu lajur, jadi bila satu slot di lajur itu berisi 20 ft, slot lain di lajur yang sama juga 20 ft, di semua row dan semua tier. Lajur yang bersebelahan boleh beda ukuran. Grid slot tetap dan sama untuk semua lajur: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di lajur 20 ft berisi dua container 20 ft; slot di lajur 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Posisi tumpukan tidak pernah bergeser karena beda panjang container.
+3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Istilah: **row** adalah garis memanjang blok, searah panjang container. **Lajur slot** adalah satu garis melintang blok, yaitu slot di posisi memanjang yang sama di semua row. Setiap lajur slot hanya berisi satu ukuran: lajur 20 ft atau lajur 40 ft. Ukuran tidak boleh dicampur dalam satu lajur, jadi bila satu slot di lajur itu berisi 20 ft, slot lain di lajur yang sama juga 20 ft, di semua row dan semua tier. Lajur yang bersebelahan boleh beda ukuran. Grid slot tetap dan sama untuk semua lajur: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di lajur 20 ft berisi dua container 20 ft; slot di lajur 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Posisi tumpukan tidak pernah bergeser karena beda panjang container. Jalur alat (untuk truk dan alat yard) selebar 15 m ada di sepanjang satu sisi panjang blok, yaitu sisi yang digambar pertama; slot hanya diisi di sisa lahannya. Kapasitas blok yang ditampilkan dihitung dengan tumpukan 5 tier: setiap slot berisi 2 TEU per tier (dua container 20 ft atau satu container 40 ft). Lebar jalur alat dan tinggi tumpukan ini diatur di data aturan.
 4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain. MVP jalan lurus, jalan melengkung setelah MVP.
 5. Gedung: ukuran tetap dalam meter, bisa diputar.
-6. Snapping opsional (contoh tiap 1 m dan sudut 15 derajat) agar mudah merapikan.
+6. Snapping agar mudah merapikan: titik, panjang, dan lebar selalu dibulatkan ke meter. Untuk arah sisi, pemain memilih snap per 15 derajat atau mengetik sudutnya sendiri (0 derajat = timur, 90 derajat = utara).
 7. Batasan:
    1. Dermaga hanya di garis pantai atau tersambung trestle, dan kedalaman di depannya menentukan kapal terbesar yang bisa sandar.
    2. Objek tidak boleh tumpang tindih.
@@ -221,7 +221,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 2. Mode desain menampilkan peta dari atas dalam 2D, seperti gambar masterplan: garis pantai, kedalaman laut, bangunan yang sudah ada, dan grid ukuran dalam meter. Simulasi tetap berjalan di latar.
 3. Pemain menggambar dermaga dan trestle, blok yard (beserta peruntukannya), jalan lurus, dan gate. Gambar ini masih rencana: belum dibangun dan belum membayar.
 4. Selama menggambar, game menampilkan ukuran tiap objek, jumlah slot yard, kapal terbesar yang bisa sandar, peringatan aturan (tumpang tindih, di luar area bangun, jalan tidak tersambung), dan total biaya rencana dibandingkan uang yang dimiliki.
-5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain.
+5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain, begitu juga mengubah peruntukan blok yard yang sudah jadi (impor atau ekspor) tanpa biaya.
 6. Tombol **Setujui** (Approve) menjalankan rencana: uang langsung dipotong sebesar total biaya, bangunan langsung muncul di 3D, lalu pemain kembali ke tampilan 3D. Rencana yang melanggar aturan atau melebihi uang tidak bisa disetujui.
 7. Setelah MVP: durasi pembangunan. Bangunan yang disetujui menjadi area konstruksi dulu dan baru bisa dipakai setelah waktu tertentu.
 

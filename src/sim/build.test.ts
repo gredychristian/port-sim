@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, PlanItem } from '../shared/plan';
-import type { MapPreset, TestBoxShape } from '../shared/types';
+import type { MapPreset, TestBoxShape, YardBlockShape } from '../shared/types';
 import rules from '../data/rules.json';
 import { COAST_MAP } from '../shared/testing/coastMap';
 import { applyPlan } from './build';
@@ -42,6 +42,18 @@ function box(x: number, z: number, lengthM = 100, widthM = 50): TestBoxShape {
 }
 
 const build = (key: number, shape: TestBoxShape): PlanItem => ({ key, action: 'build', shape });
+
+/** 200 x 40 m on land: 15 slot lanes, 8 rows. */
+function yardBlock(): YardBlockShape {
+  return {
+    type: 'yardBlock',
+    center: { x: 1000, z: -1000 },
+    rotation: 0,
+    lengthM: 200,
+    widthM: 40,
+    use: 'import',
+  };
+}
 const plan = (...items: PlanItem[]): Plan => ({ items });
 
 /** 100 x 50 m at testBoxPerM2. */
@@ -195,6 +207,43 @@ describe('applyPlan', () => {
     // The quay alone, without its trestle, is rejected.
     const alone = applyPlan(world(1e12), { items: [{ key: 1, action: 'build', shape: quay }] });
     expect(alone.ok).toBe(false);
+  });
+
+  it('builds a yard block with its YardBlock, changes its use, and demolishes both', () => {
+    const w = world(1e12);
+    const perfBlock = { ...yardBlock(), id: 5 }; // made outside the plan (perf test)
+    w.yardBlocks.push({
+      id: 5,
+      origin: perfBlock.center,
+      rotation: 0,
+      bays: 2,
+      rows: 1,
+      slotSizes: [40],
+      use: 'import',
+    });
+    expect(applyPlan(w, { items: [{ key: 1, action: 'build', shape: yardBlock() }] }).ok).toBe(
+      true,
+    );
+    expect(w.structures).toEqual([{ id: 100, ...yardBlock() }]);
+    expect(w.yardBlocks.map((b) => [b.id, b.use])).toEqual([
+      [5, 'import'],
+      [100, 'import'],
+    ]);
+    expect(w.yardBlocks[1]!.rows).toBe(8);
+
+    const before = w.structures[0];
+    const change = applyPlan(w, {
+      items: [{ key: 2, action: 'setYardUse', structureId: 100, use: 'export' }],
+    });
+    expect(change.ok).toBe(true);
+    expect(w.structures[0]).toMatchObject({ id: 100, use: 'export' });
+    expect(w.structures[0]).not.toBe(before); // replaced, never changed in place
+    expect(w.yardBlocks[1]!.use).toBe('export');
+    expect(buildSnapshot(w).structures).toHaveLength(1);
+
+    applyPlan(w, { items: [{ key: 3, action: 'demolish', structureId: 100 }] });
+    expect(w.structures).toEqual([]);
+    expect(w.yardBlocks.map((b) => b.id)).toEqual([5]);
   });
 
   it('keeps only the known fields of a shape', () => {

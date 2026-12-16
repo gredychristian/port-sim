@@ -6,9 +6,14 @@
 // demolished structures go, new structures appear with ids from
 // world.nextId. Rejected = nothing changes, and the answer lists the
 // problem of each plan object.
+//
+// Yard structures also have a YardBlock in world.yardBlocks (same id),
+// which the yard systems work with. It is kept in step here, and rebuilt
+// from the structures after load (yardBlocksOf).
 import { checkPlan, type Plan } from '../shared/plan';
 import type { CommandResult } from '../shared/protocol';
-import type { RulesData, Structure, StructureShape } from '../shared/types';
+import type { RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
+import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import type { World } from './world';
 
@@ -36,11 +41,33 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     if (item.action === 'demolish') demolish.add(item.structureId);
   }
   w.structures = w.structures.filter((s) => !demolish.has(s.id));
+  w.yardBlocks = w.yardBlocks.filter((b) => !demolish.has(b.id));
   for (const item of plan.items) {
-    if (item.action === 'build') w.structures.push(toStructure(w.nextId++, item.shape));
+    if (item.action !== 'setYardUse') continue;
+    // Structures are never changed in place (shared/berth.ts caches by object).
+    w.structures = w.structures.map((s) =>
+      s.id === item.structureId && s.type === 'yardBlock' ? { ...s, use: item.use } : s,
+    );
+    const block = w.yardBlocks.find((b) => b.id === item.structureId);
+    if (block) block.use = item.use;
+  }
+  for (const item of plan.items) {
+    if (item.action !== 'build') continue;
+    const structure = toStructure(w.nextId++, item.shape);
+    w.structures.push(structure);
+    if (structure.type === 'yardBlock') w.yardBlocks.push(yardBlockOfStructure(structure));
   }
   w.structuresChanged = true;
   return { ok: true };
+}
+
+/** The YardBlocks of the built yard structures, in build order (for a loaded world). */
+export function yardBlocksOf(structures: readonly Structure[]): YardBlock[] {
+  return structures.flatMap((s) => (s.type === 'yardBlock' ? [yardBlockOfStructure(s)] : []));
+}
+
+function yardBlockOfStructure(s: Structure & { type: 'yardBlock' }): YardBlock {
+  return yardBlockOf(s.id, s, rules.yard, rules.containerMix.teuShare40ft);
 }
 
 /**
@@ -48,12 +75,13 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
  * never end up in the world or the save file.
  */
 function toStructure(id: number, shape: StructureShape): Structure {
-  return {
-    id,
-    type: shape.type,
+  const rect = {
     center: { x: shape.center.x, z: shape.center.z },
     rotation: shape.rotation,
     lengthM: shape.lengthM,
     widthM: shape.widthM,
   };
+  return shape.type === 'yardBlock'
+    ? { id, type: shape.type, ...rect, use: shape.use }
+    : { id, type: shape.type, ...rect };
 }

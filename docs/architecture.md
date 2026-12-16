@@ -251,7 +251,9 @@ Letak kodenya:
 - `bridge/design.ts`: perantara `render/` dan `ui/`: mode desain nyala atau mati, preview rencana (ui ke render), dan klik di peta 2D (render ke ui).
 - `ui/design.ts` dan `ui/panels/DesignPanel.tsx`: aksi rencana dan panel rencana. Tombol B pindah mode, Escape atau klik kanan kembali ke alat Pilih, Delete = Hapus objek.
 - `render/designView.ts`: kamera ortografis (utara di atas), geser dan zoom, grid 10 m, 100 m, 1 km, dan skala. `render/layers/buildPreview.ts` menggambar rencana, `render/layers/structures.ts` menggambar struktur yang sudah jadi.
-- Dermaga dan trestle (Tugas 11): digambar dengan 3 klik di `ui/drawRect.ts` (titik awal, titik akhir, lalu lebar; snap 1 m dan 15°). Aturannya di `checkPlan`: trestle berpangkal di darat dan menjorok ke laut, paling panjang `rules.build.trestleMaxLengthM`; dermaga menempel darat atau tumpang tindih dengan trestle (hanya pasangan dermaga dan trestle yang boleh tumpang tindih). `shared/berth.ts` mencari sisi depan dermaga (sisi panjang yang lebih dalam), membaca kedalaman tiap 5 m di depannya, dan memilih kapal terbesar dari `ships.json` menurut GDD 3.4.7 (`rules.berth`). Test yang memakai data asli ada di `tests/berth.test.ts` dan `tests/quayRules.test.ts`, dengan peta uji `shared/testing/coastMap.ts`.
+- Menggambar persegi panjang (dermaga, trestle, blok yard): 3 klik di `ui/drawRect.ts` (titik awal A, titik akhir B, lalu lebar). Titik, panjang, dan lebar selalu dibulatkan ke meter. Arah sisi A–B bisa snap per 15° atau dikunci ke sudut yang diketik pemain (pilihan di panel). Sisi A–B selalu menjadi sisi kanan persegi panjang (dilihat searah `rotation`); bila kursor di kanan A–B, `rotation` diputar 180°.
+- Dermaga dan trestle (Tugas 11): Aturannya di `checkPlan`: trestle berpangkal di darat dan menjorok ke laut, paling panjang `rules.build.trestleMaxLengthM`; dermaga menempel darat atau tumpang tindih dengan trestle (hanya pasangan dermaga dan trestle yang boleh tumpang tindih). `shared/berth.ts` mencari sisi depan dermaga (sisi panjang yang lebih dalam), membaca kedalaman tiap 5 m di depannya, dan memilih kapal terbesar dari `ships.json` menurut GDD 3.4.7 (`rules.berth`). Test yang memakai data asli ada di `tests/berth.test.ts` dan `tests/quayRules.test.ts`, dengan peta uji `shared/testing/coastMap.ts`.
+- Blok yard (Tugas 12): struktur `yardBlock` (`YardBlockShape`: persegi panjang plus `use`, impor atau ekspor). `shared/yard.ts` membagi blok menjadi grid slot (GDD 4.3): jalur alat selebar `rules.yard.equipmentLaneM` di sepanjang sisi A–B, lalu row dan lajur slot utuh sebanyak yang muat, di tengah sisa lahan. Kapasitas TEU yang ditampilkan = slot × 2 TEU × `rules.yard.capacityTiers`. Blok harus seluruhnya di daratan dan muat minimal 1 row dan 1 lajur slot. Peruntukan blok yang sudah jadi diubah lewat objek rencana `{ action: 'setYardUse', structureId, use }` (gratis, ikut Setujui). Di sim, tiap struktur `yardBlock` punya `YardBlock` di `world.yardBlocks` dengan id yang sama (`yardBlockOf`): dibuat, diubah, dan dihapus oleh `applyPlan`, dan dibangun ulang dari struktur saat load (tidak disimpan). Ukuran lajur slot blok baru mengikuti `containerMix.teuShare40ft`, tanpa angka acak. Render: lantai blok, jalur alat lebih gelap, garis slot putih, dan tepi berwarna sesuai peruntukan (impor hijau tosca, ekspor oranye). Test: `shared/yard.test.ts` (hitung slot), `tests/yardRules.test.ts` (aturan rencana).
 
 ---
 
@@ -296,7 +298,8 @@ export type Speed = 0 | 1 | 5 | 10;   // 0 = pause
 export type Command =
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'applyPlan'; plan: Plan }
-  // Bentuk objek rencana. Dari UI hanya dikirim lewat applyPlan.
+  // Bentuk objek rencana. Dari UI hanya dikirim lewat applyPlan
+  // (setYardUse menjadi objek rencana { action: 'setYardUse' }, Tugas 12).
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
   | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
@@ -713,7 +716,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), dan `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -770,6 +773,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12).
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

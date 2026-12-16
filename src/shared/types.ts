@@ -130,6 +130,7 @@ export interface RulesData {
   buildCost: BuildCosts;
   build: BuildLimits;
   berth: BerthRules;
+  yard: YardRules;
 }
 
 /**
@@ -140,10 +141,11 @@ export interface BuildCosts {
   testBoxPerM2: number; // test object of the design mode (Task 10)
   quayPerM2: number;
   trestlePerM2: number;
+  yardPerM2: number; // yard block: paved ground with the slot grid painted on
 }
 
 /** The parts of rules.json the design mode needs (sent to the UI in FullState). */
-export type BuildRules = Pick<RulesData, 'buildCost' | 'build' | 'berth'>;
+export type BuildRules = Pick<RulesData, 'buildCost' | 'build' | 'berth' | 'yard'>;
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -156,6 +158,14 @@ export interface BerthRules {
   safetyLengthM: number; // quay stretch needed = ship length + this
   depthMarginM: number; // water depth needed = ship draft + this
   depthSampleOffsetM: number; // depth is read this far out from the quay front
+}
+
+/** How a drawn yard block is split into slots (GDD 4.3, rules.json yard). */
+export interface YardRules {
+  /** Width of the drive lane for trucks and yard equipment along one long side of a block. */
+  equipmentLaneM: number;
+  /** Stack height used for the capacity shown in the design mode. */
+  capacityTiers: number;
 }
 
 /** One ship size class (src/data/ships.json). More fields come with the ship system (Task 15). */
@@ -209,10 +219,21 @@ export interface TrestleShape extends RectShape {
 }
 
 /**
- * The shape of something that can be built. Yard blocks, roads, and
- * gates join this union with their build tools (Tasks 12 and 13).
+ * A yard block (GDD 4.3): paved ground on land, split into a fixed slot
+ * grid (shared/yard.ts). The drive lane for equipment runs along the right
+ * long side (the side drawn first). use = what the block stores; it can be
+ * changed later by a plan (setYardUse).
  */
-export type StructureShape = TestBoxShape | QuayShape | TrestleShape;
+export interface YardBlockShape extends RectShape {
+  type: 'yardBlock';
+  use: ContainerFlow;
+}
+
+/**
+ * The shape of something that can be built. Roads and gates join this
+ * union with their build tools (Task 13).
+ */
+export type StructureShape = TestBoxShape | QuayShape | TrestleShape | YardBlockShape;
 
 export type StructureType = StructureShape['type'];
 

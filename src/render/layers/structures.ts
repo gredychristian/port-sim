@@ -1,18 +1,38 @@
 // Render layer: built structures (GDD 4.2): the test box of the design
-// mode, quays, and trestles. Yard blocks, roads, and gates are added with
+// mode, quays, trestles, and yard blocks. Roads and gates are added with
 // their build tools.
 //
 // 3D view: plain low-poly concrete. A quay is a solid block from the sea
-// floor to just above the land; a trestle is a deck on rows of piles.
+// floor to just above the land; a trestle is a deck on rows of piles. A
+// yard block is a flat paved slab with its slot grid painted on, a darker
+// drive lane along one side, and an edge colored by its use (import teal,
+// export orange).
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
-// the plan will demolish are red, the selected one has an orange outline.
+// the plan will demolish are red, the selected one has an orange outline,
+// a yard block whose use the plan changes shows its new use color.
 // There are few structures, so each is its own mesh, rebuilt on change.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { quayFront } from '../../shared/berth';
+import {
+  YARD_ROW_WIDTH_M,
+  YARD_SLOT_LENGTH_M,
+  angleToDir,
+  rectCorners,
+} from '../../shared/geometry';
 import { shapePolygon } from '../../shared/plan';
-import type { BuildRules, MapPreset, Structure, StructureShape } from '../../shared/types';
+import type {
+  BuildRules,
+  ContainerFlow,
+  MapPreset,
+  Structure,
+  StructureShape,
+  Vec2,
+  YardBlockShape,
+  YardRules,
+} from '../../shared/types';
+import { yardLayout } from '../../shared/yard';
 import { LAND_HEIGHT_M } from './terrain';
 
 const TEST_BOX_HEIGHT_M = 3;
@@ -23,12 +43,26 @@ const UNDERWATER_M = -4; // quay walls and piles reach this far down (the sea is
 const PILE_SIZE_M = 0.9;
 const PILE_SPACING_M = 20;
 const PILE_INSET_M = 1.5; // piles stand this far in from the deck edge
+// Yard slab: a little above the city roads of the map (terrain.ts lifts
+// them 0.3 m), so a road under a block does not show through. Containers
+// put in a built block should stand on this top (structureTopY).
+const YARD_TOP_M = LAND_HEIGHT_M + 0.4;
+const YARD_SLAB_M = 0.6;
+const YARD_EDGE_M = 2; // width of the use-colored edge strip
 
 const COLORS: Record<StructureShape['type'], number> = {
   testBox: 0xc9c6bf,
   quay: 0xb9b5ac,
   trestle: 0xc4c0b8,
+  yardBlock: 0x8f9398,
 };
+/** Edge of a yard block, by its use. */
+export const YARD_USE_COLORS: Record<ContainerFlow, number> = {
+  import: 0x1e8c7e,
+  export: 0xd9822b,
+};
+const YARD_LANE_COLOR = 0x6d7176;
+const YARD_GRID_COLOR = 0xf2f2f2;
 const DEMOLISH_COLOR = 0xe8a39d; // red tint: will be demolished by the plan
 const OUTLINE_COLOR = 0x2b3035;
 const DEMOLISH_OUTLINE_COLOR = 0xc0392b;
@@ -45,6 +79,8 @@ export function structureTopY(shape: StructureShape): number {
       return QUAY_TOP_M;
     case 'trestle':
       return TRESTLE_TOP_M;
+    case 'yardBlock':
+      return YARD_TOP_M;
   }
 }
 
@@ -56,8 +92,15 @@ export interface StructureLayer {
   setWorld(map: MapPreset | null, rules: BuildRules): void;
   /** Masterplan look (outlines, quay fronts, plan marks) on or off. */
   setDesignMode(on: boolean): void;
-  /** Plan marks in the design view: structures to demolish, and the selected one. */
-  setMarks(demolishIds: ReadonlySet<number>, selectedId: number | null): void;
+  /**
+   * Plan marks in the design view: structures to demolish, the selected
+   * one, and the new use of yard blocks whose use the plan changes.
+   */
+  setMarks(
+    demolishIds: ReadonlySet<number>,
+    selectedId: number | null,
+    newUses: ReadonlyMap<number, ContainerFlow>,
+  ): void;
   dispose(): void;
 }
 
@@ -67,6 +110,7 @@ interface Drawn {
   mesh: THREE.Mesh;
   lines: THREE.LineSegments; // outline
   front: THREE.Line | null; // quay front (design view only)
+  yard: YardParts | null;
 }
 
 export function createStructureLayer(): StructureLayer {
@@ -81,11 +125,13 @@ export function createStructureLayer(): StructureLayer {
   const demolishOutlineMat = new THREE.LineBasicMaterial({ color: DEMOLISH_OUTLINE_COLOR });
   const selectedOutlineMat = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
   const frontMat = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
+  const yardMats = createYardMaterials();
 
   let drawn: Drawn[] = [];
   let designMode = false;
   let demolish: ReadonlySet<number> = new Set();
   let selected: number | null = null;
+  let newUses: ReadonlyMap<number, ContainerFlow> = new Map();
   let map: MapPreset | null = null;
   let rules: BuildRules | null = null;
 
@@ -97,6 +143,10 @@ export function createStructureLayer(): StructureLayer {
       if (d.front) {
         group.remove(d.front);
         d.front.geometry.dispose();
+      }
+      if (d.yard) {
+        group.remove(d.yard.object);
+        disposeYardParts(d.yard);
       }
     }
     drawn = [];
@@ -110,6 +160,10 @@ export function createStructureLayer(): StructureLayer {
       d.lines.material =
         d.id === selected ? selectedOutlineMat : marked ? demolishOutlineMat : outlineMat;
       if (d.front) d.front.visible = designMode;
+      if (d.yard) {
+        const use = (designMode && newUses.get(d.id)) || d.yard.use;
+        d.yard.edge.material = yardMats.edge[use];
+      }
     }
   };
 
@@ -131,8 +185,13 @@ export function createStructureLayer(): StructureLayer {
           front = quayFrontLine(s, map, rules, structureTopY(s) + 0.1, frontMat);
           group.add(front);
         }
+        let yard: YardParts | null = null;
+        if (s.type === 'yardBlock' && rules) {
+          yard = yardParts(s, rules.yard, YARD_TOP_M, yardMats);
+          group.add(yard.object);
+        }
         group.add(mesh, lines);
-        drawn.push({ id: s.id, type: s.type, mesh, lines, front });
+        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard });
       }
       applyLook();
     },
@@ -140,9 +199,10 @@ export function createStructureLayer(): StructureLayer {
       designMode = on;
       applyLook();
     },
-    setMarks(ids, id) {
+    setMarks(ids, id, uses) {
       demolish = ids;
       selected = id;
+      newUses = uses;
       applyLook();
     },
     dispose() {
@@ -153,6 +213,7 @@ export function createStructureLayer(): StructureLayer {
       demolishOutlineMat.dispose();
       selectedOutlineMat.dispose();
       frontMat.dispose();
+      disposeYardMaterials(yardMats);
     },
   };
 }
@@ -172,6 +233,12 @@ function structureGeometry(s: StructureShape): THREE.BufferGeometry {
     }
     case 'trestle':
       return trestleGeometry(s);
+    case 'yardBlock':
+      return placed(
+        new THREE.BoxGeometry(s.lengthM, YARD_SLAB_M, s.widthM),
+        s,
+        YARD_TOP_M - YARD_SLAB_M,
+      );
   }
 }
 
@@ -240,4 +307,125 @@ export function quayFrontLine(
   const line = new THREE.Line(geo, material);
   line.visible = false;
   return line;
+}
+
+// ---- Yard block markings (also used by the plan preview) ----
+
+export interface YardMaterials {
+  lane: THREE.Material;
+  edge: Record<ContainerFlow, THREE.Material>;
+  grid: THREE.LineBasicMaterial;
+}
+
+export function createYardMaterials(opts: { seeThrough?: boolean } = {}): YardMaterials {
+  const flat = (color: number) =>
+    opts.seeThrough
+      ? new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          opacity: 0.6,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        })
+      : new THREE.MeshLambertMaterial({ color });
+  return {
+    lane: flat(YARD_LANE_COLOR),
+    edge: { import: flat(YARD_USE_COLORS.import), export: flat(YARD_USE_COLORS.export) },
+    grid: new THREE.LineBasicMaterial({
+      color: YARD_GRID_COLOR,
+      transparent: !!opts.seeThrough,
+      opacity: opts.seeThrough ? 0.8 : 1,
+    }),
+  };
+}
+
+export function disposeYardMaterials(m: YardMaterials): void {
+  m.lane.dispose();
+  m.edge.import.dispose();
+  m.edge.export.dispose();
+  m.grid.dispose();
+}
+
+/** The markings of one yard block, flat on its top. */
+export interface YardParts {
+  object: THREE.Group;
+  edge: THREE.Mesh; // use-colored strip along the outside
+  use: ContainerFlow;
+}
+
+/**
+ * Drive lane, use-colored edge, and slot grid (row and slot lane borders)
+ * of a yard block, lying flat just above height y.
+ */
+export function yardParts(
+  s: YardBlockShape,
+  rules: YardRules,
+  y: number,
+  mats: YardMaterials,
+): YardParts {
+  const group = new THREE.Group();
+  const layout = yardLayout(s, rules);
+  const along = angleToDir(s.rotation);
+  const left = angleToDir(s.rotation + Math.PI / 2);
+  // Center + a meters along + b meters to the left.
+  const at = (p: Vec2, a: number, b: number): Vec2 => ({
+    x: p.x + along.x * a + left.x * b,
+    z: p.z + along.z * a + left.z * b,
+  });
+
+  const laneM = Math.min(rules.equipmentLaneM, s.widthM);
+  const laneCenter = at(s.center, 0, -s.widthM / 2 + laneM / 2);
+  const lane = new THREE.Mesh(
+    flatPolygon(rectCorners(laneCenter, s.rotation, s.lengthM, laneM), y + 0.02),
+    mats.lane,
+  );
+
+  const edgeM = Math.min(YARD_EDGE_M, s.lengthM / 4, s.widthM / 4);
+  const inner = rectCorners(s.center, s.rotation, s.lengthM - 2 * edgeM, s.widthM - 2 * edgeM);
+  const edge = new THREE.Mesh(flatPolygon(shapePolygon(s), y + 0.04, inner), mats.edge[s.use]);
+
+  const lengthM = layout.lanes * YARD_SLOT_LENGTH_M;
+  const widthM = layout.rows * YARD_ROW_WIDTH_M;
+  const pts: number[] = [];
+  const seg = (a1: number, b1: number, a2: number, b2: number) => {
+    const p = at(layout.origin, a1, b1);
+    const q = at(layout.origin, a2, b2);
+    pts.push(p.x, y + 0.06, p.z, q.x, y + 0.06, q.z);
+  };
+  if (layout.slots > 0) {
+    for (let r = 0; r <= layout.rows; r++) {
+      seg(0, r * YARD_ROW_WIDTH_M, lengthM, r * YARD_ROW_WIDTH_M);
+    }
+    for (let l = 0; l <= layout.lanes; l++) {
+      seg(l * YARD_SLOT_LENGTH_M, 0, l * YARD_SLOT_LENGTH_M, widthM);
+    }
+  }
+  const gridGeo = new THREE.BufferGeometry();
+  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const grid = new THREE.LineSegments(gridGeo, mats.grid);
+
+  group.add(lane, edge, grid);
+  return { object: group, edge, use: s.use };
+}
+
+export function disposeYardParts(parts: YardParts): void {
+  parts.object.traverse((o) => {
+    if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose();
+  });
+}
+
+/** A flat polygon (with an optional hole) lying at height y. */
+export function flatPolygon(
+  poly: readonly Vec2[],
+  y: number,
+  hole?: readonly Vec2[],
+): THREE.ShapeGeometry {
+  // ShapeGeometry lies in the XY plane: use (x, -z), then lay it flat.
+  const toXY = (p: Vec2) => new THREE.Vector2(p.x, -p.z);
+  const shape = new THREE.Shape(poly.map(toXY));
+  if (hole) shape.holes.push(new THREE.Path(hole.map(toXY)));
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, y, 0);
+  return geo;
 }

@@ -221,6 +221,7 @@ body {
 .design-tools,
 .design-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -312,10 +313,38 @@ body {
   border-top: none;
 }
 
-.design-check {
+.design-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.design-options label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 3px;
+}
+
+.design-angle {
+  width: 60px;
+  font: inherit;
+}
+
+.design-use {
+  display: flex;
+  gap: 4px;
+}
+
+/* Yard block use: the same colors as the block edges (render/layers/structures.ts). */
+.design-panel .design-use button.use-import[aria-pressed='true'] {
+  background: #1e8c7e;
+  border-color: #1e8c7e;
+}
+
+.design-panel .design-use button.use-export[aria-pressed='true'] {
+  background: #d9822b;
+  border-color: #d9822b;
 }
 
 .design-focus {
