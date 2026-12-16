@@ -198,7 +198,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
-3. Blok yard: pemain menggambar luasnya dalam meter. Game menghitung otomatis berapa slot container yang muat (panjang 20 ft = 6,1 m, lebar sekitar 2,5 m per row, plus jalur alat).
+3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi slot tetap berukuran 40 ft (2 TEU), lalu menghitung otomatis berapa slot yang muat setelah dikurangi jalur alat. Aturan tumpukan: (a) satu slot hanya berisi satu jenis ukuran, yaitu satu container 40 ft atau dua container 20 ft berdampingan, tidak boleh dicampur; (b) semua tier di atas slot itu ikut ukuran yang sama sampai atas; (c) container tidak boleh melewati batas slot, jadi tidak ada tiga container 20 ft berderet melintasi dua slot. Hasilnya tumpukan selalu lurus dan rapi, tidak menceng. Celah antar container yang bersebelahan di lapangan penumpukan adalah 40 cm, baik ke samping (antar row) maupun ke depan-belakang (antar slot, dan antara dua container 20 ft dalam satu slot). Jadi jarak antar pusat slot sekitar 12,92 m memanjang dan 2,84 m melebar.
 4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain. MVP jalan lurus, jalan melengkung setelah MVP.
 5. Gedung: ukuran tetap dalam meter, bisa diputar.
 6. Snapping opsional (contoh tiap 1 m dan sudut 15 derajat) agar mudah merapikan.

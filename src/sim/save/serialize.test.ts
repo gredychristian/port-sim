@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import { stepWorld } from '../clock';
+import { createWorld, type World } from '../world';
+import { SAVE_FORMAT, SAVE_VERSION, loadWorld, parseSave, saveWorld } from './serialize';
+
+const SAVED_AT = '2026-12-20T10:00:00.000Z';
+
+/** A world that has run a while, so no field still has its start value. */
+function playedWorld(): World {
+  const w = createWorld({ mapId: 'surabaya', mode: 'career', seed: 12345 });
+  for (let i = 0; i < 500; i++) stepWorld(w);
+  for (let i = 0; i < 7; i++) w.rng.next();
+  w.speed = 5;
+  w.nextId = 42;
+  w.money = -1_500_000;
+  w.reputation = 63;
+  return w;
+}
+
+const withField = (json: string, field: string, value: unknown): string =>
+  JSON.stringify({ ...JSON.parse(json), [field]: value });
+
+describe('save', () => {
+  it('save -> load -> save gives the same JSON', () => {
+    const first = saveWorld(playedWorld(), SAVED_AT);
+    const second = saveWorld(loadWorld(first), SAVED_AT);
+    expect(second).toBe(first);
+  });
+
+  it('writes format, version, and the clock', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    expect(data).toMatchObject({
+      format: SAVE_FORMAT,
+      version: SAVE_VERSION,
+      savedAtReal: SAVED_AT,
+      mapId: 'surabaya',
+      mode: 'career',
+      seed: 12345,
+      gameTime: 500,
+      step: 500,
+      speed: 5,
+      nextId: 42,
+      economy: { money: -1_500_000 },
+      reputation: { value: 63 },
+    });
+    expect(typeof data.gameVersion).toBe('string');
+  });
+
+  it('a loaded game continues with the same random numbers', () => {
+    const original = playedWorld();
+    const loaded = loadWorld(saveWorld(original, SAVED_AT));
+    const take = (w: World) => Array.from({ length: 20 }, () => w.rng.next());
+    expect(take(loaded)).toEqual(take(original));
+  });
+
+  it('a loaded game keeps running from the saved time', () => {
+    const loaded = loadWorld(saveWorld(playedWorld(), SAVED_AT));
+    stepWorld(loaded);
+    expect(loaded.gameTime).toBe(501);
+    expect(loaded.step).toBe(501);
+  });
+});
+
+describe('load checks the file', () => {
+  const good = saveWorld(playedWorld(), SAVED_AT);
+
+  it('rejects text that is not JSON', () => {
+    expect(() => parseSave('not json')).toThrow('bukan JSON');
+  });
+
+  it('rejects JSON that is not a port-sim save', () => {
+    expect(() => parseSave('{"hello":1}')).toThrow('bukan file save port-sim');
+    expect(() => parseSave('[1,2]')).toThrow('bukan file save port-sim');
+  });
+
+  it('rejects a save from a newer game version', () => {
+    expect(() => parseSave(withField(good, 'version', SAVE_VERSION + 1))).toThrow('lebih baru');
+  });
+
+  it('rejects a bad version number', () => {
+    expect(() => parseSave(withField(good, 'version', 0))).toThrow('versi tidak dikenal');
+    expect(() => parseSave(withField(good, 'version', '1'))).toThrow('versi tidak dikenal');
+  });
+
+  it('names the field that is wrong', () => {
+    expect(() => parseSave(withField(good, 'speed', 3))).toThrow('"speed"');
+    expect(() => parseSave(withField(good, 'gameTime', 1.5))).toThrow('"gameTime"');
+    expect(() => parseSave(withField(good, 'mode', 'arcade'))).toThrow('"mode"');
+    expect(() => parseSave(withField(good, 'nextId', 0))).toThrow('"nextId"');
+    expect(() => parseSave(withField(good, 'economy', null))).toThrow('"economy"');
+    expect(() => parseSave(withField(good, 'reputation', { value: 101 }))).toThrow(
+      '"reputation.value"',
+    );
+  });
+});

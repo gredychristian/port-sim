@@ -55,6 +55,25 @@ export async function startSim(opts: SimInitOptions): Promise<FullState> {
   // calls this function, Comlink runs it here on the main thread.
   await sim.subscribe(Comlink.proxy((s: Snapshot) => emit(snapshotListeners, s)));
   await sim.init(opts);
+  return refreshFullState();
+}
+
+/** The running game as save file text (JSON). */
+export function saveGame(): Promise<string> {
+  return sim.save();
+}
+
+/**
+ * Loads a save file into the worker, then sends the new whole world to
+ * render and ui so they redraw everything. Rejects with a readable message
+ * if the file is invalid; the running game then keeps going.
+ */
+export async function loadGame(json: string): Promise<FullState> {
+  await sim.load(json);
+  return refreshFullState();
+}
+
+async function refreshFullState(): Promise<FullState> {
   const full = await sim.getFullState();
   emit(fullStateListeners, full);
   return full;

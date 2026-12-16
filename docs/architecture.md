@@ -663,8 +663,8 @@ Aturan tumpukan:
 
 - `bay` dihitung dalam satuan 20 ft. Container 40 ft memakai dua bay berurutan, dan `bay` menunjuk bay pertama.
 - `tier` 1 = paling bawah.
-- Container hanya boleh berada di atas container lain (tidak melayang). Container 40 ft tidak boleh di atas satu container 20 ft saja.
-- Jumlah bay dan row di sebuah blok yard dihitung otomatis dari luasnya: panjang slot 6,1 m, lebar row sekitar 2,5 m, ditambah jalur alat (GDD 4.3).
+- Container hanya boleh berada di atas container lain dengan ukuran yang sama (tidak melayang).
+- Blok yard dibagi menjadi slot tetap 40 ft (2 TEU), yaitu dua bay berurutan mulai dari bay genap (0–1, 2–3, dan seterusnya). Jumlah slot dan row dihitung otomatis dari luas blok setelah dikurangi jalur alat. Satu slot berisi satu container 40 ft (mulai di bay genap) atau dua container 20 ft berdampingan, tidak dicampur, dan semua tier di atasnya ikut ukuran yang sama. Container tidak boleh melewati batas slot. Celah antar container yang bersebelahan 40 cm, ke samping maupun ke depan-belakang (juga antara dua container 20 ft dalam satu slot), jadi jarak antar pusat slot sekitar 12,92 m memanjang dan 2,84 m melebar (GDD 4.3).
 
 ### 9.4 Lainnya (singkat)
 
@@ -891,6 +891,6 @@ Selesai bila: peta Surabaya tampil di game dengan garis pantai yang dikenali, la
 ### Bila masih ada waktu di minggu 1
 
 - **Tugas 8** (`feat/save-skeleton`): `sim.save()` dan `sim.load()` untuk state yang sudah ada (jam, seed, speed), lengkap dengan `version`, `migrations.ts` kosong, dan test `save → load → save`.
-- **Tugas 9** (`feat/audio-bus`): `src/audio/` sesuai bagian 11, semua slot `file: null`, panggil `play()` dari `routes.ts` saat ada event.
+- **Tugas 9** (`feat/audio-bus`): (1) Perbaiki tata letak container di mode uji performa (?perf=1) agar sesuai docs/gdd.md bagian 4.3: blok dibagi slot tetap 40 ft (2 TEU). Satu slot berisi satu container 40 ft atau dua container 20 ft berdampingan, tidak boleh dicampur, semua tier di slot itu ukurannya sama, dan tidak ada container yang melewati batas slot. Celah antar container 40 cm ke samping dan ke depan-belakang, termasuk antara dua 20 ft dalam satu slot. Ukuran dan celah disimpan sebagai konstanta di src/shared, dengan test Vitest yang memastikan aturan ini dipatuhi. FPS di ?perf=1 tetap minimal 30. (2) `src/audio/` sesuai bagian 11, semua slot `file: null`, panggil `play()` dari `routes.ts` saat ada event.
 
 Keduanya kecil dan membuat fondasi lengkap sebelum minggu 2 (membangun dermaga, yard, jalan, dan gate).

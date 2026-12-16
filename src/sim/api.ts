@@ -11,6 +11,7 @@ import rulesJson from '../data/rules.json';
 import { SimLoop, stepWorld } from './clock';
 import { applyCommand } from './commands';
 import { perfShuffle, setupPerf } from './perf';
+import { loadWorld, saveWorld } from './save/serialize';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
 
@@ -43,20 +44,25 @@ export function createSimApi(): SimApi {
     listener(Comlink.transfer(snap, [snap.movers.buffer]));
   };
 
+  /** Replaces the world and restarts the loop for it (new game or load). */
+  const run = (w: World) => {
+    loop?.stop();
+    world = w;
+    lastTickMs = performance.now();
+    loop = new SimLoop({
+      now: () => performance.now(),
+      getSpeed: () => w.speed,
+      step: () => stepWorld(w),
+      afterTick,
+    });
+    loop.start();
+  };
+
   return {
     async init(opts) {
-      loop?.stop();
       const w = createWorld(opts);
       if (opts.perf) setupPerf(w);
-      world = w;
-      lastTickMs = performance.now();
-      loop = new SimLoop({
-        now: () => performance.now(),
-        getSpeed: () => w.speed,
-        step: () => stepWorld(w),
-        afterTick,
-      });
-      loop.start();
+      run(w);
     },
 
     subscribe(onSnapshot) {
@@ -95,11 +101,13 @@ export function createSimApi(): SimApi {
     },
 
     async save() {
-      throw new Error('save() belum dibuat (Tugas 8).');
+      return saveWorld(needWorld(), new Date().toISOString());
     },
 
-    async load() {
-      throw new Error('load() belum dibuat (Tugas 8).');
+    async load(json) {
+      // loadWorld() throws on a bad file before anything changes, so the
+      // running game keeps going if the load fails.
+      run(loadWorld(json));
     },
   };
 }

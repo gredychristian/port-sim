@@ -1,3 +1,146 @@
-// Save/load serialization.
-// Placeholder: filled in a later task.
-export {};
+// Save and load the World as JSON (docs/architecture.md section 10).
+//
+// A save holds data only. Things that can be computed again (road graph,
+// route cache, meshes) are rebuilt after load.
+//
+// For now the save holds what World already has: clock, seed, RNG state,
+// speed, ID counter, money, and reputation. Later tasks add structures,
+// units, ships, containers, and so on (raise SAVE_VERSION and add a
+// migration when they do). The dev perf test (?perf=1) is not saved:
+// a loaded game never starts in perf mode.
+import type { Speed } from '../../shared/protocol';
+import type { GameMode } from '../../shared/types';
+import { Rng } from '../rng';
+import { createWorld, type World } from '../world';
+import { migrate, type RawSave } from './migrations';
+
+export const SAVE_FORMAT = 'port-sim-save';
+
+/** Raise this every time the save shape changes, and add a migration. */
+export const SAVE_VERSION = 1;
+
+/** The save file, version SAVE_VERSION. */
+export interface SaveData {
+  format: typeof SAVE_FORMAT;
+  version: number;
+  gameVersion: string; // from package.json, for information only
+  savedAtReal: string; // real date and time of saving (ISO 8601), for information only
+  mapId: string;
+  mode: GameMode;
+  seed: number;
+  rngState: number;
+  gameTime: number;
+  step: number;
+  speed: Speed;
+  nextId: number;
+  economy: { money: number };
+  reputation: { value: number };
+}
+
+/** Turns World into save data. savedAtReal is passed in so tests get the same output. */
+export function toSaveData(w: World, savedAtReal: string): SaveData {
+  return {
+    format: SAVE_FORMAT,
+    version: SAVE_VERSION,
+    gameVersion: __APP_VERSION__,
+    savedAtReal,
+    mapId: w.mapId,
+    mode: w.mode,
+    seed: w.seed,
+    rngState: w.rng.getState(),
+    gameTime: w.gameTime,
+    step: w.step,
+    speed: w.speed,
+    nextId: w.nextId,
+    economy: { money: w.money },
+    reputation: { value: w.reputation },
+  };
+}
+
+/** World as a save file (JSON text). */
+export function saveWorld(w: World, savedAtReal: string): string {
+  return JSON.stringify(toSaveData(w, savedAtReal));
+}
+
+/** Builds a new World from a save file. Throws an error with a readable message if it is invalid. */
+export function loadWorld(json: string): World {
+  const data = parseSave(json);
+  const w = createWorld({ mapId: data.mapId, mode: data.mode, seed: data.seed });
+  w.rng = new Rng(data.rngState);
+  w.gameTime = data.gameTime;
+  w.step = data.step;
+  w.speed = data.speed;
+  w.nextId = data.nextId;
+  w.money = data.economy.money;
+  w.reputation = data.reputation.value;
+  return w;
+}
+
+/** Reads, migrates, and checks a save file. */
+export function parseSave(json: string): SaveData {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('File save rusak: bukan JSON yang valid.');
+  }
+  if (!isObject(raw) || raw.format !== SAVE_FORMAT) {
+    throw new Error('Ini bukan file save port-sim.');
+  }
+  const version = raw.version;
+  if (!isWholeNumber(version) || version < 1) {
+    throw new Error('File save rusak: versi tidak dikenal.');
+  }
+  if (version > SAVE_VERSION) {
+    throw new Error(
+      `File save ini dari versi game yang lebih baru (save versi ${version}, game ini versi ${SAVE_VERSION}).`,
+    );
+  }
+  return check(migrate(raw, SAVE_VERSION));
+}
+
+const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
+const MODES: readonly GameMode[] = ['sandbox', 'career'];
+
+/** Checks every field of a version SAVE_VERSION save. */
+function check(s: RawSave): SaveData {
+  const bad = (field: string): never => {
+    throw new Error(`File save rusak: isi "${field}" tidak valid.`);
+  };
+  const whole = (v: unknown, field: string, min = 0): number =>
+    isWholeNumber(v) && v >= min ? v : bad(field);
+  const text = (v: unknown, field: string): string => (typeof v === 'string' ? v : bad(field));
+
+  const economy = isObject(s.economy) ? s.economy : bad('economy');
+  const reputation = isObject(s.reputation) ? s.reputation : bad('reputation');
+  const money = isWholeNumber(economy.money) ? economy.money : bad('economy.money');
+  const rep =
+    typeof reputation.value === 'number' && reputation.value >= 0 && reputation.value <= 100
+      ? reputation.value
+      : bad('reputation.value');
+
+  return {
+    format: SAVE_FORMAT,
+    version: SAVE_VERSION,
+    gameVersion: text(s.gameVersion, 'gameVersion'),
+    savedAtReal: text(s.savedAtReal, 'savedAtReal'),
+    mapId: text(s.mapId, 'mapId'),
+    mode: MODES.includes(s.mode as GameMode) ? (s.mode as GameMode) : bad('mode'),
+    seed: whole(s.seed, 'seed', Number.MIN_SAFE_INTEGER),
+    rngState: whole(s.rngState, 'rngState'),
+    gameTime: whole(s.gameTime, 'gameTime'),
+    step: whole(s.step, 'step'),
+    speed: SPEEDS.includes(s.speed as Speed) ? (s.speed as Speed) : bad('speed'),
+    nextId: whole(s.nextId, 'nextId', 1),
+    economy: { money },
+    reputation: { value: rep },
+  };
+}
+
+function isObject(v: unknown): v is RawSave {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isWholeNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v);
+}
