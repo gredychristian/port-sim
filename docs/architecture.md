@@ -1,0 +1,893 @@
+# Arsitektur Teknis
+
+Dokumen ini menjelaskan cara kode game disusun: teknologi yang dipakai, isi tiap folder, cara bagian-bagian game saling bicara, dan urutan kerja minggu pertama.
+
+Acuan desain game ada di GDD (Game Design Document). Bila dokumen ini dan GDD berbeda soal **aturan game**, GDD yang benar. Bila berbeda soal **cara kode ditulis**, dokumen ini yang benar.
+
+Dokumen ini sengaja hanya merinci kebutuhan MVP. Fitur setelah MVP (pesaing AI, kontrak berjangka, cloud save, dan lainnya) cukup disebut, tidak dirancang di sini.
+
+---
+
+## Daftar isi
+
+1. [Gambaran besar](#1-gambaran-besar)
+2. [Tech stack](#2-tech-stack)
+3. [Struktur folder](#3-struktur-folder)
+4. [Batas sim, render, dan UI](#4-batas-sim-render-dan-ui)
+5. [Alur pesan antara worker dan thread utama](#5-alur-pesan-antara-worker-dan-thread-utama)
+6. [Tick loop dan skala waktu](#6-tick-loop-dan-skala-waktu)
+7. [Koordinat, satuan, dan peta](#7-koordinat-satuan-dan-peta)
+8. [Pathfinding dan lalu lintas](#8-pathfinding-dan-lalu-lintas)
+9. [Skema data JSON](#9-skema-data-json)
+10. [Format save](#10-format-save)
+11. [Audio bus (stub)](#11-audio-bus-stub)
+12. [Aset, lisensi, dan atribusi](#12-aset-lisensi-dan-atribusi)
+13. [Aturan kode dan alur git](#13-aturan-kode-dan-alur-git)
+14. [Tugas minggu pertama (siap dipakai sebagai prompt)](#14-tugas-minggu-pertama-siap-dipakai-sebagai-prompt)
+
+---
+
+## 1. Gambaran besar
+
+Game ini berjalan di browser dan dibagi menjadi dua "pekerja" yang berjalan bersamaan:
+
+| Bagian | Berjalan di | Tugasnya |
+|---|---|---|
+| **Simulasi (sim)** | Web Worker | Menghitung semua aturan game: kapal, crane, truk, container, uang, reputasi, cuaca. |
+| **Tampilan (render + UI)** | Thread utama browser | Menggambar dunia 3D dengan Three.js, menampilkan HUD dan panel dengan React, membunyikan suara, dan menerima klik pemain. |
+
+### Apa itu Web Worker?
+
+Browser biasanya menjalankan semua JavaScript di **satu jalur kerja** (disebut *main thread*). Jalur ini juga dipakai untuk menggambar layar. Bila simulasi yang berat (misalnya menghitung rute 200 truk) dijalankan di jalur yang sama, gambar di layar akan tersendat.
+
+**Web Worker** adalah jalur kerja kedua yang berjalan paralel. Worker tidak bisa menyentuh layar (tidak ada `document`, tidak ada `window`, tidak ada Three.js), tetapi bisa berhitung tanpa mengganggu gambar.
+
+Analogi sederhana: thread utama adalah **pelayan restoran** yang melayani tamu (pemain) dan menyajikan makanan (gambar). Worker adalah **dapur** di belakang. Pelayan mencatat pesanan dan mengirimnya ke dapur. Dapur memasak lalu mengirim hasilnya kembali. Pelayan tidak pernah memasak, dan dapur tidak pernah bertemu tamu.
+
+### Apa itu Comlink?
+
+Secara bawaan, worker dan thread utama hanya bisa bertukar pesan lewat `postMessage`, yang merepotkan karena harus menulis sendiri kode pengirim dan penerima. **Comlink** adalah library kecil yang membuat worker terasa seperti objek biasa. Kita cukup menulis:
+
+```ts
+const sim = Comlink.wrap<SimApi>(worker);
+await sim.setSpeed(5);          // terasa seperti memanggil fungsi biasa
+```
+
+Di balik layar Comlink tetap memakai `postMessage`. Karena itu setiap panggilan ke worker selalu **async** (mengembalikan `Promise`, jadi perlu `await`).
+
+### Satu kalimat inti
+
+> **Worker memegang kebenaran. Thread utama hanya menggambar apa yang dikirim worker dan meneruskan perintah pemain ke worker.**
+
+Aturan ini membuat game mudah dites (sim bisa dijalankan tanpa browser), mudah di-save (semua data ada di satu tempat), dan siap dibungkus ke desktop nanti.
+
+---
+
+## 2. Tech stack
+
+| Kebutuhan | Pilihan | Catatan |
+|---|---|---|
+| Bahasa | TypeScript (mode `strict`) | Satu bahasa untuk sim, render, UI, dan tool. |
+| Build tool | Vite | Dev server cepat, dukungan worker bawaan (`new Worker(new URL(...), { type: 'module' })`). |
+| Render 3D | Three.js | `InstancedMesh` untuk ribuan container dan kendaraan. |
+| Kamera | `MapControls` dari `three/examples` | Dasar kamera gaya Google Earth, lalu diatur ulang. |
+| Model 3D | glTF biner (`.glb`) | Dimuat dengan `GLTFLoader`. |
+| UI | React di atas canvas | Hanya untuk HUD dan panel, bukan untuk dunia 3D. |
+| State UI | Zustand | Store kecil yang menghubungkan data dari worker ke React. |
+| Worker | Web Worker + Comlink | Sejak hari pertama. |
+| Test | Vitest | Fokus ke logika sim (sim tidak butuh browser, jadi mudah dites). |
+| Lint/format | ESLint + Prettier | Termasuk aturan larangan import lintas batas (lihat bagian 4). |
+| Hosting | GitHub Pages lewat GitHub Actions | Tiap push ke `main` otomatis di-deploy. |
+| Desktop (nanti) | Tauri (cadangan: Electron) | Tidak dikerjakan di MVP. Kode yang menyentuh file disiapkan lewat satu lapisan `platform/` agar mudah diganti. |
+
+Yang **tidak** dipakai: game engine lengkap (Babylon, PlayCanvas), physics engine, backend/server, sistem mod (tidak akan pernah ada).
+
+---
+
+## 3. Struktur folder
+
+```
+port-sim/
+├─ docs/
+│  └─ architecture.md        ← dokumen ini
+├─ assets/                    ← aset game (CC BY-NC), disajikan apa adanya oleh Vite
+│  ├─ models/                 ← .glb: hmc.glb, reach-stacker.glb, feeder.glb, ...
+│  ├─ audio/                  ← kosong di MVP, diisi nanti
+│  └─ LICENSE                 ← teks CC BY-NC 4.0
+├─ tools/                     ← skrip Node yang dijalankan manual, bukan bagian game
+│  └─ build-map/              ← ubah data OSM + GEBCO jadi preset peta JSON
+├─ src/
+│  ├─ main.tsx                ← titik masuk: buat worker, renderer, dan React
+│  ├─ shared/                 ← dipakai sim DAN thread utama (tanpa Three.js/React/DOM)
+│  │  ├─ types.ts             ← tipe data: Container, Ship, Equipment, ...
+│  │  ├─ protocol.ts          ← SimApi, Command, Snapshot, SimEvent
+│  │  ├─ units.ts             ← konversi knot↔m/s, km/jam↔m/s, TEU
+│  │  ├─ time.ts              ← konstanta waktu, format tanggal game
+│  │  └─ geometry.ts          ← cek poligon, tumpang tindih (dipakai sim untuk validasi
+│  │                             dan render untuk preview bangunan)
+│  ├─ data/                   ← data game dalam JSON (lihat bagian 9)
+│  │  ├─ ships.json
+│  │  ├─ equipment.json
+│  │  ├─ shipping-lines.json
+│  │  ├─ rules.json           ← angka aturan: jarak aman dermaga, batas angin, dst.
+│  │  └─ maps/
+│  │     ├─ surabaya.json
+│  │     └─ batam.json
+│  ├─ sim/                    ← SEMUA logika game. Berjalan di worker.
+│  │  ├─ worker.ts            ← pintu masuk worker: Comlink.expose(api)
+│  │  ├─ api.ts               ← implementasi SimApi
+│  │  ├─ world.ts             ← objek World: seluruh state game
+│  │  ├─ clock.ts             ← jam game, kecepatan, loop langkah
+│  │  ├─ rng.ts               ← random dengan seed (agar bisa diulang dan di-save)
+│  │  ├─ commands.ts          ← terapkan perintah pemain ke World
+│  │  ├─ snapshot.ts          ← susun Snapshot dari World
+│  │  ├─ systems/             ← satu file per sistem, dipanggil tiap langkah
+│  │  │  ├─ ships.ts          ← kedatangan, anchorage, batas tunggu 24 jam
+│  │  │  ├─ tugs.ts           ← pengiriman tugboat, berth otomatis
+│  │  │  ├─ cranes.ts         ← siklus HMC
+│  │  │  ├─ vehicles.ts       ← gerak kendaraan di jaringan jalan
+│  │  │  ├─ jobs.ts           ← antrean tugas pindah container
+│  │  │  ├─ yard.ts           ← slot blok, tumpukan sampai tier
+│  │  │  ├─ gate.ts           ← truk eksternal, pengiriman alat dari dealer
+│  │  │  ├─ deliveries.ts     ← alat yang dibeli: lewat gate atau lewat laut
+│  │  │  ├─ contracts.ts      ← tawaran dan SLA kontrak sekali sandar
+│  │  │  ├─ economy.ts        ← pemasukan dan biaya
+│  │  │  ├─ maintenance.ts    ← kondisi alat, servis, breakdown
+│  │  │  ├─ reputation.ts     ← skor 0-100 dan peringatan
+│  │  │  └─ weather.ts        ← cuaca musiman
+│  │  ├─ nav/
+│  │  │  ├─ roadGraph.ts      ← jalan yang digambar → graph
+│  │  │  ├─ astar.ts
+│  │  │  └─ reservations.ts   ← reservasi persimpangan
+│  │  └─ save/
+│  │     ├─ serialize.ts
+│  │     └─ migrations.ts
+│  ├─ bridge/
+│  │  └─ simClient.ts         ← buat worker, Comlink.wrap, terima snapshot
+│  ├─ render/                 ← Three.js. Hanya menggambar.
+│  │  ├─ renderer.ts          ← scene, kamera, lampu, loop requestAnimationFrame
+│  │  ├─ camera.ts            ← kontrol mouse/keyboard
+│  │  ├─ assets.ts            ← muat .glb dari assets/models
+│  │  └─ layers/              ← satu file per jenis objek yang digambar
+│  │     ├─ terrain.ts        ← daratan dan laut dari preset peta
+│  │     ├─ containers.ts     ← InstancedMesh container
+│  │     ├─ movers.ts         ← kendaraan, crane, tugboat
+│  │     ├─ ships.ts
+│  │     ├─ structures.ts     ← dermaga, trestle, blok yard, jalan, gate
+│  │     └─ buildPreview.ts   ← bayangan objek saat pemain menggambar
+│  ├─ ui/                     ← React. HUD dan panel.
+│  │  ├─ store.ts             ← Zustand store
+│  │  ├─ App.tsx
+│  │  ├─ hud/                 ← bar atas, notifikasi, menu bangun
+│  │  ├─ panels/              ← inspector, kontrak, perawatan, keuangan
+│  │  └─ theme.css            ← warna, font, jarak (light mode)
+│  ├─ audio/
+│  │  ├─ bus.ts               ← AudioBus: channel, volume, play()
+│  │  ├─ slots.ts             ← daftar slot suara (file boleh kosong)
+│  │  └─ routes.ts            ← SimEvent → slot suara
+│  └─ platform/
+│     └─ files.ts             ← simpan/buka file (browser sekarang, Tauri nanti)
+├─ tests/                     ← test yang melibatkan banyak sistem sekaligus
+├─ CREDITS.md                 ← atribusi OSM, GEBCO, audio pihak ketiga
+├─ LICENSE                    ← GPL-3.0 (kode)
+├─ index.html
+├─ package.json
+├─ tsconfig.json
+└─ vite.config.ts
+```
+
+Test unit diletakkan di sebelah file yang dites, contoh `src/sim/clock.test.ts`.
+
+Supaya file di `assets/` bisa diakses game, `vite.config.ts` memakai `publicDir: 'assets'`. Hasilnya `assets/models/hmc.glb` disajikan sebagai `/models/hmc.glb`.
+
+---
+
+## 4. Batas sim, render, dan UI
+
+Aturan import antar folder. Panah berarti "boleh meng-import".
+
+```
+             ┌──────────┐
+             │  shared  │  ← tipe, protokol, satuan, geometri
+             └────▲─────┘
+      ┌───────────┼─────────────┬──────────┬─────────┐
+   ┌──┴──┐   ┌────┴───┐   ┌─────┴──┐   ┌───┴──┐  ┌───┴───┐
+   │ sim │   │ bridge │◄──│ render │   │  ui  │  │ audio │
+   └─────┘   └───▲────┘   └────────┘   └──┬───┘  └───────┘
+                 └────────────────────────┘
+```
+
+| Folder | Boleh import | Tidak boleh import |
+|---|---|---|
+| `shared/` | tidak ada (kecuali sesama `shared/`) | apa pun yang lain |
+| `sim/` | `shared/`, `data/` | `three`, `react`, `render/`, `ui/`, `audio/`, `document`, `window` |
+| `render/` | `shared/`, `bridge/`, `three` | `sim/`, `react` |
+| `ui/` | `shared/`, `bridge/`, `react` | `sim/`, `three` |
+| `bridge/` | `shared/`, `comlink` (worker dibuat lewat URL, bukan import) | `render/`, `ui/`, `audio/`, isi `sim/` |
+| `audio/` | `shared/`, `bridge/` | `sim/` |
+
+Aturan ini dipaksa oleh ESLint (`no-restricted-imports`), jadi kesalahan langsung ketahuan.
+
+Pembagian tugas:
+
+- **sim** memutuskan segalanya. Contoh: apakah dermaga boleh dibangun di sini, truk mana yang mengambil container ini, berapa uang yang masuk.
+- **render** menggambar snapshot terakhir. Render boleh menghitung hal visual saja (interpolasi posisi, animasi lampu), tidak pernah aturan game.
+- **ui** menampilkan angka dan tombol, lalu mengirim perintah. UI tidak pernah mengubah state game secara langsung.
+- **Preview bangunan** (bayangan saat menggambar dermaga) dihitung di thread utama memakai fungsi dari `shared/geometry.ts`, agar terasa instan. Keputusan akhir tetap di sim: bila sim menolak, preview berubah merah dan muncul alasannya.
+
+---
+
+## 5. Alur pesan antara worker dan thread utama
+
+Ada tiga jenis pesan:
+
+| Pesan | Arah | Isi | Frekuensi |
+|---|---|---|---|
+| **Command** | utama → worker | Perintah pemain: bangun dermaga, beli alat, kirim tugboat, terima kontrak, ganti kecepatan. | Saat pemain klik |
+| **Snapshot** | worker → utama | Keadaan dunia untuk digambar: jam, uang, posisi kendaraan dan kapal, perubahan container. | Sekitar 20 kali per detik nyata |
+| **SimEvent** | worker → utama (ikut di snapshot) | Kejadian: kapal tiba, alat rusak, reputasi turun, kontrak baru. Dipakai untuk notifikasi dan suara. | Saat terjadi |
+
+### Diagram alur
+
+```
+ Pemain klik "Kirim tugboat"
+          │
+          ▼
+   ui/ (React)  ──── sim.command({ type: 'dispatchTug', shipId: 12 }) ────┐
+                                                                          ▼
+                                                            sim/ (Web Worker)
+                                                            1. command masuk antrean
+                                                            2. diterapkan di awal langkah berikutnya
+                                                            3. sistem berjalan (tugs, ships, ...)
+                                                            4. tiap ~50 ms susun Snapshot
+          ┌───────────────── onSnapshot(snapshot) ◄───────────────────────┘
+          ▼
+   bridge/simClient.ts
+     │   (render, ui, dan audio masing-masing berlangganan ke bridge)
+     ├─► render/  simpan snapshot, gambar di frame berikutnya (interpolasi)
+     ├─► ui/store ambil angka ringkas (uang, jam, reputasi), update React maksimal 4x/detik
+     └─► audio/   cocokkan event dengan slot suara
+```
+
+### Protokol (isi `src/shared/protocol.ts`)
+
+```ts
+export type Speed = 0 | 1 | 5 | 10;   // 0 = pause
+
+// Perintah dari pemain. Satu tipe per aksi (discriminated union).
+export type Command =
+  | { type: 'setSpeed'; speed: Speed }
+  | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
+  | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
+  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
+  | { type: 'buildRoad'; from: Vec2; to: Vec2; width: number; oneWay: boolean }
+  | { type: 'buildGate'; position: Vec2; rotation: number }
+  | { type: 'demolish'; objectId: number }
+  | { type: 'buyEquipment'; equipmentId: string; count: number }
+  | { type: 'dispatchTug'; shipId: number }
+  | { type: 'acceptContract'; offerId: number }
+  | { type: 'rejectContract'; offerId: number }
+  | { type: 'scheduleService'; unitId: number };
+
+export type CommandResult = { ok: true; id?: number } | { ok: false; reason: string };
+
+export interface SimApi {
+  init(opts: { mapId: string; mode: 'sandbox' | 'career'; seed: number }): Promise<void>;
+  subscribe(onSnapshot: (s: Snapshot) => void): void;   // dibungkus Comlink.proxy
+  command(cmd: Command): Promise<CommandResult>;
+  getFullState(): Promise<FullState>;                   // sekali saat mulai/load
+  inspect(objectId: number): Promise<InspectInfo>;      // detail untuk panel kanan
+  save(): Promise<string>;                              // JSON save (bagian 10)
+  load(json: string): Promise<void>;
+}
+
+export interface Snapshot {
+  step: number;               // nomor langkah sim terakhir
+  gameTime: number;           // detik game sejak mulai
+  speed: Speed;
+  money: number;
+  reputation: number;         // 0..100
+  // Objek bergerak dalam satu Float32Array agar cepat dikirim (transferable).
+  // Per objek 6 angka: [id, kind, x, z, heading, extra]
+  movers: Float32Array;
+  ships: ShipView[];          // sedikit (≤ 20), cukup objek biasa
+  containerChanges: ContainerChange[];  // hanya container yang berubah sejak snapshot lalu
+  events: SimEvent[];
+}
+
+export type SimEvent =
+  | { type: 'shipArrivedAnchorage'; shipId: number }
+  | { type: 'shipLeftAngry'; shipId: number }
+  | { type: 'shipBerthed'; shipId: number }
+  | { type: 'equipmentDelivered'; unitId: number }
+  | { type: 'breakdown'; unitId: number }
+  | { type: 'accident'; unitId: number }
+  | { type: 'contractOffer'; offerId: number }
+  | { type: 'reputationWarning'; value: number }
+  | { type: 'weatherChanged'; state: 'calm' | 'rain' | 'storm' }
+  | { type: 'pathInvalid'; targetId: number; at: Vec2 }
+  | { type: 'craneMove'; unitId: number }      // untuk suara
+  | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
+```
+
+### Kenapa container dikirim sebagai "perubahan" saja?
+
+Yard bisa berisi 20.000 container, tetapi dalam satu snapshot hanya beberapa yang berpindah. Mengirim 20.000 posisi 20 kali per detik itu boros. Jadi:
+
+1. Saat game dimulai atau di-load, thread utama memanggil `getFullState()` sekali dan membangun `InstancedMesh` untuk semua container.
+2. Setelah itu tiap snapshot hanya membawa `containerChanges` (container baru, pindah, atau hilang).
+
+Kendaraan dan crane selalu bergerak, jadi posisinya dikirim lengkap tiap snapshot dalam `Float32Array`. Array ini dikirim dengan `Comlink.transfer(snapshot, [snapshot.movers.buffer])`, artinya memorinya **dipindahkan**, bukan disalin, sehingga sangat cepat.
+
+---
+
+## 6. Tick loop dan skala waktu
+
+### Dua jenis "tick"
+
+| Istilah | Arti | Nilai |
+|---|---|---|
+| **Langkah sim (step)** | Satu kali semua sistem dihitung. Selalu mewakili waktu game yang sama. | `SIM_DT = 1` detik game |
+| **Snapshot** | Kiriman keadaan ke thread utama. Mengikuti waktu nyata. | Setiap 50 ms nyata (20 Hz) |
+| **Frame render** | Satu gambar di layar. | Mengikuti monitor (`requestAnimationFrame`), target ≥ 30 FPS |
+
+Langkah sim dibuat **tetap** (selalu 1 detik game) supaya hasil game sama di komputer cepat maupun lambat, dan supaya test bisa diulang.
+
+### Skala waktu
+
+Sesuai GDD 3.2: 1x = 60 kali waktu nyata.
+
+| Kecepatan | 1 detik nyata = | Langkah sim per detik nyata |
+|---|---|---|
+| Pause | 0 | 0 |
+| 1x (default) | 60 detik game | 60 |
+| 5x | 300 detik game | 300 |
+| 10x | 600 detik game | 600 |
+
+Kecepatan alat tetap angka nyata dalam satuan game. Contoh: truk 8 m/s waktu game bergerak 8 meter per langkah sim. Di 1x, truk itu tampak menempuh 480 meter per detik nyata. Ini memang konsekuensi jam game yang dipadatkan.
+
+### Loop di worker
+
+```ts
+// src/sim/clock.ts (sketsa)
+const SIM_DT = 1;                 // detik game per langkah
+const MAX_STEPS_PER_TICK = 200;   // rem darurat bila komputer lambat
+const TICK_MS = 50;               // jeda loop worker = jeda snapshot
+
+let last = performance.now();
+let debt = 0;                     // langkah yang "terutang"
+
+function tick() {
+  const now = performance.now();
+  const realSec = (now - last) / 1000;
+  last = now;
+
+  debt += realSec * 60 * world.speed;          // 60 = skala 1x
+  let steps = Math.min(Math.floor(debt), MAX_STEPS_PER_TICK);
+  debt -= steps;
+  if (debt > MAX_STEPS_PER_TICK) debt = 0;     // komputer tertinggal jauh: lepaskan, jangan menumpuk
+
+  while (steps-- > 0) step(world, SIM_DT);
+
+  sendSnapshot(world);
+  setTimeout(tick, TICK_MS);
+}
+
+function step(w: World, dt: number) {
+  applyQueuedCommands(w);
+  weather(w, dt);
+  ships(w, dt);
+  tugs(w, dt);
+  jobs(w, dt);
+  cranes(w, dt);
+  vehicles(w, dt);
+  yard(w, dt);
+  gate(w, dt);
+  deliveries(w, dt);
+  contracts(w, dt);
+  maintenance(w, dt);
+  economy(w, dt);
+  reputation(w, dt);
+  w.gameTime += dt;
+  w.step++;
+}
+```
+
+Urutan sistem di `step()` tetap dan tercatat di sini. Jangan diubah tanpa alasan, karena urutan memengaruhi hasil.
+
+### Kehalusan gerak di layar
+
+Snapshot datang 20 kali per detik, sementara layar menggambar 60 kali per detik. Render menyimpan **dua snapshot terakhir** dan menghitung posisi di antaranya (interpolasi linear). Akibatnya gambar tertinggal sekitar 50 ms dari sim, dan itu tidak terasa.
+
+### Jam dan kalender
+
+- `gameTime` disimpan sebagai **bilangan bulat detik** sejak mulai permainan. Bukan objek `Date`.
+- Tanggal awal game diatur di `rules.json` (contoh 1 Januari 2027, 06:00). Fungsi di `shared/time.ts` mengubah `gameTime` menjadi tanggal dan jam untuk HUD.
+- Musim hujan (untuk event cuaca) diambil dari bulan game: November sampai April.
+
+### Random yang bisa diulang
+
+Semua angka acak di sim memakai `sim/rng.ts` dengan seed (contoh algoritma: mulberry32). **Dilarang** memakai `Math.random()` di `sim/`. State RNG ikut di-save, sehingga game yang di-load berjalan persis sama, dan bug bisa direproduksi.
+
+---
+
+## 7. Koordinat, satuan, dan peta
+
+### Satuan di kode
+
+Di dalam kode semua angka memakai satuan SI agar tidak tertukar:
+
+| Besaran | Satuan di kode | Ditampilkan ke pemain sebagai |
+|---|---|---|
+| Jarak | meter | m / km |
+| Kecepatan | m/s | knot (kapal), km/jam (darat) |
+| Waktu | detik game | jam:menit, hari |
+| Berat | ton | ton |
+| Uang | angka bulat (satuan terkecil) | format mata uang |
+
+Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai saat membaca data JSON atau saat menampilkan angka.
+
+### Sistem koordinat dunia
+
+- 1 unit Three.js = 1 meter.
+- Titik (0, 0) = pojok barat daya area bermain 10 x 10 km.
+- Sumbu `x` ke timur, sumbu `z` ke selatan (aturan Three.js), sumbu `y` ke atas. Jadi area bermain ada di `x` 0..10000 dan `z` −10000..0.
+- Di sim, posisi memakai `Vec2 = { x: number; z: number }` karena daratan dianggap datar. Ketinggian hanya dipakai render (tumpukan container, tinggi crane).
+- Sudut (rotation, heading) dalam radian, 0 = menghadap timur, berputar berlawanan jarum jam dilihat dari atas.
+
+### Preset peta
+
+Peta dibuat **sekali** oleh skrip di `tools/build-map/`, bukan saat game berjalan. Hasilnya JSON di `src/data/maps/`.
+
+```jsonc
+// src/data/maps/surabaya.json (bentuk ringkas)
+{
+  "id": "surabaya",
+  "name": "Surabaya",
+  "sizeM": 10000,
+  "origin": { "lat": -7.25, "lon": 112.68 },        // pojok barat daya, untuk atribusi & debug
+  "land": [ [[x, z], [x, z], ...] ],                  // poligon daratan (dari OSM coastline)
+  "roads": [ { "points": [[x, z], ...], "width": 7 } ],// jalan kota yang sudah ada (tersambung ke gate)
+  "depth": {                                          // grid kedalaman laut (dari GEBCO)
+    "cellM": 50,
+    "cols": 200,
+    "rows": 200,
+    "valuesDm": "base64 Int16Array, kedalaman dalam desimeter, positif = dalam"
+  },
+  "anchorage": [ { "center": [x, z], "radius": 800 } ],
+  "shippingLane": [ [x, z], [x, z], ... ],            // jalur kapal dari tepi peta ke anchorage
+  "attribution": [ "© OpenStreetMap contributors (ODbL)", "GEBCO Compilation Group" ]
+}
+```
+
+Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
+
+- Bangunan darat harus di dalam poligon `land`.
+- Dermaga harus menempel garis pantai, atau tersambung ke darat lewat trestle.
+- Kedalaman di depan dermaga (dari grid `depth`) menentukan kapal terbesar yang bisa sandar.
+- Objek tidak boleh tumpang tindih.
+
+---
+
+## 8. Pathfinding dan lalu lintas
+
+Bagian ini menjelaskan bentuk kode, bukan aturan game (aturannya di GDD 3.6).
+
+1. **Jalan → graph.** Setiap jalan yang digambar pemain dipecah menjadi segmen. Ujung segmen dan persimpangan menjadi *node*. Tiap segmen punya satu jalur (satu arah) atau dua jalur (dua arah). Graph dibangun ulang hanya saat ada jalan yang dibangun atau dihancurkan.
+2. **Titik layanan.** Dermaga (di bawah crane), slot blok yard, gate, dan bengkel punya titik sambung ke node jalan terdekat.
+3. **A\*.** Kendaraan meminta rute dari `nav/astar.ts` dengan biaya = panjang / kecepatan + penalti kepadatan. Rute disimpan di cache dan dihitung ulang bila graph berubah atau jalan di depan macet lama.
+4. **Gerak.** Tiap langkah, kendaraan maju sesuai kecepatannya di sepanjang rute. Kendaraan berhenti bila ada kendaraan lain di depannya dalam jarak aman. Antrean muncul dengan sendirinya.
+5. **Persimpangan.** Sebelum masuk persimpangan, kendaraan memesan slot di `nav/reservations.ts`. Bila slot dipakai, kendaraan menunggu. Ini mencegah tabrakan dan deadlock.
+6. **Path tidak valid.** Setiap graph berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Bila tidak, sim mengirim `SimEvent` `pathInvalid`, dan render menandai lokasinya.
+7. **Kapal** tidak memakai A\*. Kapal mengikuti `shippingLane` dari preset peta, lalu jalur sandar sederhana dari anchorage ke dermaga yang dipilih.
+
+---
+
+## 9. Skema data JSON
+
+Data game (spesifikasi kapal, alat, shipping line) ditulis di JSON, bukan di kode. Keuntungannya: angka bisa diubah tanpa mengubah logika, dan mudah dibaca.
+
+Aturan untuk semua file data:
+
+- Satuan ditulis di nama field (`lengthM`, `speedKn`, `pricePerHour`). Sim mengubahnya ke SI saat dimuat.
+- Setiap file punya field `"version"`.
+- Tiap file punya tipe TypeScript yang cocok di `shared/types.ts`, dan dicek dengan test sederhana saat `npm test`.
+- Uang memakai bilangan bulat. Mata uang game belum ditetapkan.
+
+### 9.1 `src/data/ships.json`
+
+Kelas kapal. MVP hanya satu kelas: feeder.
+
+```jsonc
+{
+  "version": 1,
+  "classes": [
+    {
+      "id": "feeder-1700",
+      "name": "Feeder 1.700 TEU",
+      "lengthM": 150,
+      "beamM": 25,
+      "draftM": 9,
+      "capacityTeu": 1700,
+      "serviceSpeedKn": 15,       // di laut lepas
+      "approachSpeedKn": 6,       // saat ditarik tugboat
+      "bays": 18,                 // jumlah bay 20 ft
+      "rows": 10,
+      "tiersBelow": 4,
+      "tiersAbove": 4,
+      "model": "models/feeder.glb"
+    }
+  ]
+}
+```
+
+Kapal yang sedang ada di game (state runtime, ikut di save):
+
+```ts
+interface Ship {
+  id: number;
+  classId: string;
+  lineId: string;              // shipping line
+  contractId: number;
+  name: string;                // contoh "MV Lembayung"
+  state: 'approaching' | 'anchored' | 'towing' | 'berthed' | 'departing' | 'left';
+  pos: Vec2;
+  heading: number;
+  anchoredSince?: number;      // gameTime; dipakai untuk batas 24 jam
+  berthId?: number;
+  tugId?: number;
+}
+```
+
+### 9.2 `src/data/equipment.json`
+
+Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` mencatat model asli yang dijadikan acuan bentuk dan spesifikasi (hanya untuk tim, tidak tampil di game). Angka di bawah adalah contoh dan perlu dicek ulang sebelum dipakai.
+
+```jsonc
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "hmc-lhm-s",
+      "kind": "hmc",                     // hmc | rtg | reachStacker | terminalTruck | tug
+      "brand": "Liebhurr",
+      "model": "LHM 420",
+      "refModel": "Liebherr LHM 420",
+      "price": 0,                        // diisi saat balancing ekonomi (minggu 4)
+      "opCostPerHour": 0,
+      "lifeYears": 25,
+      "delivery": { "by": "sea", "leadDays": 30, "batch": 1 },
+      "specs": {
+        "movesPerHour": 25,
+        "outreachM": 48,
+        "maxLiftT": 124,
+        "travelSpeedKmh": 5
+      },
+      "footprint": { "lengthM": 18, "widthM": 18 },
+      "model": "models/hmc.glb"
+    },
+    {
+      "id": "reach-stacker-45",
+      "kind": "reachStacker",
+      "brand": "Kalmor",
+      "model": "DRG 450",
+      "refModel": "Kalmar DRG450",
+      "price": 0,
+      "opCostPerHour": 0,
+      "lifeYears": 12,
+      "delivery": { "by": "road", "leadDays": 7, "batch": 2 },
+      "specs": { "maxLiftT": 45, "stackTiers": 5, "travelSpeedKmh": 25, "cycleSec": 120 },
+      "footprint": { "lengthM": 11, "widthM": 4.2 },
+      "model": "models/reach-stacker.glb"
+    },
+    {
+      "id": "terminal-truck",
+      "kind": "terminalTruck",
+      "brand": "Terbereh",
+      "model": "TT-1",
+      "refModel": "Terberg YT223",
+      "price": 0,
+      "opCostPerHour": 0,
+      "lifeYears": 10,
+      "delivery": { "by": "road", "leadDays": 5, "batch": 4 },
+      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
+      "footprint": { "lengthM": 18, "widthM": 2.6 },
+      "model": "models/terminal-truck.glb"
+    },
+    {
+      "id": "tug-asd-28",
+      "kind": "tug",
+      "brand": "Damsun",
+      "model": "ASD 2810",
+      "refModel": "Damen ASD Tug 2810",
+      "price": 0,
+      "opCostPerHour": 0,
+      "lifeYears": 30,
+      "delivery": { "by": "self", "leadDays": 14, "batch": 1 },
+      "specs": { "bollardPullT": 60, "speedKn": 13 },
+      "footprint": { "lengthM": 28, "widthM": 10 },
+      "model": "models/tug.glb"
+    }
+  ]
+}
+```
+
+`delivery.by`: `"road"` = datang lewat gate dari dealer dalam batch, `"sea"` = datang dengan kapal pengangkut dan butuh dermaga kosong, `"self"` = berlayar sendiri (tugboat).
+
+Unit alat yang dimiliki pemain (state runtime):
+
+```ts
+interface Unit {
+  id: number;
+  equipmentId: string;        // menunjuk ke equipment.json
+  state: 'onOrder' | 'delivering' | 'idle' | 'working' | 'traveling' | 'inService' | 'broken';
+  pos: Vec2;
+  heading: number;
+  condition: number;          // 0..1, turun karena pemakaian
+  hoursUsed: number;
+  boughtAt: number;           // gameTime
+  jobId?: number;
+}
+```
+
+### 9.3 Container
+
+Container tidak punya file data tetap. Semua dibuat saat game berjalan (dari kontrak), lalu disimpan di save.
+
+```ts
+interface Container {
+  id: number;                 // ID internal, cepat untuk dicari
+  code: string;               // kode tampilan gaya ISO 6346, contoh "LMBU 123456 7"
+  size: 20 | 40;
+  highCube: boolean;          // tinggi 2,90 m bila true, 2,59 m bila false
+  weightT: number;
+  flow: 'import' | 'export';
+  lineId: string;
+  contractId: number;
+  loc: ContainerLoc;
+  arrivedAt?: number;         // gameTime masuk yard, untuk tarif storage dan dwell time
+}
+
+type ContainerLoc =
+  | { at: 'ship'; shipId: number; bay: number; row: number; tier: number }
+  | { at: 'yard'; blockId: number; bay: number; row: number; tier: number }
+  | { at: 'unit'; unitId: number }            // sedang diangkat crane atau dibawa truk
+  | { at: 'gateTruck'; truckId: number }      // truk eksternal pemilik barang
+  | { at: 'gone' };                           // sudah keluar terminal (dihapus saat dibersihkan)
+```
+
+Aturan tumpukan:
+
+- `bay` dihitung dalam satuan 20 ft. Container 40 ft memakai dua bay berurutan, dan `bay` menunjuk bay pertama.
+- `tier` 1 = paling bawah.
+- Container hanya boleh berada di atas container lain (tidak melayang). Container 40 ft tidak boleh di atas satu container 20 ft saja.
+- Jumlah bay dan row di sebuah blok yard dihitung otomatis dari luasnya: panjang slot 6,1 m, lebar row sekitar 2,5 m, ditambah jalur alat (GDD 4.3).
+
+### 9.4 Lainnya (singkat)
+
+- `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game. Detail diisi saat sistemnya dibuat.
+
+---
+
+## 10. Format save
+
+MVP: save ke file lokal dan load dari file lokal.
+
+### Cara kerja
+
+1. Pemain klik **Save**. UI memanggil `sim.save()`.
+2. Worker mengubah `World` menjadi JSON (string) dan mengembalikannya.
+3. `platform/files.ts` memberi file itu ke pemain sebagai unduhan, contoh `surabaya-2027-03-14.portsave`. (Di Tauri nanti, fungsi yang sama diganti dialog simpan desktop.)
+4. Untuk **Load**, pemain memilih file. Isinya dibaca sebagai teks lalu dikirim ke `sim.load(json)`. Worker memeriksa versi, menjalankan migrasi bila perlu, lalu membangun `World` baru. Thread utama memanggil `getFullState()` dan menggambar ulang semuanya.
+
+### Isi file
+
+```jsonc
+{
+  "format": "port-sim-save",
+  "version": 1,                       // naik setiap bentuk save berubah
+  "gameVersion": "0.1.0",             // dari package.json, untuk info saja
+  "savedAtReal": "2026-12-20T10:00:00Z",
+  "mapId": "surabaya",
+  "mode": "career",
+  "seed": 12345,
+  "rngState": 987654321,
+  "gameTime": 1234567,
+  "step": 1234567,
+  "speed": 1,
+  "nextId": 50213,                    // penghitung ID berikutnya
+  "economy": { "money": 0, "ledger": [] },
+  "reputation": { "value": 63, "below20Since": null },
+  "structures": [ /* dermaga, trestle, blok yard, jalan, gate, gedung */ ],
+  "units": [ /* Unit[] */ ],
+  "orders": [ /* alat yang sedang dikirim */ ],
+  "ships": [ /* Ship[] */ ],
+  "containers": [ /* Container[] */ ],
+  "contracts": { "offers": [], "active": [], "history": [] },
+  "jobs": [ /* antrean tugas pindah container */ ],
+  "weather": { "state": "calm", "until": 1240000 }
+}
+```
+
+Aturan:
+
+- Save menyimpan **data**, bukan hal yang bisa dihitung ulang. Graph jalan, cache rute, dan isi `InstancedMesh` dibangun ulang saat load.
+- Setiap perubahan bentuk save menaikkan `version` dan menambah satu fungsi di `sim/save/migrations.ts`:
+
+```ts
+// migrations[n] mengubah save versi n menjadi versi n+1
+export const migrations: Record<number, (s: any) => any> = {
+  // 1: (s) => ({ ...s, version: 2, weather: s.weather ?? { state: 'calm', until: 0 } }),
+};
+```
+
+- Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
+- Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
+
+---
+
+## 11. Audio bus (stub)
+
+MVP belum punya file suara, tetapi kodenya sudah siap. Saat file ditambahkan nanti, cukup isi path di daftar slot tanpa mengubah kode game.
+
+Prinsip: **sim tidak pernah membunyikan suara.** Sim hanya mengirim `SimEvent`. Thread utama mencocokkan event dengan slot suara.
+
+```ts
+// src/audio/slots.ts
+export type Channel = 'music' | 'ambient' | 'sfx' | 'ui';
+
+export const SLOTS = {
+  music_main:   { channel: 'music',   file: null, loop: true },
+  ambient_port: { channel: 'ambient', file: null, loop: true },
+  ship_horn:    { channel: 'sfx',     file: null },
+  crane_motor:  { channel: 'sfx',     file: null },
+  truck_engine: { channel: 'sfx',     file: null },
+  alarm:        { channel: 'sfx',     file: null },
+  ui_click:     { channel: 'ui',      file: null },
+  ui_notify:    { channel: 'ui',      file: null },
+} as const satisfies Record<string, { channel: Channel; file: string | null; loop?: boolean }>;
+// Nanti: file: 'audio/ship-horn.ogg'  (path di dalam assets/)
+
+export type SlotId = keyof typeof SLOTS;
+```
+
+```ts
+// src/audio/routes.ts : kejadian game → slot suara
+export const ROUTES: Partial<Record<SimEvent['type'], SlotId>> = {
+  shipArrivedAnchorage: 'ship_horn',
+  shipBerthed: 'ship_horn',
+  craneMove: 'crane_motor',
+  breakdown: 'alarm',
+  accident: 'alarm',
+  contractOffer: 'ui_notify',
+  reputationWarning: 'ui_notify',
+};
+```
+
+```ts
+// src/audio/bus.ts (garis besar)
+class AudioBus {
+  setVolume(channel: Channel, v: number): void;   // 0..1, disimpan di pengaturan
+  play(slot: SlotId, opts?: { at?: Vec2 }): void; // slot tanpa file = diam, tidak error
+  stop(slot: SlotId): void;
+}
+```
+
+Implementasi memakai Web Audio API (`AudioContext`, satu `GainNode` per channel). Browser baru mengizinkan suara setelah pemain klik sekali, jadi `AudioContext` dibuat saat klik pertama. Parameter `at` disiapkan untuk suara yang makin pelan bila jauh dari kamera, tetapi di MVP boleh diabaikan.
+
+Sumber setiap file audio (nanti) dicatat di `CREDITS.md`.
+
+---
+
+## 12. Aset, lisensi, dan atribusi
+
+| Jenis | Lisensi | Lokasi |
+|---|---|---|
+| Kode | GPL-3.0 | seluruh repo kecuali `assets/` (`LICENSE` di root) |
+| Model 3D dan audio buatan proyek | CC BY-NC 4.0 | `assets/` (`assets/LICENSE`) |
+| Data peta | ODbL (OSM), GEBCO | atribusi di `CREDITS.md` dan di layar game |
+| Audio pihak ketiga | CC0 | atribusi tetap dicatat di `CREDITS.md` |
+
+Aturan model 3D:
+
+- Format `.glb`, 1 unit = 1 meter, sumbu Y ke atas, titik pivot di tengah bawah (menyentuh tanah).
+- Low-poly, tanpa tekstur. Warna dari material polos.
+- Nama mesh mengikuti bagian yang bisa bergerak (contoh `boom`, `spreader`, `body`), agar render bisa menggerakkannya.
+- Container **tidak** memakai `.glb`. Container adalah kotak sederhana di `InstancedMesh`, warnanya dari shipping line.
+- Ukuran mengikuti GDD 3.1.
+
+---
+
+## 13. Aturan kode dan alur git
+
+### Aturan kode
+
+1. `sim/` tidak boleh menyentuh DOM, Three.js, React, atau `Math.random()`.
+2. Semua satuan di kode SI (meter, detik, m/s). Konversi hanya di `shared/units.ts`.
+3. ID objek di sim berupa angka dari satu penghitung `world.nextId`.
+4. Setiap sistem baru di `sim/systems/` punya minimal satu test Vitest.
+5. Data game (angka spesifikasi, tarif) ditaruh di `src/data/*.json`, bukan ditulis langsung di kode.
+
+### Alur git (sesuai kebiasaan proyek)
+
+Dokumen ini adalah satu-satunya yang langsung di-commit ke `main`. Pekerjaan berikutnya:
+
+1. Buat branch baru dari `main`: `git switch main && git pull && git switch -c feat/nama-tugas`.
+2. Kerjakan, commit kecil-kecil dengan pesan jelas (contoh `feat(sim): add game clock with speeds`).
+3. Push branch: `git push -u origin feat/nama-tugas`.
+4. Buka Pull Request di GitHub ke `main`, cek hasil GitHub Actions (test dan build) hijau.
+5. Merge ke `main`, lalu hapus branch.
+
+Awalan nama branch: `feat/` (fitur), `fix/` (perbaikan), `chore/` (setup, tooling), `docs/` (dokumen), `perf/` (uji atau optimasi performa).
+
+---
+
+## 14. Tugas minggu pertama (siap dipakai sebagai prompt)
+
+Target minggu 1 menurut GDD (15 sampai 21 Desember): setup repo, Web Worker dan Comlink, peta Surabaya, kamera, uji performa 20.000 container.
+
+Kerjakan **berurutan**. Tiap tugas = satu branch = satu Pull Request. Teks di blok kutipan bisa langsung disalin sebagai prompt ke Claude Code di VS Code. Bagian "Selesai bila" dipakai untuk mengecek hasilnya.
+
+### Tugas 1: Scaffold proyek
+
+Branch: `chore/scaffold`
+
+> Baca `docs/architecture.md` bagian 2, 3, dan 4. Buat proyek Vite + React + TypeScript (strict) di root repo ini tanpa menghapus `LICENSE`, `README.md`, dan `docs/`. Pasang `three`, `@types/three`, `comlink`, `zustand`, `vitest`, ESLint, dan Prettier. Buat struktur folder `src/` sesuai bagian 3 dengan file kosong atau placeholder seperlunya. Atur `vite.config.ts` dengan `publicDir: 'assets'`, dan buat folder `assets/models`, `assets/audio`, serta `assets/LICENSE` berisi CC BY-NC 4.0. Tambahkan aturan ESLint `no-restricted-imports` sesuai tabel batas import di bagian 4. Tambahkan script npm: `dev`, `build`, `preview`, `test`, `lint`. Buat `CREDITS.md` kosong dengan judul saja. Jelaskan tiap langkah karena saya masih belajar.
+
+Selesai bila: `npm run dev` membuka halaman kosong tanpa error, `npm test` dan `npm run lint` lolos.
+
+### Tugas 2: Deploy otomatis ke GitHub Pages
+
+Branch: `chore/pages-deploy`
+
+> Buat workflow GitHub Actions yang menjalankan `npm ci`, `npm run lint`, `npm test`, dan `npm run build` di setiap Pull Request, lalu men-deploy hasil build ke GitHub Pages saat ada push ke `main`. Atur `base` di `vite.config.ts` agar cocok dengan alamat `https://gredychristian.github.io/port-sim/`. Tuliskan langkah yang harus saya lakukan sendiri di pengaturan repo GitHub.
+
+Selesai bila: setelah merge, halaman bisa dibuka di alamat GitHub Pages.
+
+### Tugas 3: Tipe bersama dan protokol
+
+Branch: `feat/shared-protocol`
+
+> Isi `src/shared/` sesuai `docs/architecture.md` bagian 5, 6, dan 7: `protocol.ts` (Speed, Command, CommandResult, SimApi, Snapshot, SimEvent), `types.ts` (Vec2, Container, ContainerLoc, Ship, Unit sesuai bagian 9), `units.ts` (konversi knot, km/jam, m/s), dan `time.ts` (konstanta SIM_DT, skala 60x, fungsi ubah gameTime ke tanggal dan jam). Untuk tipe yang belum dipakai cukup buat bentuk dasarnya. Tulis test Vitest untuk `units.ts` dan `time.ts`.
+
+Selesai bila: `npm test` lolos, dan tidak ada file di `shared/` yang meng-import Three.js atau React.
+
+### Tugas 4: Worker, Comlink, dan jam game
+
+Branch: `feat/sim-clock`
+
+> Buat worker simulasi sesuai `docs/architecture.md` bagian 5 dan 6. `src/sim/worker.ts` memakai `Comlink.expose`. `src/sim/clock.ts` menjalankan loop dengan langkah tetap 1 detik game, skala 60x, kecepatan 0/1/5/10, batas `MAX_STEPS_PER_TICK`, dan mengirim snapshot tiap 50 ms. `src/sim/rng.ts` berisi random dengan seed (mulberry32). `src/bridge/simClient.ts` membuat worker dengan `new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' })`, membungkusnya dengan Comlink, dan menyediakan fungsi `onSnapshot(callback)` untuk pihak lain. Store Zustand di `src/ui/store.ts` berlangganan ke `onSnapshot` itu. Buat HUD sederhana di React: tanggal dan jam game, serta tombol pause, 1x, 5x, 10x. Keyboard: Spasi untuk pause, angka 1, 2, 3 untuk kecepatan. Tulis test Vitest untuk clock (contoh: di 5x, 1 detik nyata menghasilkan 300 langkah) tanpa menjalankan worker sungguhan. Jelaskan cara kerja Web Worker dan Comlink di kode ini dengan komentar singkat.
+
+Selesai bila: jam game di HUD berjalan 1 menit game per detik nyata di 1x, lebih cepat di 5x dan 10x, berhenti saat pause, dan test lolos.
+
+### Tugas 5: Scene 3D dan kamera
+
+Branch: `feat/render-camera`
+
+> Buat renderer Three.js sesuai `docs/architecture.md` bagian 3, 4, dan 7. Canvas penuh layar di bawah HUD React. Lampu matahari dan ambient, langit polos terang, bidang laut biru tua seluas 10 x 10 km, dan satu bidang daratan abu-abu sementara. 1 unit = 1 meter. Kamera gaya Google Earth memakai `MapControls`: scroll untuk zoom dari ketinggian sekitar 8 km sampai sekitar 20 m, klik kanan atau tengah untuk geser dan putar, WASD untuk geser, Q dan E untuk putar. Batasi kamera agar tidak keluar area peta dan tidak masuk ke bawah tanah. Tambahkan penghitung FPS kecil di pojok yang hanya tampil di mode dev.
+
+Selesai bila: kamera bisa zoom dari skala kota ke skala satu container dengan halus, dan FPS terlihat.
+
+### Tugas 6: Uji performa 20.000 container
+
+Branch: `perf/container-instancing`
+
+> Sesuai GDD 8.2 dan `docs/architecture.md` bagian 5, buat uji performa. (1) Worker membuat 20.000 container 20 ft dan 40 ft di beberapa blok yard dengan tumpukan sampai tier 5, dan mengirimnya sekali lewat `getFullState()`. Render menggambarnya dengan satu `InstancedMesh` per ukuran, warna dari 6 shipping line fiktif. (2) Worker menggerakkan 200 kotak (pengganti truk) di jalur melingkar dan mengirim posisinya tiap snapshot dalam `Float32Array` dengan `Comlink.transfer`. Render melakukan interpolasi antar dua snapshot terakhir. (3) Tambahkan tombol dev untuk memindahkan 50 container acak per detik lewat `containerChanges`. Buat mode ini bisa dibuka lewat `?perf=1` di URL. Catat hasil FPS di `docs/perf-notes.md`.
+
+Selesai bila: diuji di laptop dengan grafis terintegrasi (target minimal 30 FPS). Bila di bawah 30 FPS, catat angkanya agar batas jumlah objek di GDD diturunkan.
+
+### Tugas 7: Preset peta Surabaya
+
+Branch: `feat/map-surabaya`
+
+> Buat skrip Node di `tools/build-map/` sesuai `docs/architecture.md` bagian 7. Input: file GeoJSON garis pantai dan jalan dari OpenStreetMap (diunduh manual atau lewat Overpass API) dan file GeoTIFF/NetCDF kedalaman laut dari GEBCO (diunduh manual), plus titik pojok barat daya dan ukuran 10 km. Output: `src/data/maps/surabaya.json` sesuai skema di bagian 7, dengan koordinat dalam meter lokal. Tuliskan langkah saya mengunduh data OSM dan GEBCO untuk area pelabuhan Surabaya. Lalu di render, gambar poligon daratan, jalan yang sudah ada, dan warna laut sesuai kedalaman (makin dalam makin gelap). Tambahkan atribusi OSM dan GEBCO di pojok layar dan di `CREDITS.md`.
+
+Selesai bila: peta Surabaya tampil di game dengan garis pantai yang dikenali, laut berwarna sesuai kedalaman, dan atribusi terlihat.
+
+### Bila masih ada waktu di minggu 1
+
+- **Tugas 8** (`feat/save-skeleton`): `sim.save()` dan `sim.load()` untuk state yang sudah ada (jam, seed, speed), lengkap dengan `version`, `migrations.ts` kosong, dan test `save → load → save`.
+- **Tugas 9** (`feat/audio-bus`): `src/audio/` sesuai bagian 11, semua slot `file: null`, panggil `play()` dari `routes.ts` saat ada event.
+
+Keduanya kecil dan membuat fondasi lengkap sebelum minggu 2 (membangun dermaga, yard, jalan, dan gate).
