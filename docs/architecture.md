@@ -23,7 +23,7 @@ Dokumen ini sengaja hanya merinci kebutuhan MVP. Fitur setelah MVP (pesaing AI, 
 11. [Audio bus (stub)](#11-audio-bus-stub)
 12. [Aset, lisensi, dan atribusi](#12-aset-lisensi-dan-atribusi)
 13. [Aturan kode dan alur git](#13-aturan-kode-dan-alur-git)
-14. [Tugas minggu pertama (siap dipakai sebagai prompt)](#14-tugas-minggu-pertama-siap-dipakai-sebagai-prompt)
+14. [Daftar tugas (siap dipakai sebagai prompt)](#14-daftar-tugas-siap-dipakai-sebagai-prompt)
 
 ---
 
@@ -230,8 +230,19 @@ Letak kodenya:
 
 - `render/camera.ts` memasang `MapControls` dan semua event mouse dan keyboard.
 - `render/clickDrag.ts` membedakan klik dan seret. File ini tanpa Three.js dan DOM, jadi bisa dites dengan Vitest.
+- `render/wheelZoom.ts` menghaluskan zoom scroll, baik dari roda mouse maupun touchpad (termasuk pinch). Tiap event wheel hanya menambah zoom yang tertunda, lalu tiap frame menjalankan sebagiannya. File ini juga tanpa Three.js dan DOM.
 - `render/renderer.ts` melakukan raycast. Untuk sekarang yang bisa dipilih baru container, dan container terpilih diberi warna sorotan.
 - Pilihan disimpan di `bridge/selection.ts` (`setSelectedId`, `onSelection`), karena `render/` dan `ui/` tidak boleh saling import. Store Zustand menyalinnya ke `selectedId`.
+
+### Mode desain (masterplan 2D)
+
+Semua pembangunan lewat mode desain (GDD 4.5).
+
+1. **Rencana ada di thread utama.** Objek yang digambar pemain disimpan sebagai `Plan` di store UI (`src/ui/`). Sim belum tahu apa-apa sampai pemain menekan Setujui.
+2. **Preview instan.** Validasi (tumpang tindih, area bangun, kedalaman) dan hitung biaya ada di `src/shared/` sebagai fungsi murni, dipakai UI untuk preview dan dipakai sim untuk keputusan akhir.
+3. **Setujui = satu Command.** UI mengirim `{ type: 'applyPlan', plan }`. Sim memvalidasi ulang semuanya, lalu menerapkan seluruh rencana sekaligus atau menolak seluruhnya (atomik). Bila diterima: uang dipotong, struktur dibuat, graph jalan dibangun ulang. Bila ditolak: hasilnya daftar kesalahan per objek, dan rencana tetap ada di UI untuk diperbaiki.
+4. **Tampilan 2D** memakai renderer Three.js yang sama dengan kamera ortografis dari atas dan material datar. Tidak ada canvas kedua.
+5. Durasi pembangunan (setelah MVP) cukup ditambah di sim: struktur dibuat dengan status `underConstruction` sampai waktunya habis. Alur rencana dan Setujui tidak berubah.
 
 ---
 
@@ -275,6 +286,8 @@ export type Speed = 0 | 1 | 5 | 10;   // 0 = pause
 // Perintah dari pemain. Satu tipe per aksi (discriminated union).
 export type Command =
   | { type: 'setSpeed'; speed: Speed }
+  | { type: 'applyPlan'; plan: Plan }
+  // Bentuk objek rencana. Dari UI hanya dikirim lewat applyPlan.
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
   | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
@@ -832,19 +845,13 @@ Aturan model 3D:
 
 ### Alur git (sesuai kebiasaan proyek)
 
-Dokumen ini adalah satu-satunya yang langsung di-commit ke `main`. Pekerjaan berikutnya:
-
-1. Buat branch baru dari `main`: `git switch main && git pull && git switch -c feat/nama-tugas`.
-2. Kerjakan, commit kecil-kecil dengan pesan jelas (contoh `feat(sim): add game clock with speeds`).
-3. Push branch: `git push -u origin feat/nama-tugas`.
-4. Buka Pull Request di GitHub ke `main`, cek hasil GitHub Actions (test dan build) hijau.
-5. Merge ke `main`, lalu hapus branch.
-
-Awalan nama branch: `feat/` (fitur), `fix/` (perbaikan), `chore/` (setup, tooling), `docs/` (dokumen), `perf/` (uji atau optimasi performa).
+1. Claude Code tidak pernah commit, push, atau membuat branch.
+2. Gredy commit sendiri lewat GitHub Desktop, langsung ke `main`.
+3. Setelah tiap tugas, jalankan `npm run lint`, `npm test`, dan `npm run build`, lalu sarankan pesan commit (Conventional Commits, contoh `feat(sim): add game clock with speeds`).
 
 ---
 
-## 14. Tugas minggu pertama (siap dipakai sebagai prompt)
+## 14. Daftar tugas (siap dipakai sebagai prompt)
 
 Target minggu 1 menurut GDD (15 sampai 21 Desember): setup repo, Web Worker dan Comlink, peta Surabaya, kamera, uji performa 20.000 container.
 
@@ -912,3 +919,133 @@ Selesai bila: peta Surabaya tampil di game dengan garis pantai yang dikenali, la
 - **Tugas 9** (`feat/audio-bus`): (1) Perbaiki tata letak container di mode uji performa (?perf=1) agar sesuai docs/gdd.md bagian 4.3: blok dibagi slot tetap 40 ft (2 TEU). Satu slot berisi satu container 40 ft atau dua container 20 ft berdampingan, tidak boleh dicampur, semua tier di slot itu ukurannya sama, dan tidak ada container yang melewati batas slot. Celah antar container 40 cm ke samping dan ke depan-belakang, termasuk antara dua 20 ft dalam satu slot. Ukuran dan celah disimpan sebagai konstanta di src/shared, dengan test Vitest yang memastikan aturan ini dipatuhi. FPS di ?perf=1 tetap minimal 30. (2) `src/audio/` sesuai bagian 11, semua slot `file: null`, panggil `play()` dari `routes.ts` saat ada event.
 
 Keduanya kecil dan membuat fondasi lengkap sebelum minggu 2 (membangun dermaga, yard, jalan, dan gate).
+
+Kerjakan berurutan. Satu tugas = satu commit (atau beberapa commit kecil) langsung ke `main` lewat GitHub Desktop. Blok kutipan bisa disalin sebagai prompt ke Claude Code. "Selesai bila" dipakai untuk mengecek hasil.
+
+### Minggu 2 (22 sampai 28 Des): mode desain dan membangun
+
+#### Tugas 10: Kerangka mode desain
+
+> Baca docs/gdd.md bagian 4.3 dan 4.5, serta docs/architecture.md bagian 4 dan 5. Buat mode desain: tombol di HUD (dan tombol B) untuk pindah antara tampilan 3D dan mode desain 2D. Mode desain memakai kamera ortografis dari atas, gaya masterplan: warna datar, garis tepi, grid meter, dan skala. Simulasi tetap berjalan. Buat tipe `Plan` di `src/shared/` (daftar objek rencana: tambah dan bongkar) yang disimpan di store UI, bukan di sim. Fungsi hitung biaya dan validasi rencana ada di `src/shared/` agar preview instan. Tambah Command `applyPlan` yang di sim divalidasi ulang dan diterapkan sekaligus (semua atau tidak sama sekali): uang dipotong, struktur dibuat, hasilnya `ok` atau daftar kesalahan per objek. Biaya bangun per m² atau per m dan modal awal disimpan di `src/data/rules.json`. Panel rencana menampilkan total biaya, uang tersisa, tombol Setujui, Batal, dan Hapus objek. Belum ada alat gambar spesifik di tugas ini, cukup satu objek uji (kotak) untuk membuktikan alurnya. Tulis test Vitest untuk `applyPlan` (uang cukup, uang kurang, objek tidak valid).
+
+Selesai bila: bisa pindah 3D ke 2D dan kembali, rencana uji menampilkan biaya, Setujui memotong uang dan objek muncul di 3D, test lolos.
+
+#### Tugas 11: Dermaga dan trestle
+
+> Di mode desain, buat alat gambar dermaga: pemain menggambar persegi panjang (panjang dan lebar dalam meter) yang menempel garis pantai, atau di ujung trestle yang tersambung ke darat. Snapping opsional 1 m dan 15 derajat. Validasi di `src/shared/geometry.ts`: harus menempel daratan atau trestle, tidak tumpang tindih, dalam area peta. Tampilkan panjang, lebar, kedalaman air di depan dermaga (dari grid depth peta), dan kapal terbesar yang bisa sandar menurut aturan GDD 3.4. Render 3D: dermaga dan trestle sebagai mesh beton low-poly. Tulis test validasi.
+
+Selesai bila: dermaga dan trestle bisa digambar, ditolak bila melanggar aturan dengan alasan yang jelas, dan muncul di 3D setelah disetujui.
+
+#### Tugas 12: Blok yard dan alokasinya
+
+> Di mode desain, buat alat gambar blok yard (persegi panjang yang bisa diputar). Hitung grid slot sesuai docs/gdd.md bagian 4.3 memakai konstanta yang sudah ada di `src/shared/`, dikurangi jalur alat. Tampilkan jumlah row, lajur slot, dan kapasitas TEU saat menggambar. Pemain memilih peruntukan blok (impor atau ekspor) saat menggambar dan bisa mengubahnya nanti dari mode desain. Render 3D: garis slot di permukaan blok, warna tepi sesuai peruntukan. Tulis test hitung slot.
+
+Selesai bila: blok yard bisa digambar dan diubah peruntukannya, kapasitas sesuai aturan 4.3, dan test lolos.
+
+#### Tugas 13: Jalan lurus, gate, dan peringatan path
+
+> Baca docs/architecture.md bagian 8. Di mode desain, buat alat gambar jalan lurus (lebar dalam meter, satu arah atau dua arah) dengan snapping ke ujung jalan lain dan ke jalan kota dari preset peta, serta alat taruh gate (ukuran tetap, bisa diputar). Isi `src/sim/nav/roadGraph.ts`: jalan menjadi graph, dibangun ulang hanya saat jalan berubah. Titik layanan (dermaga, blok yard, gate) disambungkan ke node terdekat. Cek keterhubungan ke gate dengan BFS. Bila ada tujuan yang tidak tersambung, kirim SimEvent `pathInvalid` dan tandai lokasinya di 2D dan 3D. Tulis test untuk graph dan BFS.
+
+Selesai bila: jalan dan gate bisa dibangun, dermaga atau blok yang tidak tersambung diberi tanda peringatan, dan test lolos.
+
+### Minggu 3 (29 Des sampai 4 Jan): kapal, alat, dan alur container
+
+#### Tugas 14: Pathfinding dan lalu lintas kendaraan
+
+> Baca docs/architecture.md bagian 8. Isi `src/sim/nav/astar.ts`, `src/sim/nav/reservations.ts`, dan `src/sim/systems/vehicles.ts`: A* dengan biaya panjang dibagi kecepatan plus penalti kepadatan, cache rute, kendaraan berhenti bila ada kendaraan di depan dalam jarak aman, dan reservasi persimpangan agar tidak deadlock. Tambahkan alat debug (hanya mode dev) untuk memunculkan truk yang bolak-balik antara gate dan blok yard. Render truk memakai layer `movers`. Tulis test A* dan test dua truk di satu persimpangan.
+
+Selesai bila: puluhan truk debug berjalan, antre secara alami, tidak saling tembus, dan tidak macet total.
+
+#### Tugas 15: Kapal feeder dan anchorage
+
+> Isi `src/sim/systems/ships.ts`: kapal feeder (dari `ships.json`) masuk lewat `shippingLane` peta, berhenti di anchorage, menunggu, lalu pergi bila menunggu lebih dari 24 jam game (SimEvent `shipLeftAngry`). Untuk sementara kapal dimunculkan lewat alat debug, karena kontrak baru dibuat di Tugas 21. Render kapal di layer `ships` (model placeholder sesuai dimensi feeder). Klik kapal menampilkan nama, status, dan lama menunggu. Tulis test batas tunggu 24 jam.
+
+Selesai bila: kapal debug datang ke anchorage, menunggu, dan pergi setelah 24 jam game.
+
+#### Tugas 16: Tugboat dan berth otomatis
+
+> Isi `src/sim/systems/tugs.ts`: Command `dispatchTug` mengirim tugboat yang menganggur ke kapal di anchorage. Dermaga dipilih otomatis (panjang dan kedalaman cukup, paling cepat kosong). Bila tidak ada tugboat menganggur atau dermaga cocok, command ditolak dengan alasan. Satu tugboat satu kapal. Tugboat menarik kapal ke dermaga, kapal sandar, lalu setelah selesai (sementara pakai timer) tugboat mengantar kapal keluar. Untuk sementara tugboat pertama diberikan gratis lewat debug. Tombol "Kirim tugboat" ada di panel kapal. Tulis test pemilihan dermaga dan batas jumlah tugboat.
+
+Selesai bila: kapal bisa dijemput, sandar di dermaga yang cocok, lalu pergi, dan jumlah tugboat membatasi penjemputan bersamaan.
+
+#### Tugas 17: Beli alat dan pengiriman
+
+> Isi `src/data/equipment.json` untuk HMC, RTG atau reach stacker, truk internal, dan tugboat (nama plesetan, `refModel`, spesifikasi nyata). Buat layar beli alat. Isi `src/sim/systems/deliveries.ts` dan `gate.ts`: alat kecil datang dari dealer lewat jalan dan gate dalam batch, alat besar (HMC) datang dengan kapal pengangkut yang butuh dermaga kosong, tugboat berlayar sendiri. Setelah tiba, pemain menugaskan alat lewat panel inspector: HMC ke dermaga, alat yard ke blok, truk ke pool terminal. Harga boleh 0 dulu sampai Tugas 20. Tulis test lead time dan batch.
+
+Selesai bila: alat yang dibeli tiba sesuai jalurnya dan bisa ditugaskan.
+
+#### Tugas 18: Bongkar (impor)
+
+> Isi `src/sim/systems/jobs.ts`, `cranes.ts`, dan `yard.ts`. Saat kapal sandar, container impor di kapal (dibuat otomatis, campuran ukuran sesuai `rules.json`) menjadi tugas di job queue. HMC mengangkat container ke truk internal, truk membawa ke blok impor, alat yard menumpuk sesuai aturan 4.3 sampai tier. Tugas diberikan ke alat kosong terdekat. Lalu truk eksternal datang lewat gate, mengambil container, dan keluar. Kecepatan alat memakai angka nyata dari `equipment.json`. Tulis test aturan tumpukan dan test alur satu container dari kapal sampai keluar gate.
+
+Selesai bila: satu kapal bisa dibongkar habis, container tertumpuk rapi di yard, lalu diambil truk eksternal.
+
+#### Tugas 19: Muat (ekspor) dan kapal berangkat
+
+> Lanjutkan Tugas 18 untuk arah sebaliknya: truk eksternal membawa container ekspor lewat gate ke blok ekspor sebelum kapal datang, lalu saat kapal sandar container dimuat ke kapal (rencana susun di kapal otomatis dan sederhana). Kapal berangkat (dengan tugboat) setelah bongkar dan muat selesai. Catat KPI dasar: moves per hour per crane, berth time, waiting time. Tulis test satu kunjungan kapal lengkap.
+
+Selesai bila: satu kunjungan kapal lengkap (bongkar, muat, berangkat) berjalan otomatis dan KPI tercatat.
+
+### Minggu 4 (5 sampai 11 Jan): ekonomi dan manajemen
+
+#### Tugas 20: Ekonomi
+
+> Isi `src/sim/systems/economy.ts` sesuai GDD 5.1 dan 5.2: pemasukan bongkar muat (beda 20 ft dan 40 ft), penumpukan per hari (beberapa hari pertama gratis), dan jasa dermaga per meter per jam. Biaya: bangun (sudah dari Tugas 10), beli alat, operasional per jam, perawatan, dan biaya tetap bulanan. Semua tarif di `src/data/economy.json`. Simpan buku besar transaksi. Buat layar keuangan sederhana. Tentukan mata uang game dan isi harga alat. Tulis test tiap jenis pemasukan.
+
+Selesai bila: uang bergerak sesuai transaksi dan layar keuangan menunjukkan rinciannya.
+
+#### Tugas 21: Kontrak sekali sandar
+
+> Isi `src/sim/systems/contracts.ts` sesuai GDD 5.3: shipping line fiktif (`shipping-lines.json`) mengirim tawaran berisi jadwal datang, jumlah container bongkar dan muat, tarif, dan SLA. Tawaran jarang di awal dan makin sering bila reputasi tinggi. Pemain menerima atau menolak di layar kontrak. Kontrak yang diterima memunculkan kapal sesuai jadwal (ganti spawner debug Tugas 15). Waktu tunggu di anchorage dihitung terhadap SLA. Pelanggaran SLA dan kapal yang pergi memberi penalti. Tulis test SLA dan penalti.
+
+Selesai bila: kapal datang hanya dari kontrak, dan SLA, penalti, serta pembayaran berjalan.
+
+#### Tugas 22: Perawatan, kerusakan, dan kecelakaan
+
+> Isi `src/sim/systems/maintenance.ts` sesuai GDD 3.5 dan 5.5: kondisi alat turun seiring jam pakai dan umur, pemain menjadwalkan servis (alat berhenti sementara, ada biaya), peluang breakdown dan kecelakaan naik bila kondisi rendah atau alat tua. Semua angka acak lewat `rng.ts`. Buat layar perawatan berisi daftar alat, kondisi, dan tombol servis. Tulis test peluang kerusakan dengan seed tetap.
+
+Selesai bila: alat yang tidak dirawat makin sering rusak, dan servis memulihkan kondisi.
+
+#### Tugas 23: Reputasi, mode Sandbox dan Career, kondisi kalah
+
+> Isi `src/sim/systems/reputation.ts` sesuai GDD 2.3 dan 2.4: skor 0 sampai 100, turun karena kecelakaan, kerusakan, denda, pelayanan lambat, naik bila kontrak tepat waktu. Peringatan saat pertama di bawah 20 dan tiap bulan game setelahnya. Career: kalah bila bangkrut atau reputasi di bawah 20 selama 3 bulan game. Sandbox: uang tak terbatas, denda dicatat tanpa mengurangi uang. Buat layar game baru: pilih site dan mode. Tulis test kondisi kalah.
+
+Selesai bila: reputasi bergerak sesuai kejadian, peringatan muncul, dan Career bisa kalah.
+
+#### Tugas 24: Cuaca musiman
+
+> Isi `src/sim/systems/weather.ts` sesuai GDD 5.5: hujan, angin kencang, dan badai lebih sering di musim hujan (November sampai April). Crane berhenti bila angin di atas batas aman di `rules.json`. Di awal permainan hanya cuaca yang muncul sebagai event. Tampilkan cuaca di HUD dan tambah efek visual ringan (langit lebih gelap, hujan sederhana). Tulis test peluang cuaca per musim dengan seed tetap.
+
+Selesai bila: cuaca berubah sesuai musim dan badai menghentikan crane.
+
+#### Tugas 25: Upgrade
+
+> Sesuai GDD 10.2, buat upgrade alat (contoh tingkat kecepatan atau kapasitas per unit, dengan biaya) dan upgrade kapasitas terminal. Definisi upgrade di `src/data/upgrades.json`. Upgrade dibeli dari panel inspector alat. Tulis test efek upgrade.
+
+Selesai bila: upgrade bisa dibeli dan efeknya terasa pada kecepatan atau kapasitas.
+
+### Sisa waktu (12 sampai 15 Jan): poles dan rilis ke teman
+
+#### Tugas 26: HUD, notifikasi, dan audio
+
+> Rapikan UI sesuai GDD 7.3: bar atas (uang, tanggal dan jam, kecepatan, reputasi, cuaca), notifikasi ringkas di pojok, menu mode desain di bilah bawah, inspector di kanan, dan layar penuh untuk keuangan, kontrak, dan perawatan. Light mode, huruf sans-serif, kontras rendah, satu warna aksen. Tambahkan semua SimEvent baru ke `src/audio/routes.ts`.
+
+Selesai bila: semua layar konsisten dan semua event punya notifikasi dan slot suara.
+
+#### Tugas 27: Save dan load lengkap
+
+> Lengkapi `src/sim/save/` sesuai docs/architecture.md bagian 10 untuk seluruh state: struktur, alat, pesanan, kapal, container, kontrak, ekonomi, reputasi, cuaca, dan state RNG. Tombol Save dan Load di menu memakai `src/platform/files.ts`. Naikkan `version` dan tambah migrasi bila bentuk save berubah. Test wajib: save, load, save lagi menghasilkan JSON yang sama.
+
+Selesai bila: save di tengah permainan, tutup browser, lalu load kembali tanpa data hilang.
+
+#### Tugas 28: Peta Batam
+
+> Jalankan `tools/build-map/` untuk area pelabuhan Batam dan hasilkan `src/data/maps/batam.json`. Tambahkan Batam di layar game baru. Pastikan atribusi tampil.
+
+Selesai bila: game baru bisa dimulai di Batam.
+
+#### Tugas 29: Uji ke teman
+
+> Cek semua kriteria di GDD 10.5. Ukur FPS dalam sesi 30 menit di laptop grafis integrasi dan catat di `docs/perf-notes.md`. Tambahkan petunjuk singkat di layar pertama (cara pindah ke mode desain, membangun, dan mengirim tugboat). Pastikan build di GitHub Pages jalan.
+
+Selesai bila: semua kriteria 10.5 terpenuhi dan minimal 3 teman sudah mencoba.

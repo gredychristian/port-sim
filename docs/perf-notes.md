@@ -19,7 +19,8 @@ Uji performa minggu 1 (GDD 8.2, `docs/architecture.md` bagian 14 Tugas 6).
 | Tanggal | Perangkat (CPU, GPU) | Browser | Resolusi | Jauh | Dekat | Acak | Catatan |
 |---|---|---|---|---|---|---|---|
 | 2026-12-16 | belum dicatat | belum dicatat | belum dicatat | belum diukur | belum diukur | 60 | 20.000 container, 200 truk, acak 50 container/detik aktif |
+| 2026-12-16 | belum dicatat | belum dicatat | belum dicatat | 60 | 60 | 60 | Setelah aturan lajur slot (satu ukuran per lajur, 40 ft sekitar 2/3 TEU): 20.000 container (10.106 x 40 ft, 9.894 x 20 ft), 200 truk. |
 
 ## Kesimpulan
 
-Skenario Acak mencapai 60 FPS, jauh di atas target 30 FPS. Batas jumlah objek di GDD 8.2 tidak perlu diturunkan. Skenario Jauh dan Dekat serta detail perangkat belum dicatat.
+`?perf=1` mencapai 60 FPS di ketiga skenario (Jauh, Dekat, Acak), juga setelah tata letak yard diubah ke aturan lajur slot (GDD 4.3). Angka ini jauh di atas target 30 FPS, jadi batas jumlah objek di GDD 8.2 tidak perlu diturunkan. Detail perangkat, browser, dan resolusi belum dicatat.

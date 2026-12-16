@@ -215,6 +215,16 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 3. UI builder yang bersih dan mudah dinavigasi.
 4. Klik objek apa pun untuk melihat detailnya (kapal, container, alat, blok).
 
+### 4.5 Mode desain (masterplan 2D)
+
+1. Semua pembangunan dilakukan lewat mode desain. Permainan dimulai di tampilan 3D dengan modal awal. Saat ingin membangun, pemain pindah ke mode desain.
+2. Mode desain menampilkan peta dari atas dalam 2D, seperti gambar masterplan: garis pantai, kedalaman laut, bangunan yang sudah ada, dan grid ukuran dalam meter. Simulasi tetap berjalan di latar.
+3. Pemain menggambar dermaga dan trestle, blok yard (beserta peruntukannya), jalan lurus, dan gate. Gambar ini masih rencana: belum dibangun dan belum membayar.
+4. Selama menggambar, game menampilkan ukuran tiap objek, jumlah slot yard, kapal terbesar yang bisa sandar, peringatan aturan (tumpang tindih, di luar area bangun, jalan tidak tersambung), dan total biaya rencana dibandingkan uang yang dimiliki.
+5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain.
+6. Tombol **Setujui** (Approve) menjalankan rencana: uang langsung dipotong sebesar total biaya, bangunan langsung muncul di 3D, lalu pemain kembali ke tampilan 3D. Rencana yang melanggar aturan atau melebihi uang tidak bisa disetujui.
+7. Setelah MVP: durasi pembangunan. Bangunan yang disetujui menjadi area konstruksi dulu dan baru bisa dipakai setelah waktu tertentu.
+
 ## 5. Manajemen dan ekonomi
 
 ### 5.1 Sumber pemasukan
@@ -408,7 +418,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
    2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
    3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
    4. Lonjakan volume dan event yang lebih sulit.
-3. **Dunia dan bangunan**: site selain Surabaya dan Batam, reklamasi, pengerukan, jalan melengkung.
+3. **Dunia dan bangunan**: site selain Surabaya dan Batam, reklamasi, pengerukan, jalan melengkung, durasi pembangunan (lihat 4.5).
 4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
 
 ### 9.2 Ide yang ditunda
@@ -434,7 +444,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 
 1. **Mode**: Sandbox dan Career (kalah bila bangkrut atau reputasi di bawah 20 selama 3 bulan game).
 2. **Site**: 2 peta preset, Surabaya dan Batam (keduanya wajib ada).
-3. **Bangun** (ukuran nyata dalam meter): dermaga (termasuk trestle), blok yard, jalan lurus, gate.
+3. **Bangun** (ukuran nyata dalam meter): lewat mode desain 2D (lihat 4.5), pemain menggambar dermaga (termasuk trestle), blok yard, jalan lurus, dan gate sebagai rencana, melihat total biaya, lalu menyetujuinya. Uang langsung dipotong dan bangunan langsung jadi.
 4. **Alokasi yard**: pemain menentukan peruntukan tiap blok (impor atau ekspor).
 5. **Peralatan**: HMC (harbour mobile crane), RTG atau reach stacker, truk internal, tugboat. Alat dikirim setelah dibeli: alat kecil lewat gate, alat besar dan tugboat lewat laut.
 6. **Kapal**: 1 ukuran (feeder). Kapal mengantre di anchorage sampai pemain mengirim tugboat, dan pergi bila menunggu lebih dari 24 jam game. Pemilihan dermaga dan sandar otomatis.
@@ -461,7 +471,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 6. Container kosong.
 7. Transshipment, CFS, reefer.
 8. Shift, jumlah, dan gaji pekerja.
-9. Pilih lokasi bebas, reklamasi, pengerukan, jalan melengkung.
+9. Pilih lokasi bebas, reklamasi, pengerukan, jalan melengkung, durasi pembangunan.
 10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
 11. Autosave, cloud save, leaderboard.
 12. File audio (musik dan efek suara).

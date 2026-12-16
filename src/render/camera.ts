@@ -4,7 +4,8 @@
 // Mouse:    left drag = pan (Shift + left drag rotates, a MapControls default),
 //           left click (moves less than CLICK_THRESHOLD_PX) = select the
 //           object under the cursor (onSelect, see clickDrag.ts),
-//           middle drag = rotate and tilt, scroll = zoom toward the cursor,
+//           middle drag = rotate and tilt, scroll = zoom toward the cursor
+//           (smoothed for mouse wheel and touchpad, see wheelZoom.ts),
 //           right click = deselect (onDeselect). The browser context menu
 //           is off on the canvas.
 // Keyboard: W A S D = pan, Q / E = rotate.
@@ -15,6 +16,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MAP_BOUNDS } from '../shared/geometry';
 import { ClickTracker } from './clickDrag';
+import { SmoothZoom, wheelToZoom } from './wheelZoom';
 
 const MIN_DISTANCE_M = 20; // closest zoom: about one container
 const MAX_DISTANCE_M = 12000; // farthest zoom: the whole 15 x 15 km map fits on screen
@@ -59,7 +61,9 @@ export function createCameraControls(
   const controls = new MapControls(camera, dom);
   controls.enableDamping = true;
   controls.dampingFactor = 0.12;
-  controls.zoomToCursor = true;
+  // Zoom is done here (smooth, toward the cursor), not by MapControls,
+  // which applies each wheel event at once and feels jumpy.
+  controls.enableZoom = false;
   controls.minDistance = MIN_DISTANCE_M;
   controls.maxDistance = MAX_DISTANCE_M;
   controls.maxPolarAngle = MAX_TILT;
@@ -121,6 +125,30 @@ export function createCameraControls(
     if (press?.result === 'click' && press.button === 0) handlers.onSelect?.(p.x, p.y);
   };
   const onPointerCancel = () => clicks.cancel();
+
+  // Wheel: add to the pending zoom, and remember the ground point under the
+  // cursor. Each frame zooms part of the way toward (or away from) it.
+  const zoom = new SmoothZoom();
+  const zoomAnchor = new THREE.Vector3();
+  let hasAnchor = false;
+  const raycaster = new THREE.Raycaster();
+  const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const ndc = new THREE.Vector2();
+  const hit = new THREE.Vector3();
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault(); // no page scroll, no browser zoom on pinch
+    zoom.add(wheelToZoom(e.deltaY, e.deltaMode, e.ctrlKey));
+    const rect = dom.getBoundingClientRect();
+    ndc.set(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    // Cursor on the sky or near the horizon: zoom toward the screen middle.
+    const p = raycaster.ray.intersectPlane(ground, hit);
+    hasAnchor = p !== null && p.distanceTo(camera.position) < MAX_DISTANCE_M * 2;
+    if (hasAnchor) zoomAnchor.copy(hit);
+  };
   // Middle press: stop the browser's auto-scroll so the drag can rotate.
   const onMouseDown = (e: MouseEvent) => {
     if (e.button === 1) e.preventDefault();
@@ -138,6 +166,7 @@ export function createCameraControls(
   window.addEventListener('pointercancel', onPointerCancel);
   dom.addEventListener('mousedown', onMouseDown);
   dom.addEventListener('contextmenu', onContextMenu);
+  dom.addEventListener('wheel', onWheel, { passive: false });
 
   const forward = new THREE.Vector3();
   const right = new THREE.Vector3();
@@ -177,6 +206,27 @@ export function createCameraControls(
     }
   }
 
+  /**
+   * Applies this frame's part of the zoom. Camera and target are scaled
+   * around the anchor point, so the point under the cursor stays under it.
+   */
+  function applyZoom(dt: number) {
+    const amount = zoom.step(dt);
+    if (amount === 0) return;
+    const dist = camera.position.distanceTo(controls.target);
+    const want = THREE.MathUtils.clamp(dist * Math.exp(amount), MIN_DISTANCE_M, MAX_DISTANCE_M);
+    if (want === dist) {
+      zoom.clear(); // at the limit: drop the rest, or it would wait there
+      return;
+    }
+    const f = want / dist;
+    const anchor = hasAnchor ? zoomAnchor : controls.target;
+    offset.subVectors(camera.position, anchor).multiplyScalar(f);
+    move.subVectors(controls.target, anchor).multiplyScalar(f);
+    camera.position.copy(anchor).add(offset);
+    controls.target.copy(anchor).add(move);
+  }
+
   function keepInside() {
     // Keep the target point on the map, and move the camera with it.
     const t = controls.target;
@@ -192,6 +242,7 @@ export function createCameraControls(
   return {
     update(dt) {
       applyKeys(dt);
+      applyZoom(dt);
       controls.update();
       keepInside();
     },
@@ -205,6 +256,7 @@ export function createCameraControls(
       window.removeEventListener('pointercancel', onPointerCancel);
       dom.removeEventListener('mousedown', onMouseDown);
       dom.removeEventListener('contextmenu', onContextMenu);
+      dom.removeEventListener('wheel', onWheel);
       controls.dispose();
     },
   };
