@@ -7,75 +7,75 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Selalu baca docs/architecture.md sebelum mengerjakan tugas.
 - Jawab dalam bahasa Indonesia, singkat dan ramah pemula.
 
-## Project
+## Proyek
 
-Browser-based container terminal simulation game (TypeScript strict, Vite, Three.js, React, Zustand, Comlink). Deployed to GitHub Pages at `https://gredychristian.github.io/port-sim/`.
+Game simulasi terminal container berbasis browser (TypeScript strict, Vite, Three.js, React, Zustand, Comlink). Di-deploy ke GitHub Pages di `https://gredychristian.github.io/port-sim/`.
 
-`docs/architecture.md` (in Indonesian) is the authoritative technical spec: protocol shapes, data schemas, save format, tick loop, and the week-1 task list (section 14). Read the relevant section before implementing a system. Game rules come from a separate GDD (not in the repo); on rule conflicts the GDD wins, on code-structure conflicts `architecture.md` wins. Project docs, README, and user-facing lint messages are in Indonesian.
+`docs/architecture.md` adalah acuan teknis utama: bentuk protokol, skema data, format save, tick loop, dan daftar tugas minggu 1 (bagian 14). Baca bagian yang relevan sebelum membuat sebuah sistem. Aturan game ada di GDD terpisah (tidak ada di repo). Bila berbeda soal aturan game, GDD yang benar. Bila berbeda soal struktur kode, `architecture.md` yang benar. Dokumen proyek, README, dan pesan lint untuk pengguna ditulis dalam bahasa Indonesia.
 
-Current state: scaffold only. Most files under `src/` are placeholders marked `Placeholder: filled in Task N`, which points to the matching task in `architecture.md` section 14.
+Kondisi sekarang: baru scaffold. Sebagian besar file di `src/` masih placeholder bertanda `Placeholder: filled in Task N`, yang menunjuk ke tugas yang sesuai di `architecture.md` bagian 14.
 
-## Commands
+## Perintah
 
 ```bash
-npm run dev       # Vite dev server (http://localhost:5173)
-npm test          # vitest run (all tests)
-npx vitest run src/sim/clock.test.ts   # single file
-npx vitest run -t "test name"          # single test by name
-npm run lint      # ESLint, includes folder import-boundary rules
+npm run dev       # dev server Vite (http://localhost:5173)
+npm test          # vitest run (semua test)
+npx vitest run src/sim/clock.test.ts   # satu file test
+npx vitest run -t "nama test"          # satu test berdasarkan nama
+npm run lint      # ESLint, termasuk aturan batas import antar folder
 npm run build     # tsc -b && vite build -> dist/
-npm run format    # Prettier (single quotes, semicolons, trailing commas, width 100)
+npm run format    # Prettier (kutip tunggal, titik koma, trailing comma, lebar 100)
 ```
 
-Requires Node 20+. CI (`.github/workflows/deploy.yml`) runs `npm ci`, `npm test`, `npm run build` on push to `main` and deploys to Pages. It does not run lint, so run `npm run lint` locally.
+Butuh Node 20 atau lebih baru. CI (`.github/workflows/deploy.yml`) menjalankan `npm ci`, `npm test`, dan `npm run build` saat ada push ke `main`, lalu men-deploy ke Pages. CI tidak menjalankan lint, jadi jalankan `npm run lint` di komputer sendiri.
 
-Tests: `src/**/*.test.ts` (unit tests next to the file under test) and `tests/**/*.test.ts` (cross-system). Vitest uses the `node` environment, so sim code must be testable without a browser.
+Test: `src/**/*.test.ts` (test unit di sebelah file yang dites) dan `tests/**/*.test.ts` (test lintas sistem). Vitest memakai environment `node`, jadi kode sim harus bisa dites tanpa browser.
 
-## Architecture
+## Arsitektur
 
-Two threads:
+Dua thread:
 
-- **Sim (Web Worker, `src/sim/`)** owns all game state and rules. Fixed step `SIM_DT = 1` game second; 1x speed = 60 steps per real second (speeds 0/1/5/10). Loop ticks every 50 ms, runs owed steps (capped by `MAX_STEPS_PER_TICK`), then sends a Snapshot.
-- **Main thread** draws and forwards input. `render/` (Three.js) interpolates between the last two snapshots. `ui/` (React + Zustand) shows HUD/panels and sends Commands. `audio/` maps `SimEvent`s to sound slots.
+- **Sim (Web Worker, `src/sim/`)** memegang semua state dan aturan game. Langkah tetap `SIM_DT = 1` detik game. Kecepatan 1x = 60 langkah per detik nyata (kecepatan 0/1/5/10). Loop berjalan tiap 50 ms, menjalankan langkah yang terutang (dibatasi `MAX_STEPS_PER_TICK`), lalu mengirim Snapshot.
+- **Thread utama** menggambar dan meneruskan input. `render/` (Three.js) melakukan interpolasi antara dua snapshot terakhir. `ui/` (React + Zustand) menampilkan HUD dan panel, lalu mengirim Command. `audio/` mencocokkan `SimEvent` dengan slot suara.
 
-Message flow, all via Comlink through `src/bridge/simClient.ts`:
-- `Command` (main to worker): discriminated union, applied at the start of the next sim step.
-- `Snapshot` (worker to main, ~20 Hz): movers packed in a transferable `Float32Array` (6 floats per object: id, kind, x, z, heading, extra). Containers are sent as `containerChanges` deltas only; the full set comes once via `getFullState()` on start/load.
-- `SimEvent`: carried inside snapshots, used for notifications and sound.
+Alur pesan, semuanya lewat Comlink melalui `src/bridge/simClient.ts`:
+- `Command` (utama ke worker): discriminated union, diterapkan di awal langkah sim berikutnya.
+- `Snapshot` (worker ke utama, sekitar 20 Hz): posisi objek bergerak dikemas dalam `Float32Array` yang di-transfer (6 angka per objek: id, kind, x, z, heading, extra). Container hanya dikirim sebagai perubahan (`containerChanges`). Semua container dikirim sekali lewat `getFullState()` saat mulai atau load.
+- `SimEvent`: ikut di dalam snapshot, dipakai untuk notifikasi dan suara.
 
-The order of system calls in the sim `step()` is fixed and documented in `architecture.md` section 6. Do not reorder it; order affects results.
+Urutan pemanggilan sistem di `step()` sim sudah tetap dan tercatat di `architecture.md` bagian 6. Jangan ubah urutannya, karena urutan memengaruhi hasil.
 
-### Import boundaries (enforced by ESLint `no-restricted-imports` in `eslint.config.js`)
+### Batas import (dipaksa oleh ESLint `no-restricted-imports` di `eslint.config.js`)
 
-| Folder | May import |
+| Folder | Boleh import |
 |---|---|
-| `shared/` | only `shared/` (no Three.js, React, DOM) |
+| `shared/` | hanya `shared/` (tanpa Three.js, React, DOM) |
 | `sim/` | `shared/`, `data/` |
 | `render/` | `shared/`, `bridge/`, `three` |
 | `ui/` | `shared/`, `bridge/`, `react`, `zustand` |
-| `bridge/` | `shared/`, `comlink`; the worker is created via `new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' })`, never imported |
+| `bridge/` | `shared/`, `comlink`. Worker dibuat lewat `new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' })`, tidak pernah di-import |
 | `audio/` | `shared/`, `bridge/` |
 
-`platform/` wraps file save/open (browser now, Tauri later). Build-preview geometry uses `shared/geometry.ts` on the main thread for instant feedback, but the sim makes the final decision.
+`platform/` membungkus simpan dan buka file (browser sekarang, Tauri nanti). Preview bangunan memakai `shared/geometry.ts` di thread utama agar terasa instan, tetapi keputusan akhir tetap di sim.
 
-### Code rules
+### Aturan kode
 
-- `sim/` must not use `document`, `window`, Three.js, React, or `Math.random()`. All randomness goes through seeded `sim/rng.ts`; its state is saved so loaded games replay identically. ESLint enforces this.
-- SI units everywhere in code (meters, seconds, m/s, tons; money as integers). Convert only in `shared/units.ts`, when reading JSON or displaying.
-- Coordinates: 1 Three.js unit = 1 m. Origin is the SW corner of a 10 x 10 km map; `x` east, `z` south (play area `z` from -10000 to 0), `y` up. Sim uses `Vec2 = { x, z }`. Angles in radians, 0 = east, counter-clockwise seen from above.
-- `gameTime` is an integer of game seconds, not a `Date`. Start date lives in `rules.json`.
-- Object IDs come from the single counter `world.nextId`.
-- Game numbers (specs, rates, rule thresholds) live in `src/data/*.json`, never hard-coded. Each JSON file has a `"version"` field, unit suffixes in field names (`lengthM`, `speedKn`), and a matching type in `shared/types.ts`.
-- Every new system in `sim/systems/` needs at least one Vitest test.
-- Save format: any change to its shape bumps `version` and adds a migration in `sim/save/migrations.ts` (`migrations[n]` converts n to n+1). Save stores data only; road graph, route caches, and meshes are rebuilt on load. Required test: save, load, save produces identical JSON.
-- Asset URLs: `assets/` is Vite's `publicDir` (`assets/models/hmc.glb` is served at `models/hmc.glb`). Production `base` is `/port-sim/`, so build URLs with `import.meta.env.BASE_URL`, not a leading `/`.
-- Containers are boxes in an `InstancedMesh`, not `.glb` models. Models are `.glb`, 1 unit = 1 m, Y up, pivot at bottom center, moving parts named by mesh (`boom`, `spreader`, `body`).
+- `sim/` tidak boleh memakai `document`, `window`, Three.js, React, atau `Math.random()`. Semua angka acak lewat `sim/rng.ts` yang memakai seed. State RNG ikut di-save agar game yang di-load berjalan persis sama. ESLint memaksa aturan ini.
+- Semua satuan di kode memakai SI (meter, detik, m/s, ton; uang berupa bilangan bulat). Konversi hanya di `shared/units.ts`, saat membaca JSON atau saat menampilkan angka.
+- Koordinat: 1 unit Three.js = 1 m. Titik (0, 0) adalah pojok barat daya peta 10 x 10 km. Sumbu `x` ke timur, `z` ke selatan (area bermain `z` dari -10000 sampai 0), `y` ke atas. Sim memakai `Vec2 = { x, z }`. Sudut dalam radian, 0 = timur, berlawanan jarum jam dilihat dari atas.
+- `gameTime` adalah bilangan bulat detik game, bukan `Date`. Tanggal awal ada di `rules.json`.
+- ID objek berasal dari satu penghitung, `world.nextId`.
+- Angka game (spesifikasi, tarif, batas aturan) ditaruh di `src/data/*.json`, tidak ditulis langsung di kode. Tiap file JSON punya field `"version"`, satuan di nama field (`lengthM`, `speedKn`), dan tipe yang cocok di `shared/types.ts`.
+- Tiap sistem baru di `sim/systems/` butuh minimal satu test Vitest.
+- Format save: setiap perubahan bentuk save menaikkan `version` dan menambah migrasi di `sim/save/migrations.ts` (`migrations[n]` mengubah versi n menjadi n+1). Save hanya menyimpan data. Graph jalan, cache rute, dan mesh dibangun ulang saat load. Test wajib: save, load, lalu save lagi harus menghasilkan JSON yang sama.
+- URL aset: `assets/` adalah `publicDir` Vite (`assets/models/hmc.glb` disajikan di `models/hmc.glb`). `base` di produksi adalah `/port-sim/`, jadi buat URL dengan `import.meta.env.BASE_URL`, bukan diawali `/`.
+- Container berupa kotak di `InstancedMesh`, bukan model `.glb`. Model memakai `.glb`, 1 unit = 1 m, sumbu Y ke atas, pivot di tengah bawah, dan bagian yang bergerak diberi nama mesh (`boom`, `spreader`, `body`).
 
-## Git workflow
+## Alur git
 
 - Jangan pernah commit, push, atau membuat branch. User melakukan version control sendiri lewat GitHub Desktop, langsung ke main.
 - Setelah selesai tugas: jalankan npm run lint, npm test, npm run build, lalu sarankan pesan commit (Conventional Commits).
 
-## Licensing
+## Lisensi
 
-Code is GPL-3.0. `assets/` is CC BY-NC 4.0. Third-party attributions (OSM, GEBCO, audio) go in `CREDITS.md`. Equipment uses parody brand names; the real reference model goes only in the `refModel` field.
+Kode berlisensi GPL-3.0. `assets/` berlisensi CC BY-NC 4.0. Atribusi pihak ketiga (OSM, GEBCO, audio) dicatat di `CREDITS.md`. Alat memakai nama merek plesetan. Model asli yang dijadikan acuan hanya ditulis di field `refModel`.
