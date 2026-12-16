@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Selalu baca docs/architecture.md sebelum mengerjakan tugas.
 - Jawab dalam bahasa Indonesia, singkat dan ramah pemula.
+- Baca juga docs/gdd.md untuk aturan game.
 
 ## Proyek
 
