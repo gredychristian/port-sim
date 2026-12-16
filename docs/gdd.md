@@ -1,0 +1,488 @@
+# GDD Container Terminal
+
+> Sumber utama GDD ada di project claude.ai (Claude Doc). File ini salinan ekspor per 16 Des 2026.
+
+## 1. Ringkasan
+
+### 1.1 Judul kerja
+
+1. Nama game ditunda. Kandidat sementara: Portizen.
+2. Nama "Port Architect" tidak dipakai karena terlalu mirip Airport Architect.
+
+### 1.2 Pitch satu kalimat
+
+1. Game membangun dan menyimulasikan terminal peti kemas, di mana pemain berperan sebagai perusahaan operator pelabuhan yang membangun terminal impiannya, mengelola keuangan, mengatur keluar-masuk container, dan mengembangkan perusahaannya hingga meraih keuntungan.
+
+### 1.3 Pilar desain
+
+1. **Simulasi realistis, tanpa detail yang merepotkan**: skala, ukuran, dan kecepatan alat mengikuti dunia nyata, sementara jam game dipadatkan (lihat 3.2).
+   1. Aset dan dunia berukuran asli (meter, knot, TEU).
+   2. Grafis sederhana: low-poly, tanpa tekstur, rendering ringan.
+   3. Hal yang terlalu teknis berjalan otomatis, misalnya pemilihan dermaga (berth allocation) dan gerakan crane saat bongkar muat. Pemain tidak mengendalikannya secara manual.
+2. **Empat keputusan inti pemain**:
+   1. Upgrade fasilitas dan peralatan.
+   2. Manajemen perawatan alat (alat yang tidak dirawat bisa rusak sampai breakdown).
+   3. Mengambil kontrak dari shipping line.
+   4. Alokasi lapangan (yard): blok mana untuk container apa. Ditambah satu perintah operasional: mengirim tugboat untuk menjemput kapal yang mengantre.
+3. **Ekonomi yang nyata**: pemasukan, biaya, dan reputasi terasa nyata.
+4. **Kecepatan bongkar muat adalah segalanya**: pemain selalu berpacu dengan kapal yang mengantre di laut atau selat. Hindari antrean kapal, antrean truk, dan yard yang penuh (overload storage).
+5. **Bangun, lalu biarkan berjalan otomatis**: pemain merancang dan mengambil keputusan, operasi berjalan sendiri, diganggu event yang masuk akal (lihat 5.5).
+
+### 1.4 Target pemain
+
+1. Target utama: pemain sim PC (Steam), usia 16 sampai 35 tahun, yang suka game membangun dan manajemen.
+2. Game yang mereka sukai: Cities: Skylines, Microsoft Flight Simulator, Euro Truck Simulator 2, Transport Fever, Construction Simulator.
+3. Penggemar logistik, kapal, dan pelabuhan, termasuk komunitas pekerja pelabuhan di Indonesia.
+4. Sesi bermain: 30 sampai 90 menit, bisa dilanjutkan dari save.
+
+### 1.5 Referensi dan pembeda
+
+1. **Airport Architect (Roblox)**: desain dan membangun bandara.
+   1. Kekurangan: setelah level 20+ jadi membosankan.
+   2. Kekurangan: tidak ada persaingan, hanya room berisi 5 orang.
+2. **Cities: Skylines**: city builder realistis dan terbaik saat ini.
+   1. Kekurangan: fokus ke kota secara umum, tidak spesifik ke satu area.
+3. **Trainz Simulator**: membangun ekosistem kereta sekaligus menjadi simulatornya.
+   1. Kekurangan: tidak ada faktor ekonomi, hanya membangun dan simulasi mekanisme yang realistis.
+4. **I Am An Air Traffic Controller 4**: simulasi ATC dengan operasi sederhana, pemain fokus mengatur slot.
+   1. Kekurangan: hanya sebagai operator, tidak membangun bandara.
+   2. Kekurangan: akses pemain terbatas.
+5. **Pembeda game ini**: satu-satunya builder yang fokus penuh ke terminal peti kemas, dengan skala nyata, ekonomi, dan persaingan antar terminal.
+
+## 2. Gameplay inti
+
+### 2.1 Core loop
+
+1. **Mulai**: pilih site (awal: Surabaya atau Batam), lalu mulai dengan lahan kosong dan modal terbatas.
+2. **Bangun dasar**: dermaga pertama, blok yard, jalan, gate, truk, dan alat bongkar muat pertama.
+3. **Ambil kontrak**: terima tawaran kontrak dari shipping line sesuai kapasitas terminal.
+4. **Layani kapal**: kapal tiba di anchorage, pemain mengirim tugboat untuk menjemput, lalu sandar dan bongkar muat berjalan otomatis. Pemain mengatur alokasi yard dan merawat alat.
+5. **Kembangkan**: uang dipakai untuk upgrade peralatan dan kapasitas, sehingga kapal yang lebih besar mau datang (sistem level, unlock item baru).
+6. **Setelah MVP**: muncul 2 sampai 3 terminal pesaing di sekitar pemain, dan persaingan ekonomi makin ketat.
+
+Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, uang masuk, pemain memperbaiki hambatan (bottleneck), lalu membangun lagi.
+
+### 2.2 Tujuan pemain
+
+1. **Jangka pendek**: optimalkan bongkar muat dengan terminal yang masih kecil.
+2. **Jangka menengah**: tetap untung walau biaya operasional membesar dan pesaing bermunculan.
+3. **Jangka panjang**: pembangunan, alat, dan kegiatan berskala masif, tetap untung walau operasional besar dan jumlah pesaing sudah maksimal.
+
+### 2.3 Kondisi menang dan kalah
+
+1. **Menang**: tidak ada. Permainan terus berjalan dengan tantangan yang makin berat.
+2. **Reputasi** (skor 0 sampai 100): turun karena kecelakaan kerja, alat rusak, denda, dan pelayanan lambat. Naik bila kontrak terpenuhi tepat waktu.
+3. **Kalah** (hanya di mode Career):
+   1. Bangkrut.
+   2. Reputasi di bawah 20 selama 3 bulan game berturut-turut, sehingga izin operasi dicabut.
+4. **Peringatan**: pemain mendapat peringatan saat reputasi pertama kali turun di bawah 20, dan pengingat tiap bulan game setelahnya.
+
+### 2.4 Mode permainan
+
+1. **Sandbox** (dibuat lebih dulu): permainan berjalan tanpa kalah dan uang tidak habis. Denda, hukuman, dan event acak tetap berjalan.
+2. **Career**: mulai dari nol dengan ekonomi penuh. Bisa kalah.
+3. Mode operator (mengendalikan alat langsung) adalah game terpisah, di luar dokumen ini.
+
+## 3. Simulasi dan skala
+
+### 3.1 Skala dan satuan
+
+1. Satuan dasar: meter (jarak), knot (kecepatan kapal), km/jam (kendaraan darat), ton (berat), TEU (volume container).
+2. 1 unit di engine 3D = 1 meter.
+3. Dimensi acuan:
+   1. Container 20 ft: 6,06 x 2,44 x 2,59 m (1 TEU).
+   2. Container 40 ft: 12,19 x 2,44 x 2,59 m (2 TEU). High cube: tinggi 2,90 m.
+   3. Kapal feeder: panjang sekitar 150 m, 1.000 sampai 3.000 TEU, draft sekitar 9 m.
+   4. Kapal Panamax: sekitar 290 m, 4.000 sampai 5.000 TEU, draft sekitar 12 m.
+   5. Kapal Neo-Panamax: sekitar 366 m, 12.000 sampai 15.000 TEU, draft sekitar 15 m.
+   6. Kapal ULCV: sekitar 400 m, 20.000 sampai 24.000 TEU, draft sekitar 16 m.
+
+### 3.2 Waktu dan kecepatan
+
+1. Pilihan kecepatan: pause, 1x, 5x, dan 10x. Game dimulai di 1x.
+2. Skala waktu: 1x = 60 kali waktu nyata (1 detik nyata = 1 menit game, 1 hari game = 24 menit nyata). 5x = 300 kali, 10x = 600 kali.
+3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 1x, 2 sampai 5 menit di 5x, dan 1 sampai 2,5 menit di 10x.
+4. Kecepatan alat dan kendaraan tetap memakai angka nyata (meter per detik, moves per jam). Yang dipadatkan hanya jam game.
+5. Siklus visual siang dan malam (setelah MVP) mengikuti jam game, jadi satu hari game = 24 menit nyata di 1x.
+6. Opsi "siang terus": tampilan selalu siang, tetapi mekanisme malam tetap berjalan.
+
+### 3.3 Alur container
+
+1. **Impor**: kapal, STS crane, kendaraan internal, yard, gate, truk eksternal pemilik barang.
+2. **Ekspor**: truk eksternal, gate, yard, kendaraan internal, STS crane, kapal.
+3. **Transshipment**: kapal A, yard, kapal B (tidak lewat gate).
+4. **Container Freight Station (CFS)**: gudang untuk pemeriksaan bea cukai dan bongkar/muat barang LCL (kiriman kecil yang digabung dalam satu container).
+5. **Container kosong**: belum ada di MVP. Setelah MVP, lihat 9.1.
+
+### 3.4 Kapal dan jadwal sandar
+
+1. Jenis dan ukuran kapal sesuai 3.1.
+2. Cara datang:
+   1. Kapal dari kontrak yang sudah diambil pemain, tiba di area labuh (anchorage) sesuai jadwal.
+   2. Kapal tidak terjadwal (ad hoc) sebagai pemasukan tambahan (setelah MVP).
+3. Kapal menunggu di anchorage sampai pemain mengirim tugboat untuk menjemputnya. Tanpa perintah tugboat, kapal terkatung-katung di laut.
+4. Pemain harus membeli tugboat, dan jumlahnya membatasi berapa kapal yang bisa dijemput bersamaan (mirip builder hut di Clash of Clans). Satu tugboat hanya bisa menjemput satu kapal dalam satu waktu.
+5. Saat tugboat dikirim, dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang dan kedalaman) dan paling cepat kosong. Bila tidak ada dermaga kosong, tugboat tidak bisa dikirim.
+6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun.
+7. Aturan sandar: panjang dermaga minimal sepanjang kapal plus jarak aman, kedalaman air minimal sebesar draft kapal plus margin.
+
+### 3.5 Peralatan
+
+1. Daftar alat:
+   1. HMC (harbour mobile crane): crane beroda yang bisa berpindah di dermaga, cocok untuk terminal kecil dan kapal feeder. Crane utama di early game dan MVP.
+   2. STS crane (ship-to-shore): crane besar berrel untuk kapal besar, sekitar 25 sampai 35 moves per jam. Dibuka lewat upgrade.
+   3. Gantry crane yard: RTG (roda karet) dan RMG (rel), menyusun container di yard.
+   4. Reach stacker: fleksibel, cocok untuk terminal kecil.
+   5. Internal transfer vehicle (truk terminal): angkut container antara dermaga dan yard.
+   6. Straddle carrier: angkut sekaligus menyusun container, tanpa truk.
+   7. Forklift: untuk CFS.
+   8. Tugboat: dikirim pemain untuk menjemput kapal dari anchorage ke dermaga.
+2. Atribut tiap alat: merek, harga, kecepatan, kapasitas, biaya operasi per jam, umur pakai (life span), kondisi (kesehatan alat).
+3. Merek memakai nama plesetan yang lucu, tetapi tiap alat merujuk ke model asli sebagai acuan bentuk dan spesifikasi.
+4. Pengadaan alat: alat yang dibeli tidak langsung muncul, tetapi dikirim dengan waktu tunggu.
+   1. Alat kecil (truk, reach stacker, forklift): datang lewat darat dari dealer, beberapa unit sekaligus, masuk lewat gate.
+   2. Alat besar (HMC, RTG, STS): datang lewat laut dengan kapal pengangkut, sandar di dermaga, lalu dibongkar. Butuh dermaga kosong.
+   3. Tugboat: datang lewat laut dengan tenaga sendiri.
+
+### 3.6 Lalu lintas dan pathfinding
+
+1. Jalan dibangun pemain dalam satuan meter (panjang dan lebar nyata), bisa satu arah atau dua arah. Di balik layar, jalan menjadi jaringan jalur (graph).
+2. Kendaraan mencari rutenya sendiri dengan A\* di jaringan jalan tersebut. Pemain tidak mengatur rute.
+3. Pekerjaan memindahkan container masuk ke antrean tugas (job queue), lalu diberikan ke alat yang kosong dan terdekat.
+4. Kemacetan terjadi alami: bila kendaraan terlalu ramai atau terlambat, antrean terbentuk di bawah crane, di blok yard, di persimpangan, dan di gate.
+5. Persimpangan memakai sistem reservasi sederhana agar kendaraan tidak saling tabrak dan tidak macet total (deadlock).
+6. Peringatan path tidak valid: bila suatu tujuan (dermaga, blok yard, gate) tidak tersambung jalan, game memberi peringatan dan menandai lokasinya.
+7. Kapal di laut bergerak di jalur pelayaran yang sudah ditentukan, bukan pathfinding bebas.
+
+### 3.7 Tingkat kedalaman simulasi
+
+1. **Disimulasikan detail**:
+   1. Setiap container punya ID, ukuran, berat, asal, tujuan, dan posisi di yard sampai tingkat tumpukan (blok, bay, row, tier).
+   2. Setiap gerakan alat dan kendaraan per container.
+   3. Dermaga, antrean kapal, dan antrean truk.
+   4. Kondisi alat (keausan, kebutuhan perawatan).
+   5. Uang masuk dan keluar per transaksi.
+2. **Otomatis** (berjalan sendiri, pemain tidak mengendalikan manual):
+   1. Pemilihan dermaga (berth allocation) dan manuver sandar, setelah pemain mengirim tugboat.
+   2. Gerakan crane dan kendaraan saat bongkar muat.
+   3. Rencana susunan container di kapal (stowage plan).
+3. **Disederhanakan**:
+   1. Pemeriksaan bea cukai menjadi timer di CFS.
+   2. Pekerja melekat ke alat (lihat 9.1).
+   3. Gerak kapal di laut memakai jalur tetap dan fisika sederhana.
+4. **Diabstraksi** (tidak terlihat): isi barang di dalam container, harga komoditas, dan ekonomi dunia luar terminal.
+5. Render ribuan container tetap ringan dengan instancing.
+
+## 4. Membangun terminal
+
+### 4.1 Lahan dan peta
+
+1. Site awal yang bisa dipilih: Surabaya dan Batam. Site lain ditambah setelah MVP.
+2. Peta tiap site dibuat sebagai preset dari data nyata: garis pantai dan jalan dari OpenStreetMap (lisensi ODbL, wajib atribusi), kedalaman laut dari GEBCO.
+3. Ukuran area bermain: 10 x 10 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
+4. Batas area bangun: bangunan harus menempel daratan. Dermaga boleh menjorok ke laut hanya bila tersambung ke darat lewat trestle (jembatan dermaga). Area yang terlalu jauh dari bibir pantai tidak bisa dibangun.
+5. Perluasan lahan (setelah MVP):
+   1. Reklamasi: menambah daratan di laut dangkal, mahal dan lama.
+   2. Pengerukan (dredging): memperdalam kolam dermaga agar kapal besar bisa masuk.
+   3. Membeli atau menyewa lahan tambahan di sekitar terminal.
+
+### 4.2 Objek yang bisa dibangun
+
+1. **Sisi laut**: dermaga (quay), area labuh, jalur pelayaran, pemecah gelombang.
+2. **Yard**: pemain mengatur alokasi tiap blok (impor, ekspor, transshipment, reefer). Ini salah satu keputusan inti pemain, karena alokasi yang buruk membuat alat bekerja dua kali. Blok reefer (container berpendingin, butuh listrik).
+3. **Sisi darat**: gate masuk dan keluar, jalan, parkir truk, rel kereta (setelah MVP).
+4. **Gedung**: kantor terminal, CFS, bengkel alat, pos tugboat, gardu listrik.
+5. **Peralatan**: dibeli lalu ditempatkan di dermaga, yard, atau jalan (lihat 3.5).
+
+### 4.3 Aturan penempatan
+
+1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
+2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
+3. Blok yard: pemain menggambar luasnya dalam meter. Game menghitung otomatis berapa slot container yang muat (panjang 20 ft = 6,1 m, lebar sekitar 2,5 m per row, plus jalur alat).
+4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain. MVP jalan lurus, jalan melengkung setelah MVP.
+5. Gedung: ukuran tetap dalam meter, bisa diputar.
+6. Snapping opsional (contoh tiap 1 m dan sudut 15 derajat) agar mudah merapikan.
+7. Batasan:
+   1. Dermaga hanya di garis pantai atau tersambung trestle, dan kedalaman di depannya menentukan kapal terbesar yang bisa sandar.
+   2. Objek tidak boleh tumpang tindih.
+   3. Daratan dianggap datar. Kemiringan diabaikan di MVP.
+
+### 4.4 Alat bantu dan tampilan info
+
+1. Overlay informasi: kepadatan yard, kemacetan, utilisasi alat, kondisi alat, kedalaman air.
+2. Panel statistik: grafik pemasukan, biaya, TEU, dan KPI (lihat 5.4).
+3. UI builder yang bersih dan mudah dinavigasi.
+4. Klik objek apa pun untuk melihat detailnya (kapal, container, alat, blok).
+
+## 5. Manajemen dan ekonomi
+
+### 5.1 Sumber pemasukan
+
+1. **Masuk MVP**:
+   1. Jasa bongkar muat (stevedoring/THC): tarif per container yang dibongkar atau dimuat, beda untuk 20 ft dan 40 ft.
+   2. Jasa penumpukan (storage): tarif per container per hari di yard. Beberapa hari pertama gratis.
+   3. Jasa dermaga (dockage/berth fee): biaya sandar per meter panjang kapal per jam.
+2. **Setelah MVP** (dibuka lewat progresi):
+   1. Demurrage: tarif naik tajam bila container tidak diambil pemiliknya melewati batas waktu.
+   2. Jasa pandu dan tugboat per kapal.
+   3. Jasa reefer: listrik dan monitoring per container per hari.
+   4. Jasa CFS: pemeriksaan, stuffing, dan stripping barang LCL.
+   5. Bonus kontrak dari shipping line bila target produktivitas tercapai.
+
+### 5.2 Biaya
+
+1. Biaya bangun: dermaga, yard, jalan, gedung, reklamasi, pengerukan.
+2. Biaya beli alat.
+3. Biaya operasional: BBM dan listrik alat, gaji (melekat ke alat, lihat 9.1).
+4. Biaya perawatan: naik seiring umur alat. Alat yang tidak dirawat lebih cepat rusak.
+5. Biaya tetap bulanan: sewa lahan atau konsesi ke pemerintah, pajak, asuransi.
+6. Denda: dari pemerintah (kecelakaan kerja) dan dari shipping line (keterlambatan).
+7. Sementara tanpa pinjaman.
+
+### 5.3 Kontrak dan pelanggan
+
+1. Pelanggan utama adalah shipping line fiktif, masing-masing dengan rute, ukuran kapal, dan volume.
+2. **Kontrak sekali sandar** (MVP): shipping line menawarkan satu kunjungan kapal (satu kali sandar). Pemain menerima atau menolak sesuai kapasitas terminal. Early game masih sepi, jadi tawaran datang jarang.
+3. Isi tawaran: jadwal kedatangan (window sandar), jumlah container bongkar dan muat, tarif, dan SLA.
+4. SLA contoh: kapal selesai dilayani dalam waktu tertentu, produktivitas minimal per crane.
+5. Penalti keterlambatan dan penurunan reputasi bila SLA dilanggar. Reputasi tinggi membuat tawaran lebih sering dan kapal lebih besar.
+6. **Kontrak berjangka** (setelah MVP): kontrak berlaku 6 sampai 12 bulan game, lalu diperpanjang atau pindah ke pesaing.
+
+### 5.4 KPI dan performa
+
+1. Moves per hour, per crane dan per kapal.
+2. Berth time: lama kapal di dermaga.
+3. Waiting time: lama kapal antre di anchorage.
+4. Dwell time: lama container menginap di yard.
+5. Yard occupancy: persen yard terisi (ideal di bawah 70 sampai 80 persen).
+6. Truck turnaround time: lama truk eksternal dari masuk gate sampai keluar.
+7. Throughput TEU per bulan dan per tahun.
+8. Kepuasan pelanggan dan reputasi.
+
+### 5.5 Event dan gangguan
+
+1. Prinsip: event hanya muncul bila kondisinya masuk akal, bukan acak murni.
+2. Event di MVP (tingkat mudah):
+   1. **Cuaca**: badai, gelombang tinggi, dan angin kencang lebih sering di musim hujan. Crane berhenti bila angin di atas batas aman. Satu-satunya event yang muncul sejak awal permainan.
+   2. **Alat rusak dan kecelakaan kerja**: peluangnya naik bila alat tidak dirawat atau sudah tua.
+3. Event tidak bisa dimatikan, termasuk di Sandbox.
+4. Di Sandbox, denda tetap tercatat tetapi tidak mengurangi uang (uang tak terbatas).
+5. Setelah MVP: kelalaian manusia (acak, sangat jarang), lonjakan volume (contoh: menjelang hari raya), dan tingkat kesulitan event yang lebih tinggi.
+
+## 6. Progresi, endgame, dan retensi
+
+### 6.1 Progresi
+
+1. Yang terbuka seiring waktu: fasilitas, alat, lahan, customer (shipping line), dan kapal yang lebih besar.
+2. Pemicunya: performa dan level pelabuhan.
+3. Usulan tingkat level:
+   1. Level 1 sampai 5 (Pelabuhan lokal): kapal feeder, HMC, reach stacker, truk.
+   2. Level 6 sampai 10 (Pelabuhan regional): STS crane, RTG, kapal Panamax, kontrak pertama.
+   3. Level 11 sampai 20 (Hub nasional): kapal Neo-Panamax, reefer, CFS, pesaing muncul.
+   4. Level 21+ (Hub internasional): ULCV, transshipment, RMG, reklamasi besar.
+4. Level naik dari gabungan throughput TEU dan reputasi, bukan dari waktu bermain saja.
+
+### 6.2 Kurva tingkat kesulitan
+
+1. **Jam 0 sampai 1**: belajar. 1 dermaga, 1 kapal kecil per hari, tanpa event besar.
+2. **Jam 1 sampai 5**: optimasi. Kapal makin sering, yard mulai penuh, pemain belajar menata alur truk.
+3. **Jam 5 sampai 15**: tekanan. Kontrak dengan SLA, event cuaca, alat mulai rusak, pesaing pertama muncul.
+4. **Jam 15 sampai 50**: skala. Kapal raksasa, banyak dermaga, persaingan merebut kontrak, biaya tetap besar.
+5. Prinsip: tiap kenaikan level menambah satu masalah baru, bukan sekadar angka yang lebih besar.
+
+Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berhenti bermain, lalu beri tantangan baru di titik itu.
+
+### 6.3 Endgame
+
+1. Optimasi: mengejar rekor KPI (moves per hour, berth time terendah).
+2. Skenario sulit: badai beruntun, lonjakan volume, krisis keuangan.
+3. Rekor pribadi: throughput TEU tertinggi per bulan dan per tahun.
+4. Usulan tambahan: membuka terminal kedua di lokasi lain dengan uang dari terminal pertama.
+
+### 6.4 Strategi retensi
+
+1. Prioritas utama (dibuat setelah MVP):
+   1. **Masalah baru di tiap tahap**: lihat 6.2. Airport Architect membosankan setelah level 20 karena tidak ada masalah baru.
+   2. **Kontrak berjangka**: alasan kembali bermain untuk memperpanjang kontrak atau merebut kontrak baru.
+   3. **Pesaing AI**: merebut kontrak bila pelayanan pemain buruk, sehingga terminal yang sudah jadi tetap perlu dijaga.
+2. Pendukung:
+   1. **Site nyata yang beragam**: tiap site punya kedalaman, lahan, dan arus kapal berbeda, sehingga rasanya seperti game baru.
+   2. **Leaderboard dan tantangan berkala**: setelah komunitas terbentuk (lihat 6.5).
+
+### 6.5 Konten buatan pemain dan komunitas
+
+1. Berbagi layout terminal lewat file save.
+2. Leaderboard menyusul nanti, karena butuh server dan anti-cheat sederhana.
+3. Tidak ada dukungan mod.
+
+## 7. Visual dan audio
+
+### 7.1 Gaya visual
+
+1. Low-poly tanpa tekstur. Warna berasal dari material polos (flat color).
+2. Rendering siang dan malam tetap ada (lampu sorot dermaga, lampu kendaraan).
+3. Palet usulan: laut biru tua, daratan abu-abu beton, alat kuning atau oranye, container dengan 6 sampai 8 warna shipping line fiktif.
+4. Upgrade ke grafis HD bisa dilakukan nanti.
+
+### 7.2 Kamera dan kontrol
+
+1. Kamera dan kontrol seperti Google Earth: zoom dari skala kota sampai skala satu container, putar, dan miringkan.
+2. Mouse: klik kiri pilih dan bangun, klik kanan atau tengah untuk geser dan putar kamera, scroll untuk zoom.
+3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3 untuk kecepatan.
+
+### 7.3 UI dan HUD
+
+1. Gaya: minimalis seperti Microsoft Flight Simulator, Euro Truck Simulator 2, dan aplikasi web/desktop modern. Tidak norak dan tidak terlihat seperti template AI.
+2. Aturan visual:
+   1. Huruf sans-serif.
+   2. Warna lembut dengan kontras rendah, satu warna aksen.
+   3. Light mode untuk saat ini. Dark mode setelah MVP.
+   4. Ikon sederhana bergaris (outline).
+3. Acuan tambahan: Cities: Skylines II untuk tata letak, MarineTraffic untuk overlay data kapal dan peta.
+4. Selalu terlihat:
+   1. Bar atas: uang, tanggal dan jam game, tombol kecepatan, reputasi.
+   2. Notifikasi ringkas di pojok (kapal tiba, alat rusak, peringatan reputasi).
+5. Menu bangun: bilah bawah dengan kategori (laut, yard, jalan, gedung, alat).
+6. Panel kanan: detail objek yang diklik (inspector).
+7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik.
+
+### 7.4 Audio
+
+1. MVP: belum ada file audio. Kode audio sudah disiapkan: daftar slot suara (musik latar, ambient, klakson kapal, mesin crane, truk, klik UI) dan pemanggilnya di setiap kejadian game. Slot yang kosong tidak berbunyi.
+2. Nanti file audio tinggal dimasukkan ke slot tanpa mengubah kode game.
+3. Sumber audio: file berlisensi CC0 dari Freesound atau OpenGameArt. Sumber setiap file dicatat di file CREDITS.
+
+## 8. Teknis
+
+### 8.1 Platform dan tech stack
+
+1. Platform: web (browser). Jangka panjang: desktop/Steam lewat Tauri.
+2. Stack:
+   1. Bahasa: TypeScript.
+   2. Build tool: Vite.
+   3. Render 3D: Three.js, dengan InstancedMesh untuk ribuan container.
+   4. Simulasi: Web Worker sejak awal, dengan tick tetap. Komunikasi memakai library Comlink.
+   5. UI: HTML/CSS di atas canvas, dengan React.
+   6. Test: Vitest untuk logika simulasi.
+   7. Hosting: GitHub Pages.
+3. Alur data: worker menjalankan simulasi, lalu tiap tick mengirim snapshot (posisi kendaraan, kapal, container, uang) ke thread utama. Thread utama hanya menggambar dan mengirim perintah pemain ke worker.
+4. Aset 3D: model low-poly dibuat oleh Claude sebagai file glTF di folder assets/. Ukuran mengikuti dimensi nyata di 3.1.
+
+### 8.2 Target performa
+
+1. Spesifikasi minimum: laptop dengan grafis terintegrasi (contoh Intel Iris Xe) bisa memainkan.
+2. FPS minimal 30.
+3. Usulan batas jumlah objek:
+   1. Container di yard: 20.000 (setara terminal menengah).
+   2. Kendaraan bergerak bersamaan: 200.
+   3. Kapal di area peta: 20.
+   4. Alat besar (crane): 40.
+
+Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 20.000 container dengan instancing di laptop target. Bila di bawah 30 FPS, angkanya diturunkan.
+
+### 8.3 Save dan load
+
+1. MVP: save ke file lokal dan load dari file lokal.
+2. Setiap file save punya nomor versi. Saat game diupdate, save lama diubah ke format baru lewat fungsi migrasi.
+3. Autosave di browser (IndexedDB) setelah MVP.
+4. Cloud save diperlukan, tetapi metodenya ditentukan bersama sistem online game nanti. Bila rilis di Steam, Steam Cloud bisa dipakai tanpa server sendiri.
+
+### 8.4 Lisensi dan open source
+
+1. Kode: GPL-3.0.
+2. Aset (model 3D, audio): CC BY-NC.
+3. CLA dipertimbangkan bila mulai ada kontributor.
+4. Atribusi wajib untuk data OpenStreetMap (ODbL) dan audio pihak ketiga.
+
+## 9. Roadmap setelah MVP
+
+### 9.1 Fitur lanjutan
+
+1. **Prioritas retensi** (lihat 6.4):
+   1. Masalah baru di tiap tahap dan progresi level penuh.
+   2. Kontrak berjangka.
+   3. Terminal pesaing AI (2 sampai 3) dan perebutan kontrak.
+2. **Operasional**:
+   1. Container kosong: setelah dibongkar, pemain memilih menyimpannya di yard atau mengirimnya ke depo luar terminal. Simpan di yard memakan ruang, kirim ke depo luar memakan biaya angkut.
+   2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
+   3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
+   4. Lonjakan volume dan event yang lebih sulit.
+3. **Dunia dan bangunan**: site selain Surabaya dan Batam, reklamasi, pengerukan, jalan melengkung.
+4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
+
+### 9.2 Ide yang ditunda
+
+1. Rel kereta api ke yard (intermodal).
+2. Terminal otomatis: AGV (kendaraan tanpa sopir) dan crane otomatis sebagai teknologi akhir.
+3. Container khusus: barang berbahaya (dangerous goods) dan container oversize.
+4. Terminal kedua di site lain.
+5. Multiplayer: beberapa pemain sebagai terminal yang bersaing di satu peta.
+6. Mode operator (mengendalikan alat langsung) sebagai game terpisah.
+
+Ide di atas baru dipertimbangkan setelah ada masukan pemain.
+
+## 10. Scope MVP
+
+### 10.1 Tujuan MVP
+
+1. Membuktikan core loop seru dimainkan selama 30 menit: bangun terminal, ambil kontrak, layani kapal, rawat alat, dapat uang, upgrade.
+2. Skala kecil: satu terminal milik pemain, tanpa pesaing.
+3. Pertanyaan yang ingin dijawab: apakah empat keputusan inti (upgrade, perawatan, kontrak, alokasi yard) sudah cukup menarik tanpa fitur lain?
+
+### 10.2 Fitur yang masuk
+
+1. **Mode**: Sandbox dan Career (kalah bila bangkrut atau reputasi di bawah 20 selama 3 bulan game).
+2. **Site**: 2 peta preset, Surabaya dan Batam (keduanya wajib ada).
+3. **Bangun** (ukuran nyata dalam meter): dermaga (termasuk trestle), blok yard, jalan lurus, gate.
+4. **Alokasi yard**: pemain menentukan peruntukan tiap blok (impor atau ekspor).
+5. **Peralatan**: HMC (harbour mobile crane), RTG atau reach stacker, truk internal, tugboat. Alat dikirim setelah dibeli: alat kecil lewat gate, alat besar dan tugboat lewat laut.
+6. **Kapal**: 1 ukuran (feeder). Kapal mengantre di anchorage sampai pemain mengirim tugboat, dan pergi bila menunggu lebih dari 24 jam game. Pemilihan dermaga dan sandar otomatis.
+7. **Alur container**: impor dan ekspor container berisi muatan, bongkar muat otomatis.
+8. **Lalu lintas**: kendaraan mencari rute sendiri, bisa macet, dan ada peringatan bila path tidak valid.
+9. **Kontrak**: terima atau tolak tawaran kontrak sekali sandar dari shipping line.
+10. **Perawatan alat**: kondisi alat turun seiring pemakaian, pemain menjadwalkan servis, alat yang tidak dirawat bisa rusak.
+11. **Upgrade**: upgrade alat dan kapasitas terminal.
+12. **Ekonomi**: 3 pemasukan (bongkar muat, penumpukan, jasa dermaga) dan biaya (bangun, beli alat, operasional, perawatan).
+13. **Reputasi**: skor 0 sampai 100 dengan peringatan.
+14. **Event (mudah)**: cuaca musiman, serta kerusakan dan kecelakaan akibat kurang perawatan. Early game hanya cuaca.
+15. **Waktu**: pause, 1x (60 kali waktu nyata, default), 5x, 10x. Tampilan selalu siang.
+16. **UI**: HUD minimalis light mode, panel detail objek, layar kontrak dan perawatan.
+17. **Audio**: kode dan slot suara siap, file audio diisi nanti.
+18. **Save dan load**: file lokal.
+
+### 10.3 Fitur yang tidak masuk
+
+1. Terminal pesaing dan kontrak berjangka.
+2. Kontrol manual yang terlalu teknis: berth allocation manual dan bongkar muat crane manual (tidak akan dibuat sama sekali).
+3. Kapal Panamax dan yang lebih besar, STS crane.
+4. Siklus visual siang malam.
+5. Event kelalaian manusia dan lonjakan volume.
+6. Container kosong.
+7. Transshipment, CFS, reefer.
+8. Shift, jumlah, dan gaji pekerja.
+9. Pilih lokasi bebas, reklamasi, pengerukan, jalan melengkung.
+10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
+11. Autosave, cloud save, leaderboard.
+12. File audio (musik dan efek suara).
+13. Grafis HD, dark mode, dan mode operator.
+
+### 10.4 Target
+
+1. Waktu pengembangan: 1 bulan, 15 Desember 2026 sampai 15 Januari 2027.
+2. Platform: web (browser desktop).
+3. Tester: teman dulu.
+4. Aset 3D dibuat oleh Claude sesuai tugas yang diberikan.
+5. Rencana mingguan:
+   1. Minggu 1 (15 sampai 21 Des): setup repo, Web Worker dan Comlink, peta Surabaya, kamera, uji performa 20.000 container.
+   2. Minggu 2 (22 sampai 28 Des): bangun dermaga, trestle, blok yard dan alokasinya, jalan, gate (semua dalam meter).
+   3. Minggu 3 (29 Des sampai 4 Jan): kapal feeder, anchorage dan tugboat, berth otomatis, HMC dan alat yard, pathfinding kendaraan, alur container impor ekspor.
+   4. Minggu 4 (5 sampai 11 Jan): ekonomi, kontrak, perawatan, upgrade, reputasi, event.
+   5. Sisa waktu (12 sampai 15 Jan): HUD, slot audio, save dan load, peta Batam, uji ke teman.
+
+### 10.5 Kriteria selesai
+
+1. Semua fitur di 10.2 bisa dimainkan dari awal sampai akhir tanpa error fatal.
+2. Pemain baru bisa membangun terminal pertama dan melayani kapal pertama dalam 10 menit tanpa dibantu.
+3. Satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafis terintegrasi.
+4. Save ke file, tutup browser, lalu load kembali tanpa data hilang.
+5. Game bisa dibuka lewat link GitHub Pages dan minimal 3 teman sudah mencoba serta memberi masukan.
