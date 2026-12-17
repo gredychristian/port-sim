@@ -9,7 +9,7 @@ import type { ContainerFlow } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
 import { flowLabel } from '../design';
 import { useGameStore } from '../store';
-import { UpgradeButtons } from './UpgradeButton';
+import { TerminalUpgradeButtons } from './UpgradeButton';
 
 const USES: readonly ContainerFlow[] = ['import', 'export'];
 
@@ -22,9 +22,7 @@ export function YardPanel() {
   const designMode = useGameStore((s) => s.designMode);
   // Tiers added by upgrades (sim/upgrades.ts).
   const extraTiers = useGameStore((s) =>
-    s.upgradeItems
-      .filter((u) => s.upgrades.includes(u.id))
-      .reduce((n, u) => n + u.extraYardTiers, 0),
+    s.terminalUpgrades.reduce((n, u) => n + u.extraYardTiers, 0),
   );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -79,7 +77,7 @@ export function YardPanel() {
         ))}
       </div>
       {message && <div className="ship-panel-warning">{message}</div>}
-      <UpgradeButtons target="yard" />
+      <TerminalUpgradeButtons />
     </div>
   );
 }

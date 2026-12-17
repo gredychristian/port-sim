@@ -45,6 +45,7 @@ import { EXTERNAL_TRUCK_ID, equipmentItem, moverKindOf } from '../equipment';
 import { RouteCache, findRoute, type Route } from '../nav/astar';
 import { Reservations, type Movement } from '../nav/reservations';
 import type { World } from '../world';
+import { unitSpeedFactor } from '../upgrades';
 
 const rules: RulesData = rulesJson;
 const traffic = rules.traffic;
@@ -277,10 +278,13 @@ export function spawnVehicle(
   const spec = vehicleSpec(equipmentId);
   const entry = findEntry(w, spec, start, goal);
   if (!entry) return null;
+  // A unit's upgrade (sim/upgrades.ts) makes it drive faster.
+  const unit = id !== undefined ? w.units.find((u) => u.id === id) : undefined;
   const v: Vehicle = {
     id: id ?? w.nextId++,
     equipmentId,
     ...spec,
+    topSpeedMs: spec.topSpeedMs * (unit ? unitSpeedFactor(unit) : 1),
     edge: entry.edge,
     s: entry.s,
     route: [],

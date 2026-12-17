@@ -22,6 +22,7 @@ import type {
   PathWarning,
   ShipView,
   Speed,
+  TerminalUpgradeView,
   WeatherView,
 } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
@@ -36,7 +37,7 @@ import type {
   ShipClass,
   ShippingLine,
   Structure,
-  UpgradeItem,
+  UnitUpgrade,
   Vec2,
   WeatherRules,
 } from '../shared/types';
@@ -58,6 +59,7 @@ export interface ReputationAlert {
 }
 
 export interface GameState {
+  gameId: number; // counts the games started or loaded (a new world): resets the HUD error boundaries
   newGameOpen: boolean; // the new game screen is shown (pick the site and the mode)
   startDate: GameStartDate | null; // null until the sim has started
   perf: boolean; // perf test mode (?perf=1)
@@ -76,8 +78,8 @@ export interface GameState {
   weather: WeatherView | null; // the weather now and the forecast (from the sim); null until started
   weatherRules: WeatherRules | null; // rules.json weather: the wind limits for the texts
   weatherAlertClosed: string | null; // the weather warning the player closed (WeatherAlert key)
-  upgradeItems: UpgradeItem[]; // upgrades.json (from the sim): what can be bought
-  upgrades: string[]; // ids of the upgrades bought
+  unitUpgrade: UnitUpgrade | null; // upgrades.json unit (from the sim); null until started
+  terminalUpgrades: TerminalUpgradeView[]; // levels bought and the next prices (from the sim)
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
@@ -122,6 +124,7 @@ export interface GameState {
 }
 
 export const useGameStore = create<GameState>()(() => ({
+  gameId: 0,
   newGameOpen: true,
   startDate: null,
   perf: false,
@@ -140,8 +143,8 @@ export const useGameStore = create<GameState>()(() => ({
   weather: null,
   weatherRules: null,
   weatherAlertClosed: null,
-  upgradeItems: [],
-  upgrades: [],
+  unitUpgrade: null,
+  terminalUpgrades: [],
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
@@ -186,7 +189,8 @@ let pendingFinance: FinanceView | null = null;
 
 onFullState((full) => {
   pendingFinance = null;
-  useGameStore.setState({
+  useGameStore.setState((s) => ({
+    gameId: s.gameId + 1,
     newGameOpen: false,
     startDate: full.startDate,
     perf: full.perf,
@@ -205,8 +209,8 @@ onFullState((full) => {
     weather: full.weather,
     weatherRules: full.weatherRules,
     weatherAlertClosed: null,
-    upgradeItems: full.upgradeItems,
-    upgrades: full.upgrades,
+    unitUpgrade: full.unitUpgrade,
+    terminalUpgrades: full.terminalUpgrades,
     ships: full.ships,
     shippingLines: full.shippingLines,
     equipment: full.equipment,
@@ -224,7 +228,7 @@ onFullState((full) => {
     planSelection: null,
     draftPoints: [],
     planMessage: null,
-  });
+  }));
 });
 
 onSnapshot((s) => {
@@ -256,7 +260,7 @@ onSnapshot((s) => {
     licenseRevokeAt: s.licenseRevokeAt,
     gameOver: s.gameOver,
     weather: s.weather,
-    upgrades: s.upgrades,
+    terminalUpgrades: s.terminalUpgrades,
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),

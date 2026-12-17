@@ -275,6 +275,8 @@ export interface Unit {
    * (systems/maintenance.ts). None = it has not run since.
    */
   riskS?: number;
+  /** Level of its unit upgrade (sim/upgrades.ts): faster. None = not upgraded. */
+  speedLevel?: number;
 }
 
 /**
@@ -486,24 +488,53 @@ export interface WeatherSeason {
   next: Record<WeatherState, Partial<Record<WeatherState, number>>>;
 }
 
+/** One level of the unit upgrade: speed x speedFactor (1 = no change). */
+export interface UnitUpgradeLevel {
+  speedFactor: number;
+}
+
 /**
- * One upgrade of the terminal (src/data/upgrades.json, sim/upgrades.ts,
- * Task 25): bought once, for good, it works at once for every unit or
- * yard block it targets.
+ * The upgrade of one unit (src/data/upgrades.json unit, sim/upgrades.ts,
+ * Task 25): bought level by level from the unit panel, for that unit only.
+ * The price of level n is the unit's price x prices.json
+ * upgrades.unitSpeedPriceShare[n - 1].
  */
-export interface UpgradeItem {
+export interface UnitUpgrade {
   id: string;
   name: string;
   description: string;
-  target: 'hmc' | 'yard'; // the panel that offers it: an HMC's, or a container yard's
-  craneSpeedFactor: number; // HMC travel and lift speed x this (1 = no change)
-  extraYardTiers: number; // tiers added to the stack height of every yard block
-  price: number; // rupiah
+  kinds: EquipmentKind[]; // the equipment it fits
+  levels: UnitUpgradeLevel[]; // level 1 first
+}
+
+/** One level of a terminal upgrade. */
+export interface TerminalUpgradeLevel {
+  extraYardTiers: number; // tiers added to the stack height of every yard block (in total)
+}
+
+/**
+ * An upgrade of the whole terminal (upgrades.json terminal), bought level
+ * by level; the price of each level is in prices.json upgrades.terminal.
+ */
+export interface TerminalUpgrade {
+  id: string;
+  name: string;
+  description: string;
+  levels: TerminalUpgradeLevel[]; // level 1 first
 }
 
 export interface UpgradesData {
   version: number;
-  items: UpgradeItem[];
+  unit: UnitUpgrade;
+  terminal: TerminalUpgrade[];
+}
+
+/** Prices of the upgrades (prices.json upgrades, Task 25). */
+export interface UpgradePrices {
+  /** Unit upgrade level n costs the unit's price x [n - 1]. */
+  unitSpeedPriceShare: number[];
+  /** Rupiah per level, by terminal upgrade id. */
+  terminal: Record<string, number[]>;
 }
 
 /** Seasonal weather and the wind limits of the equipment (GDD 5.5, systems/weather.ts). */
@@ -759,6 +790,7 @@ export interface PricesData {
   tariffs: Tariffs;
   contracts: ContractPrices;
   maintenance: MaintenancePrices;
+  upgrades: UpgradePrices;
 }
 
 /** Money of the maintenance (prices.json maintenance, Task 22). */

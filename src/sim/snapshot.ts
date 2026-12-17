@@ -14,6 +14,7 @@ import { tugMovers } from './systems/tugs';
 import { unitMovers } from './systems/units';
 import { vehicleMovers } from './systems/vehicles';
 import { weatherView } from './systems/weather';
+import { terminalUpgradeViews, unitUpgradeCost } from './upgrades';
 import type { World } from './world';
 
 /** Breakdowns and accidents shown on the maintenance screen (the newest). */
@@ -38,6 +39,8 @@ export function fleetView(w: World): FleetView {
       serviceUntil: u.serviceUntil ?? null,
       fault: u.fault ?? null,
       serviceCost: serviceCost(u, w.gameTime, u.state === 'broken' ? 'repair' : 'service'),
+      speedLevel: u.speedLevel ?? 0,
+      upgradeCost: unitUpgradeCost(u),
     })),
     incidents: w.incidents.slice(-INCIDENTS_SHOWN).reverse(),
     orders: w.orders.flatMap((o) => {
@@ -98,7 +101,7 @@ export function buildSnapshot(w: World): Snapshot {
     licenseRevokeAt: licenseRevokeAt(w),
     gameOver: w.gameOver,
     weather: weatherView(w),
-    upgrades: [...w.upgrades],
+    terminalUpgrades: terminalUpgradeViews(w),
     movers: movers(w),
     ships: shipViews(w, shipWork(w)),
     containerChanges,

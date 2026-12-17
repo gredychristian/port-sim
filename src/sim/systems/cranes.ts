@@ -52,7 +52,6 @@ import type { World } from '../world';
 import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
 import { quayFrame, quayOf, type Quay } from './tugs';
-import { craneSpeedFactor } from '../upgrades';
 import { cranesStopped } from './weather';
 
 /** Room between a crane and the truck it serves, meters. */
@@ -201,14 +200,13 @@ function takeLoads(w: World, dt: number): void {
       continue;
     }
     const goal = craneGoal(w, crane, loads[0]!);
-    if (goal) moveToward(crane, goal, speedMs(crane) * craneSpeedFactor(w) * dt);
+    if (goal) moveToward(crane, goal, speedMs(crane) * dt);
   }
 }
 
 /** One step of the crane system. */
 export function cranes(w: World, dt: number): void {
   const stopped = cranesStopped(w);
-  const speed = craneSpeedFactor(w); // upgrades (sim/upgrades.ts)
   if (!stopped) takeLoads(w, dt);
   let done: Job[] | null = null;
   for (const job of w.jobs) {
@@ -221,8 +219,8 @@ export function cranes(w: World, dt: number): void {
     if (stopped && job.liftUntil === undefined && !holding) continue; // stands still in the wind
     addCraneTime(w, job.shipId, crane.id, dt);
     const goal = craneGoal(w, crane, job);
-    if (!goal || !moveToward(crane, goal, speedMs(crane) * speed * dt)) continue;
-    const half = Math.round(liftS(crane) / speed); // upgrades: faster lifts
+    if (!goal || !moveToward(crane, goal, speedMs(crane) * dt)) continue;
+    const half = liftS(crane);
     if (job.kind === 'load') {
       if (loadStep(w, job, crane, c, half)) (done ??= []).push(job);
       continue;

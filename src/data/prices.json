@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "startingMoney": 1000000000000,
   "buildCost": {
     "testBoxPerM2": 1000000,
@@ -55,5 +55,9 @@
   "maintenance": {
     "costAgeFactor": 1,
     "accidentFine": 500000000
+  },
+  "upgrades": {
+    "unitSpeedPriceShare": [0.06, 0.1, 0.15],
+    "terminal": { "yardTier": [25000000000, 45000000000] }
   }
 }

@@ -9,11 +9,13 @@
 //
 // A lift takes half of the machine's cycle (3600 / specs.movesPerHour
 // game seconds): one half to pick the container up, one half to put it
-// down. No random numbers here.
+// down. A unit upgrade (sim/upgrades.ts) makes both the moves and the
+// lifts faster. No random numbers here.
 import { angleToDir } from '../shared/geometry';
 import type { Job, RectShape, Unit, Vec2 } from '../shared/types';
 import { kmhToMs } from '../shared/units';
 import { equipmentItem } from './equipment';
+import { unitSpeedFactor } from './upgrades';
 import type { World } from './world';
 
 /** A stretch along a quay or block, meters from its center: what a machine covers. */
@@ -64,15 +66,15 @@ export function moveToward(u: Unit, target: Vec2, distM: number): boolean {
   return false;
 }
 
-/** A unit's top speed, m/s (equipment.json specs.maxSpeedKmh). */
+/** A unit's top speed, m/s (equipment.json specs.maxSpeedKmh, x its upgrade). */
 export function speedMs(u: Unit): number {
-  return kmhToMs(equipmentItem(u.equipmentId)?.specs.maxSpeedKmh ?? 0);
+  return kmhToMs(equipmentItem(u.equipmentId)?.specs.maxSpeedKmh ?? 0) * unitSpeedFactor(u);
 }
 
-/** Game seconds of one lift (half a cycle of specs.movesPerHour). */
+/** Game seconds of one lift (half a cycle of specs.movesPerHour, shorter with its upgrade). */
 export function liftS(u: Unit): number {
   const perHour = equipmentItem(u.equipmentId)?.specs.movesPerHour ?? 0;
-  return perHour > 0 ? Math.round(3600 / perHour / 2) : 60;
+  return perHour > 0 ? Math.round(3600 / perHour / 2 / unitSpeedFactor(u)) : 60;
 }
 
 /**

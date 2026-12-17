@@ -28,7 +28,7 @@ import type {
   Structure,
   UnitPost,
   UnitState,
-  UpgradeItem,
+  UnitUpgrade,
   Vec2,
   WeatherRules,
   WeatherState,
@@ -65,8 +65,9 @@ export type Command =
   | { type: 'rejectContract'; offerId: number }
   // Maintenance (GDD 3.5): service a unit once it is free, or repair it at once when broken.
   | { type: 'scheduleService'; unitId: number }
-  // Upgrades (GDD 10.2): bought once, work at once (Task 25).
-  | { type: 'buyUpgrade'; upgradeId: string }
+  // Upgrades (GDD 10.2, Task 25): the next level of one unit's upgrade, or of a terminal upgrade.
+  | { type: 'upgradeUnit'; unitId: number }
+  | { type: 'upgradeTerminal'; upgradeId: string }
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
   | { type: 'devShuffleContainers'; enabled: boolean }
   // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
@@ -183,6 +184,19 @@ export interface UnitView {
   fault: FaultKind | null; // broken, or being repaired: what happened
   /** What the service button costs now: the repair when broken, else a service (rupiah). */
   serviceCost: number;
+  speedLevel: number; // level of its unit upgrade, 0 = none (Task 25)
+  upgradeCost: number | null; // price of its next upgrade level; null = none left, or it fits none
+}
+
+/** A terminal upgrade for the container yard panel (sim/upgrades.ts). */
+export interface TerminalUpgradeView {
+  id: string;
+  name: string;
+  description: string;
+  level: number; // bought so far, 0 = none
+  maxLevel: number;
+  nextCost: number | null; // price of the next level; null = all bought
+  extraYardTiers: number; // what the levels bought add now
 }
 
 /** One order of bought equipment still to be sent (systems/deliveries.ts). */
@@ -280,7 +294,7 @@ export interface Snapshot {
   licenseRevokeAt: number | null;
   gameOver: GameOverReason | null; // Career: the game was lost; the sim stays paused
   weather: WeatherView; // small: in every snapshot
-  upgrades: string[]; // ids of the upgrades bought (few): in every snapshot
+  terminalUpgrades: TerminalUpgradeView[]; // few: in every snapshot
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
@@ -318,8 +332,8 @@ export interface FullState {
   reputationRules: ReputationRules; // rules.json reputation: the warning line and the months to lose
   weather: WeatherView;
   weatherRules: WeatherRules; // rules.json weather: the wind limits for the HUD texts
-  upgradeItems: UpgradeItem[]; // upgrades.json: what can be bought
-  upgrades: string[]; // ids bought
+  unitUpgrade: UnitUpgrade; // upgrades.json unit: name and levels for the unit panel
+  terminalUpgrades: TerminalUpgradeView[];
   shippingLines: ShippingLine[]; // container colors
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay

@@ -877,3 +877,22 @@ body {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---- A HUD part that failed to render (ui/ErrorBoundary.tsx) ---- */
+.hud-error {
+  margin: 8px;
+  padding: 8px 10px;
+  border-left: 4px solid #c0392b;
+  border-radius: 6px;
+  background: #fff4f2;
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+/* ---- Upgrade levels and buttons in the unit and yard panels (ui/panels/UpgradeButton.tsx) ---- */
+.upgrade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}

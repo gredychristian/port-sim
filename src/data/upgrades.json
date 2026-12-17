@@ -1,23 +1,18 @@
 {
-  "version": 1,
-  "items": [
+  "version": 2,
+  "unit": {
+    "id": "speed",
+    "name": "Penggerak lebih cepat",
+    "description": "Alat ini bergerak dan mengangkat lebih cepat (truk dan tugboat: melaju lebih cepat).",
+    "kinds": ["hmc", "rtg", "reachStacker", "terminalTruck", "tug"],
+    "levels": [{ "speedFactor": 1.1 }, { "speedFactor": 1.2 }, { "speedFactor": 1.3 }]
+  },
+  "terminal": [
     {
-      "id": "hmc-speed-1",
-      "name": "Penggerak HMC cepat",
-      "description": "Semua HMC bergerak dan mengangkat 20% lebih cepat.",
-      "target": "hmc",
-      "craneSpeedFactor": 1.2,
-      "extraYardTiers": 0,
-      "price": 12000000000
-    },
-    {
-      "id": "yard-tier-1",
+      "id": "yardTier",
       "name": "Perkuatan lantai yard",
-      "description": "Semua container yard bisa ditumpuk 1 tier lebih tinggi.",
-      "target": "yard",
-      "craneSpeedFactor": 1,
-      "extraYardTiers": 1,
-      "price": 25000000000
+      "description": "Semua container yard bisa ditumpuk lebih tinggi.",
+      "levels": [{ "extraYardTiers": 1 }, { "extraYardTiers": 2 }]
     }
   ]
 }

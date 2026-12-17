@@ -58,6 +58,7 @@ import { isDown, takesWork } from './maintenance';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
 import { towsStopped, tugSpeedFactor } from './weather';
+import { unitSpeedFactor } from '../upgrades';
 
 const rules: RulesData = rulesJson;
 const equipment = equipmentJson as EquipmentData;
@@ -93,8 +94,9 @@ function tugLengthM(u: Unit): number {
   return TUG_ITEMS.get(u.equipmentId)?.footprint.lengthM ?? 0;
 }
 
+/** Sailing speed, m/s (equipment.json specs.speedKn, x its upgrade, sim/upgrades.ts). */
 function tugSpeedMs(u: Unit): number {
-  return knotsToMs(TUG_ITEMS.get(u.equipmentId)?.specs.speedKn ?? 0);
+  return knotsToMs(TUG_ITEMS.get(u.equipmentId)?.specs.speedKn ?? 0) * unitSpeedFactor(u);
 }
 
 /**

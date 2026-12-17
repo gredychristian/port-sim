@@ -5,6 +5,7 @@
 // save into a version n + 1 save. Loading an old save runs them in order,
 // so a version 1 save goes 1 -> 2 -> 3 ... until it reaches SAVE_VERSION.
 
+import { equipmentItem } from '../equipment';
 import { weatherSeed } from '../systems/weather';
 
 /** A parsed save file before it is checked: plain JSON data. */
@@ -100,6 +101,25 @@ export const migrations: Record<number, Migration> = {
   },
   // Version 15 (Task 25, upgrades): the ids of the upgrades bought. Older saves had none.
   14: (s) => ({ ...s, version: 15, upgrades: [] }),
+  // Version 16 (Task 25, upgrade levels): units have their own speed
+  // upgrade level, and the terminal upgrades are id -> level. Of the two
+  // version 15 upgrades, "hmc-speed-1" (+20% for every HMC) becomes level
+  // 2 (+20%) of every HMC, and "yard-tier-1" level 1 of yardTier.
+  15: (s) => {
+    const ids = Array.isArray(s.upgrades) ? (s.upgrades as unknown[]) : [];
+    const hmcFaster = ids.includes('hmc-speed-1');
+    return {
+      ...s,
+      version: 16,
+      upgrades: ids.includes('yard-tier-1') ? { yardTier: 1 } : {},
+      units:
+        hmcFaster && Array.isArray(s.units)
+          ? (s.units as Record<string, unknown>[]).map((u) =>
+              equipmentItem(String(u.equipmentId))?.kind === 'hmc' ? { ...u, speedLevel: 2 } : u,
+            )
+          : s.units,
+    };
+  },
 };
 
 /** Runs the migrations from the save's version up to target. */

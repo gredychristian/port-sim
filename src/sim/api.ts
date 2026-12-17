@@ -23,7 +23,7 @@ import { licenseRevokeAt } from './systems/reputation';
 import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { weatherView } from './systems/weather';
-import { UPGRADES } from './upgrades';
+import { terminalUpgradeViews, UNIT_UPGRADE } from './upgrades';
 import { createWorld, type World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -104,8 +104,8 @@ export function createSimApi(): SimApi {
         reputationRules: rules.reputation,
         weather: weatherView(w),
         weatherRules: rules.weather,
-        upgradeItems: [...UPGRADES],
-        upgrades: [...w.upgrades],
+        unitUpgrade: UNIT_UPGRADE,
+        terminalUpgrades: terminalUpgradeViews(w),
         shippingLines: lines.lines,
         buildRules: BUILD_RULES,
         shipClasses: ships.classes,

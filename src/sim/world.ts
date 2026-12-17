@@ -59,7 +59,7 @@ export interface World {
   gameOver: GameOverReason | null; // Career: the game was lost (bankrupt, or license revoked)
   weather: WeatherNow; // the weather now and the next spell (systems/weather.ts)
   weatherRng: Rng; // the weather's own random numbers, seeded from the seed (saved with the weather)
-  upgrades: string[]; // ids of the upgrades bought, in buying order (sim/upgrades.ts)
+  upgrades: Record<string, number>; // terminal upgrades bought: id -> level (sim/upgrades.ts)
   nextId: number; // single counter for every object ID
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot
@@ -108,7 +108,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     gameOver: null,
     weather,
     weatherRng,
-    upgrades: [],
+    upgrades: {},
     nextId: 1,
     structures: [],
     structuresChanged: false,

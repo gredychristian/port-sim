@@ -26,7 +26,7 @@ import { devWearUnits, scheduleService } from './systems/maintenance';
 import { dispatchTug } from './systems/tugs';
 import { assignUnit } from './systems/units';
 import { devStormSoon } from './systems/weather';
-import { buyUpgrade } from './upgrades';
+import { upgradeTerminal, upgradeUnit } from './upgrades';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -74,8 +74,10 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       devWearUnits(w);
       return { ok: true };
-    case 'buyUpgrade':
-      return buyUpgrade(w, cmd.upgradeId);
+    case 'upgradeUnit':
+      return upgradeUnit(w, cmd.unitId);
+    case 'upgradeTerminal':
+      return upgradeTerminal(w, cmd.upgradeId);
     case 'devStormSoon':
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       devStormSoon(w);

@@ -817,3 +817,60 @@ describe('weather in the save (version 14)', () => {
     expect(bad((d) => (d.contracts.history.at(-1).weatherS = -1))).toThrow('.weatherS"');
   });
 });
+
+describe('upgrades in the save (version 16)', () => {
+  /** playedWorld with an HMC and a truck, the HMC upgraded twice, and the yard tiers once. */
+  function upgradedWorld(): World {
+    const w = playedWorld();
+    const unit = (equipmentId: string, speedLevel?: number): Unit => ({
+      id: w.nextId++,
+      equipmentId,
+      state: 'idle',
+      pos: { x: 100, z: -100 },
+      heading: 0,
+      condition: 1,
+      hoursUsed: 0,
+      boughtAt: 0,
+      ...(speedLevel !== undefined && { speedLevel }),
+    });
+    w.units.push(unit('hmc-lhm-420', 2), unit('terminal-truck'));
+    w.upgrades = { yardTier: 1 };
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with unit and terminal levels', () => {
+    const first = saveWorld(upgradedWorld(), SAVED_AT);
+    expect(JSON.parse(first).upgrades).toEqual({ yardTier: 1 });
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.units.slice(-2).map((u) => u.speedLevel)).toEqual([2, undefined]);
+    expect(loaded.upgrades).toEqual({ yardTier: 1 });
+  });
+
+  it('loads a version 15 save: the old HMC upgrade becomes level 2 of each HMC, the yard one level 1', () => {
+    const v15 = JSON.parse(saveWorld(upgradedWorld(), SAVED_AT));
+    for (const u of v15.units) delete u.speedLevel;
+    v15.upgrades = ['hmc-speed-1', 'yard-tier-1'];
+    v15.version = 15;
+    const loaded = loadWorld(JSON.stringify(v15));
+    expect(loaded.units.slice(-2).map((u) => u.speedLevel)).toEqual([2, undefined]);
+    expect(loaded.upgrades).toEqual({ yardTier: 1 });
+
+    v15.upgrades = [];
+    const none = loadWorld(JSON.stringify(v15));
+    expect(none.units.every((u) => u.speedLevel === undefined)).toBe(true);
+    expect(none.upgrades).toEqual({});
+  });
+
+  it('names a wrong upgrade level', () => {
+    const data = JSON.parse(saveWorld(upgradedWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.upgrades.yardTier = 0))).toThrow('"upgrades.yardTier"');
+    expect(bad((d) => (d.upgrades = ['yardTier']))).toThrow('"upgrades"');
+    expect(bad((d) => (d.units[0].speedLevel = 1.5))).toThrow('.speedLevel"');
+  });
+});
