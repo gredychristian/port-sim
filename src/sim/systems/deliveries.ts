@@ -37,6 +37,7 @@ import type { World } from '../world';
 import { pay, spendable } from './economy';
 import { CARRIER_CLASS, laneOutside, spawnShip } from './ships';
 import { chooseBerth, quayFrame, quayOf, sailLeg, sendTug, towInRoute } from './tugs';
+import { towsStopped } from './weather';
 import { freeSpot } from './units';
 
 const rules: RulesData = rulesJson;
@@ -176,7 +177,7 @@ function stepCarrier(w: World, ship: Ship, dt: number): void {
   const speed = knotsToMs(CARRIER_CLASS.approachSpeedKn) * dt;
   switch (ship.state) {
     case 'anchored':
-      tryBerth(w, ship);
+      if (!towsStopped(w)) tryBerth(w, ship); // not in a storm (systems/weather.ts)
       break;
     case 'towing':
       // The last leg is sideways onto the quay, like a tugboat pushes a ship.

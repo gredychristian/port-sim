@@ -28,6 +28,10 @@
 // (state delivering, sendTug); then it is idle (GDD 3.5.4.3).
 // Carriers bringing equipment (cargo) berth on their own: no tugboat.
 // Ships and tugboats sail straight from point to point (no land check).
+// Weather (systems/weather.ts): in strong wind tugboats and the ships they
+// tow sail slower; above the tow limit a tugboat that reached its ship
+// waits beside it, and the tow starts once the wind drops (a tow already
+// under way goes on, slowly). A tugboat may still be sent in a storm.
 // No random numbers here.
 import { MOVER_STRIDE, MoverKind, type CommandResult } from '../../shared/protocol';
 import { berthPieces, berthStartM, quayFront } from '../../shared/berth';
@@ -53,6 +57,7 @@ import { earnBerthFee } from './economy';
 import { isDown, takesWork } from './maintenance';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
+import { towsStopped, tugSpeedFactor } from './weather';
 
 const rules: RulesData = rulesJson;
 const equipment = equipmentJson as EquipmentData;
@@ -368,11 +373,12 @@ export function tugs(w: World, dt: number): void {
     assign(tug, ship, 'escort', pullPlace(w, ship, cls, tugLengthM(tug)));
   }
 
+  const slow = tugSpeedFactor(w);
   for (const tug of w.units) {
     if (!isTug(tug)) continue;
     const task = tug.tugTask;
     if (!task) {
-      sail(tug, tugSpeedMs(tug) * dt);
+      sail(tug, tugSpeedMs(tug) * slow * dt);
       if ((tug.route ?? []).length > 0) continue;
       if (tug.state === 'traveling') tug.state = 'idle';
       if (tug.state === 'delivering') {
@@ -390,11 +396,11 @@ export function tugs(w: World, dt: number): void {
     }
     const waiting = task.kind === 'fetch' ? ship.state === 'anchored' : ship.state === 'berthed';
     if (waiting) {
-      sail(tug, tugSpeedMs(tug) * dt);
-      if ((tug.route ?? []).length === 0) startTow(w, tug, ship, task);
+      sail(tug, tugSpeedMs(tug) * slow * dt);
+      if ((tug.route ?? []).length === 0 && !towsStopped(w)) startTow(w, tug, ship, task);
       continue;
     }
-    sailLeg(ship, knotsToMs(cls.approachSpeedKn) * dt, sideways(ship, task));
+    sailLeg(ship, knotsToMs(cls.approachSpeedKn) * slow * dt, sideways(ship, task));
     placeTug(w, tug, ship, cls, task);
     if (ship.route.length === 0) finishTow(w, tug, ship, task);
   }

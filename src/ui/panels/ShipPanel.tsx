@@ -62,6 +62,7 @@ export function ShipPanel() {
   );
   const shipClass = useGameStore((s) => s.shipClasses.find((c) => c.id === ship?.classId));
   const cargoItem = useItem(ship?.cargo?.equipmentId);
+  const towsStopped = useGameStore((s) => s.weather?.towsStopped ?? false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ shipId: number; text: string } | null>(null);
   if (!ship) return null;
@@ -161,6 +162,12 @@ export function ShipPanel() {
             </dd>
           </>
         )}
+        {ship.weatherS > 0 && (
+          <>
+            <dt>Tertahan cuaca</dt>
+            <dd title="Tetap dihitung ke SLA kontrak">{formatDuration(ship.weatherS)}</dd>
+          </>
+        )}
         {ship.berthId !== null && (
           <>
             <dt>Dermaga</dt>
@@ -200,6 +207,14 @@ export function ShipPanel() {
           )}
       </dl>
       {ship.workHeld && <div className="ship-panel-warning">{ship.workHeld}</div>}
+      {towsStopped &&
+        !ship.cargo &&
+        (ship.state === 'anchored' ||
+          (ship.state === 'berthed' && ship.imports === 0 && ship.exports === 0)) && (
+          <div className="ship-panel-warning">
+            Angin terlalu kencang: tugboat belum bisa menarik kapal sampai angin reda.
+          </div>
+        )}
       {canDispatch && (
         <button
           type="button"

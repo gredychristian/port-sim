@@ -1,5 +1,5 @@
 {
-  "version": 18,
+  "version": 19,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -71,5 +71,48 @@
     "accident": -5,
     "warnBelow": 20,
     "loseAfterMonths": 3
+  },
+  "weather": {
+    "wetMonths": [11, 12, 1, 2, 3, 4],
+    "calmStartH": 48,
+    "windMs": {
+      "calm": { "min": 1, "max": 7 },
+      "rain": { "min": 4, "max": 12 },
+      "windy": { "min": 13, "max": 23 },
+      "storm": { "min": 23, "max": 32 }
+    },
+    "wet": {
+      "durationH": {
+        "calm": { "min": 12, "max": 40 },
+        "rain": { "min": 3, "max": 8 },
+        "windy": { "min": 2, "max": 6 },
+        "storm": { "min": 2, "max": 6 }
+      },
+      "next": {
+        "calm": { "rain": 0.7, "windy": 0.3 },
+        "rain": { "calm": 0.6, "windy": 0.2, "storm": 0.2 },
+        "windy": { "calm": 0.5, "rain": 0.3, "storm": 0.2 },
+        "storm": { "rain": 0.6, "windy": 0.4 }
+      }
+    },
+    "dry": {
+      "durationH": {
+        "calm": { "min": 24, "max": 96 },
+        "rain": { "min": 2, "max": 6 },
+        "windy": { "min": 2, "max": 5 },
+        "storm": { "min": 2, "max": 4 }
+      },
+      "next": {
+        "calm": { "rain": 0.5, "windy": 0.5 },
+        "rain": { "calm": 0.8, "windy": 0.15, "storm": 0.05 },
+        "windy": { "calm": 0.75, "rain": 0.2, "storm": 0.05 },
+        "storm": { "rain": 0.5, "windy": 0.5 }
+      }
+    },
+    "warnAheadH": 3,
+    "craneMaxWindMs": 20,
+    "tugSlowWindMs": 14,
+    "tugSlowFactor": 0.6,
+    "tugMaxWindMs": 22
   }
 }

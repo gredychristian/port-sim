@@ -24,6 +24,7 @@ import { ships } from './systems/ships';
 import { tugs } from './systems/tugs';
 import { units } from './systems/units';
 import { vehicles } from './systems/vehicles';
+import { weather } from './systems/weather';
 import { yard } from './systems/yard';
 import type { World } from './world';
 
@@ -97,9 +98,10 @@ export class SimLoop {
 /** One sim step of SIM_DT game seconds. */
 export function stepWorld(w: World): void {
   // Fixed system order (docs/architecture.md section 6). Do not reorder:
-  // the order changes the result. Systems are added here in later tasks:
-  // applyQueuedCommands, weather, ships, tugs, jobs, cranes, vehicles, yard,
-  // gate, deliveries, contracts, maintenance, economy, reputation.
+  // the order changes the result: weather, ships, tugs, units, jobs,
+  // cranes, vehicles, yard, gate, deliveries, contracts, maintenance,
+  // economy, reputation. (Commands apply between steps, commands.ts.)
+  weather(w, SIM_DT); // first: the wind of this step stops or slows cranes and tugboats
   ships(w, SIM_DT);
   tugs(w, SIM_DT);
   units(w); // before jobs: gives land units their goals, parks the ones that arrived

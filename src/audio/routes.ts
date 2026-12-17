@@ -14,6 +14,7 @@ export const ROUTES: Partial<Record<SimEvent['type'], SlotId>> = {
   accident: 'alarm',
   contractOffer: 'ui_notify',
   reputationWarning: 'ui_notify',
+  weatherWarning: 'ui_notify',
   equipmentDelivered: 'ui_notify',
 };
 

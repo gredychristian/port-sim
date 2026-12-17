@@ -1,7 +1,7 @@
 // Dev tools panel (dev server only): debug trucks that drive between gates
 // and yard blocks, a contract offer at once whose ship comes soon (ships
-// come only from contracts), and free tugboats at once at the base (bought
-// ones sail in after their lead time).
+// come only from contracts), free tugboats at once at the base (bought
+// ones sail in after their lead time), worn equipment, and a storm soon.
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Command } from '../../shared/protocol';
@@ -51,6 +51,14 @@ export function DevPanel() {
         }
       >
         Alat aus −50%
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          void send({ type: 'devStormSoon' }, 'Badai mulai 1 jam game lagi, selama 4 jam.')
+        }
+      >
+        Badai 1 jam lagi
       </button>
       {message && <div className="dev-panel-message">{message}</div>}
     </div>

@@ -13,6 +13,7 @@ import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
 import { unitMovers } from './systems/units';
 import { vehicleMovers } from './systems/vehicles';
+import { weatherView } from './systems/weather';
 import type { World } from './world';
 
 /** Breakdowns and accidents shown on the maintenance screen (the newest). */
@@ -96,6 +97,7 @@ export function buildSnapshot(w: World): Snapshot {
     reputation: w.reputation,
     licenseRevokeAt: licenseRevokeAt(w),
     gameOver: w.gameOver,
+    weather: weatherView(w),
     movers: movers(w),
     ships: shipViews(w, shipWork(w)),
     containerChanges,

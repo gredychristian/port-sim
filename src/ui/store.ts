@@ -22,6 +22,7 @@ import type {
   PathWarning,
   ShipView,
   Speed,
+  WeatherView,
 } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
@@ -36,6 +37,7 @@ import type {
   ShippingLine,
   Structure,
   Vec2,
+  WeatherRules,
 } from '../shared/types';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
@@ -70,6 +72,9 @@ export interface GameState {
   gameOver: GameOverReason | null; // Career: the game was lost
   reputationAlert: ReputationAlert | null;
   reputationRules: ReputationRules | null; // null until the sim has started
+  weather: WeatherView | null; // the weather now and the forecast (from the sim); null until started
+  weatherRules: WeatherRules | null; // rules.json weather: the wind limits for the texts
+  weatherAlertClosed: string | null; // the weather warning the player closed (WeatherAlert key)
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
@@ -129,6 +134,9 @@ export const useGameStore = create<GameState>()(() => ({
   gameOver: null,
   reputationAlert: null,
   reputationRules: null,
+  weather: null,
+  weatherRules: null,
+  weatherAlertClosed: null,
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
@@ -189,6 +197,9 @@ onFullState((full) => {
     gameOver: full.gameOver,
     reputationAlert: null,
     reputationRules: full.reputationRules,
+    weather: full.weather,
+    weatherRules: full.weatherRules,
+    weatherAlertClosed: null,
     ships: full.ships,
     shippingLines: full.shippingLines,
     equipment: full.equipment,
@@ -237,6 +248,7 @@ onSnapshot((s) => {
     reputation: s.reputation,
     licenseRevokeAt: s.licenseRevokeAt,
     gameOver: s.gameOver,
+    weather: s.weather,
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),

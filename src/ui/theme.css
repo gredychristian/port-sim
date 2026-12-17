@@ -713,16 +713,25 @@ body {
   font-weight: 600;
 }
 
-/* ---- Reputation warning (ui/hud/ReputationAlert.tsx) ---- */
-.reputation-alert {
+/* ---- Warnings under the top bar: reputation and weather (ui/hud/*Alert.tsx) ---- */
+.hud-alerts {
   position: fixed;
   top: 56px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(640px, calc(100vw - 32px));
+  pointer-events: none;
+  z-index: 5;
+}
+
+.reputation-alert,
+.weather-alert {
+  display: flex;
   align-items: flex-start;
   gap: 12px;
-  width: min(640px, calc(100vw - 32px));
   padding: 10px 12px;
   border-left: 4px solid #c0392b;
   border-radius: 8px;
@@ -731,16 +740,32 @@ body {
   font-size: 13px;
   line-height: 1.45;
   pointer-events: auto;
-  z-index: 5;
 }
 
-.reputation-alert button {
+.weather-alert {
+  border-left-color: #b35c00;
+  background: #fff8ec;
+}
+
+.reputation-alert button,
+.weather-alert button {
   border: none;
   background: none;
   color: var(--fg);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
+}
+
+/* ---- Weather in the top bar (ui/hud/TopBar.tsx) ---- */
+.topbar-weather {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-weather.stopped {
+  color: #b35c00;
+  font-weight: 600;
 }
 
 /* ---- Full-screen cards: new game and game over (ui/panels/*Screen.tsx) ---- */

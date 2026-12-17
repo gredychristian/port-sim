@@ -76,6 +76,12 @@ export interface Ship {
   berthedSince?: number; // gameTime it tied up at the quay
   tugId?: number; // the tugboat on its way to it or towing it
   /**
+   * Game seconds the weather held it in port: at anchor or towing while no
+   * tow may start, berthed while the cranes stand still (systems/weather.ts).
+   * Still counted toward the SLA; recorded with the contract.
+   */
+  weatherS?: number;
+  /**
    * Set on a carrier bringing bought equipment (GDD 3.5.4.2): what is
    * still on board, and how many units it has unloaded so far. A carrier
    * needs no tugboat and has no wait limit (systems/deliveries.ts).
@@ -198,6 +204,7 @@ export interface ContractRecord {
   berthS: number; // 0 when missed
   waitOverS: number; // waitedS over the SLA limit
   berthOverS: number; // berthS over the SLA limit
+  weatherS: number; // of waitedS + berthS, held by the weather (counted all the same)
   penalty: number; // rupiah
   closedAt: number; // gameTime
 }
@@ -370,7 +377,34 @@ export interface Job {
   liftUntil?: number; // gameTime the crane or yard machine finishes its lift
 }
 
-export type WeatherState = 'calm' | 'rain' | 'storm';
+/**
+ * The weather (GDD 5.5, systems/weather.ts): clear, rain, strong wind, or
+ * a storm. The wind of each spell decides what stops (rules.json weather).
+ */
+export type WeatherState = 'calm' | 'rain' | 'windy' | 'storm';
+
+/** One spell of weather: what, how strong the wind is (whole m/s), and how long (game seconds). */
+export interface WeatherSpell {
+  state: WeatherState;
+  windMs: number;
+  durationS: number;
+}
+
+/**
+ * The weather now (saved as `weather`). The next spell is rolled when this
+ * one starts, so the forecast and the warning before a storm are exact.
+ * The weather has its own random numbers (World.weatherRng, seeded from the
+ * game seed, its state saved with this), so it never shifts the other
+ * systems' numbers.
+ */
+export interface WeatherNow {
+  state: WeatherState;
+  windMs: number;
+  since: number; // gameTime this spell started
+  until: number; // gameTime it ends and `next` starts
+  next: WeatherSpell;
+  warned: boolean; // the weatherWarning for `next` was sent
+}
 
 /**
  * A yard block: a grid of bays x rows, stacked up to a tier.
@@ -436,6 +470,41 @@ export interface RulesData {
   gateTrucks: GateTruckRules;
   maintenance: MaintenanceRules;
   reputation: ReputationRules;
+  weather: WeatherRules;
+}
+
+/** The weather of one season (rules.json weather.wet and .dry). */
+export interface WeatherSeason {
+  /** Hours each kind of weather lasts once it comes. */
+  durationH: Record<WeatherState, NumberRange>;
+  /**
+   * Weights of the weather that follows each kind (need not add up to 1).
+   * A kind missing from a list never follows it: no storm straight out of
+   * a clear sky.
+   */
+  next: Record<WeatherState, Partial<Record<WeatherState, number>>>;
+}
+
+/** Seasonal weather and the wind limits of the equipment (GDD 5.5, systems/weather.ts). */
+export interface WeatherRules {
+  /** Calendar months (1..12) of the rainy season; the others are the dry season. */
+  wetMonths: number[];
+  /** A new game has no strong wind and no storm before this many game hours (GDD 6.2). */
+  calmStartH: number;
+  /** Wind of each kind of weather, m/s (one whole number rolled per spell). */
+  windMs: Record<WeatherState, NumberRange>;
+  wet: WeatherSeason;
+  dry: WeatherSeason;
+  /** The warning comes this many game hours before weather that stops the cranes. */
+  warnAheadH: number;
+  /** HMCs stop above this wind, m/s (safe working limit). */
+  craneMaxWindMs: number;
+  /** Tugboats (and the ship they tow) sail slower above this wind, m/s. */
+  tugSlowWindMs: number;
+  /** Their speed then, as a part of the normal speed. */
+  tugSlowFactor: number;
+  /** Above this wind no tow starts (fetching, escorting, a carrier berthing), m/s. */
+  tugMaxWindMs: number;
 }
 
 /** Reputation and the Career lose rules (GDD 2.3, systems/reputation.ts). Points on the 0..100 scale. */

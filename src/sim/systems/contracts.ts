@@ -22,6 +22,8 @@
 //   that left tired of waiting costs missPenalty (outcome missed). The
 //   record goes to contracts.history: the SLA data the reputation reads
 //   (Task 23: the records with closedAt = now were closed in this step).
+//   A delay from the weather counts like any other; the record keeps how
+//   much of the time the weather held the ship (weatherS, Task 24).
 //
 // Money: the containers of a contract pay its own stevedoring tariff
 // (economy.ts earnStevedoring); storage and berth fee are the usual
@@ -251,6 +253,7 @@ function close(w: World, c: Contract, ship: Ship | undefined): void {
     berthS,
     waitOverS,
     berthOverS,
+    weatherS: ship?.weatherS ?? 0, // held by the weather: counted all the same (systems/weather.ts)
     penalty,
     closedAt: w.gameTime,
   });

@@ -29,6 +29,7 @@ import { createPathMarkLayer } from './layers/pathMarks';
 import { createShipLayer } from './layers/ships';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
+import { createWeatherEffect } from './weather';
 
 /** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
 const VIEW_HEIGHT_PER_DISTANCE = 2 * Math.tan(THREE.MathUtils.degToRad(25));
@@ -59,7 +60,10 @@ export function createRenderer(container: HTMLElement): Renderer {
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.position.set(0.4, 1, -0.3);
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight(0xeef4ff, 0x8a8f94, 1.2));
+  const ambient = new THREE.HemisphereLight(0xeef4ff, 0x8a8f94, 1.2);
+  scene.add(ambient);
+  // Grayer sky and rain in bad weather (weather.ts).
+  const weather = createWeatherEffect({ scene, fog, skyColor: SKY_COLOR, sun, ambient });
 
   const terrain = createTerrain();
   scene.add(terrain.object);
@@ -93,6 +97,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     pathMarks.setWarnings(full.pathWarnings.map((w) => w.at));
     ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines);
     ships.push(full.ships, performance.now());
+    weather.setWeather(full.weather.state, full.weather.windMs);
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
@@ -102,6 +107,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (s.pathWarnings) pathMarks.setWarnings(s.pathWarnings.map((w) => w.at));
     movers.push(s.movers, performance.now());
     ships.push(s.ships, performance.now());
+    weather.setWeather(s.weather.state, s.weather.windMs);
   });
 
   // Plan of the design mode (from ui/ through bridge/).
@@ -175,6 +181,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     preview.object.visible = on;
     setEdgeFogOn(fog, !on); // the masterplan stays sharp up to the map edge
+    weather.setEnabled(!on); // and plain: no dark sky, no rain
     terrain.setDesignMode(on);
     structures.setDesignMode(on);
     pathMarks.setDesignMode(on);
@@ -206,6 +213,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       pathMarks.update(design.getMetersPerPixel());
     } else {
       controls.update(dt);
+      weather.update(dt, camera);
     }
     movers.update(now);
     ships.update(now);
@@ -230,6 +238,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       preview.dispose();
       pathMarks.dispose();
       ships.dispose();
+      weather.dispose();
       terrain.dispose();
       fps?.dispose();
       renderer.dispose();

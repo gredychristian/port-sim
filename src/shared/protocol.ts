@@ -29,6 +29,7 @@ import type {
   UnitPost,
   UnitState,
   Vec2,
+  WeatherRules,
   WeatherState,
   YardBlock,
 } from './types';
@@ -73,7 +74,9 @@ export type Command =
   // Dev mode only: a free tugboat at once at the base, without waiting for a delivery (Task 16).
   | { type: 'devAddTug' }
   // Dev mode only: every unit at the terminal loses half its condition (Task 22).
-  | { type: 'devWearUnits' };
+  | { type: 'devWearUnits' }
+  // Dev mode only: a storm in one game hour, lasting four (Task 24).
+  | { type: 'devStormSoon' };
 
 /**
  * The sim's answer to a Command. When rejected, `reason` is shown to the
@@ -95,6 +98,8 @@ export type SimEvent =
   // or a reminder after each whole game month it stayed there.
   | { type: 'reputationWarning'; value: number; monthsLow: number }
   | { type: 'weatherChanged'; state: WeatherState }
+  // warnAheadH game hours before weather that stops the cranes (GDD 5.5): what, how strong, from when.
+  | { type: 'weatherWarning'; state: WeatherState; windMs: number; at: number }
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number } // for sound
   | { type: 'gameOver'; reason: GameOverReason };
@@ -126,6 +131,7 @@ export interface ShipView {
   leftAngry: boolean; // waited too long and sails off to another port
   tugComing: boolean; // a tugboat is on its way to it or tows it
   waitedS: number | null; // game seconds it waited at anchor before a tugboat took it (SLA); null = not yet
+  weatherS: number; // game seconds the weather held it in port so far (counted toward the SLA)
   berthId: number | null; // the quay it is towed to or lies at
   /** Import containers still on board (discharged when berthed, systems/jobs.ts). */
   imports: number;
@@ -208,6 +214,24 @@ export interface ContractsView {
   history: ContractRecord[]; // the last closed ones, newest first
 }
 
+/** The weather for the HUD, the warning, and the 3D sky (sim/systems/weather.ts). */
+export interface WeatherView {
+  state: WeatherState;
+  windMs: number; // whole m/s
+  until: number; // gameTime this weather is expected to end
+  cranesStopped: boolean; // the wind is over the HMCs' safe limit
+  towsStopped: boolean; // no tugboat tow may start
+  tugsSlowed: boolean; // tugboats sail slower
+  /** The next weather, known warnAheadH game hours ahead; null = not yet. */
+  forecast: {
+    state: WeatherState;
+    windMs: number;
+    at: number; // gameTime it starts
+    cranesStop: boolean;
+    towsStop: boolean;
+  } | null;
+}
+
 /** The player's equipment and orders. */
 export interface FleetView {
   units: UnitView[];
@@ -252,6 +276,7 @@ export interface Snapshot {
   // Career: gameTime the license is revoked if the reputation stays low; null while not low.
   licenseRevokeAt: number | null;
   gameOver: GameOverReason | null; // Career: the game was lost; the sim stays paused
+  weather: WeatherView; // small: in every snapshot
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
@@ -287,6 +312,8 @@ export interface FullState {
   licenseRevokeAt: number | null;
   gameOver: GameOverReason | null;
   reputationRules: ReputationRules; // rules.json reputation: the warning line and the months to lose
+  weather: WeatherView;
+  weatherRules: WeatherRules; // rules.json weather: the wind limits for the HUD texts
   shippingLines: ShippingLine[]; // container colors
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay

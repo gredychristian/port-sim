@@ -159,6 +159,7 @@ port-sim/
 │  │  ├─ camera.ts            ← kontrol mouse/keyboard
 │  │  ├─ assets.ts            ← muat .glb dari assets/models
 │  │  ├─ edgeFog.ts           ← kabut di tepi peta: peta memudar ke warna langit (shader fog diganti)
+│  │  ├─ weather.ts           ← langit lebih gelap dan hujan sederhana saat cuaca buruk
 │  │  └─ layers/              ← satu file per jenis objek yang digambar
 │  │     ├─ terrain.ts        ← daratan dan laut dari preset peta
 │  │     ├─ containers.ts     ← InstancedMesh container
@@ -170,7 +171,7 @@ port-sim/
 │  ├─ ui/                     ← React. HUD dan panel.
 │  │  ├─ store.ts             ← Zustand store
 │  │  ├─ App.tsx
-│  │  ├─ hud/                 ← bar atas, notifikasi, menu bangun, panel dev
+│  │  ├─ hud/                 ← bar atas, notifikasi, peringatan reputasi dan cuaca, menu bangun, panel dev
 │  │  ├─ panels/              ← inspector, kontrak, perawatan, keuangan, game baru, kalah
 │  │  └─ theme.css            ← warna, font, jarak (light mode)
 │  ├─ audio/
@@ -331,7 +332,8 @@ export type Command =
   | { type: 'devClearTrucks' }
   | { type: 'devOfferContract' }                        // 1 tawaran kontrak, kapalnya datang 1 jam lagi
   | { type: 'devAddTug' }                               // 1 tugboat gratis di pangkalan
-  | { type: 'devWearUnits' };                           // kondisi semua alat turun 50 poin (Tugas 22)
+  | { type: 'devWearUnits' }                            // kondisi semua alat turun 50 poin (Tugas 22)
+  | { type: 'devStormSoon' };                           // badai mulai 1 jam game lagi, selama 4 jam (Tugas 24)
 
 // applyPlan yang ditolak juga mengisi issues: kesalahan per objek rencana (key) atau untuk seluruh rencana (key null).
 export type CommandResult =
@@ -356,6 +358,7 @@ export interface Snapshot {
   reputation: number;         // 0..100
   licenseRevokeAt: number | null;       // Career: gameTime izin dicabut bila reputasi tetap rendah
   gameOver: 'bankrupt' | 'reputation' | null;  // Career: kalah, sim tetap pause
+  weather: WeatherView;       // cuaca sekarang, apa yang berhenti, dan prakiraan (kecil, selalu dikirim)
   // Objek bergerak dalam satu Float32Array agar cepat dikirim (transferable).
   // Per objek 6 angka: [id, kind, x, z, heading, extra]
   movers: Float32Array;
@@ -377,7 +380,8 @@ export type SimEvent =
   | { type: 'accident'; unitId: number }
   | { type: 'contractOffer'; offerId: number }
   | { type: 'reputationWarning'; value: number; monthsLow: number }  // 0 = baru turun, n = pengingat bulan ke-n
-  | { type: 'weatherChanged'; state: 'calm' | 'rain' | 'storm' }
+  | { type: 'weatherChanged'; state: 'calm' | 'rain' | 'windy' | 'storm' }
+  | { type: 'weatherWarning'; state: WeatherState; windMs: number; at: number }  // warnAheadH sebelum cuaca yang menghentikan crane
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number }      // untuk suara
   | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
@@ -469,7 +473,7 @@ function step(w: World, dt: number) {
 
 Urutan sistem di `step()` tetap dan tercatat di sini. Jangan diubah tanpa alasan, karena urutan memengaruhi hasil.
 
-Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan. `units` (Tugas 17) juga berjalan di sana, sebelum alat dev. Urutan yang sudah ada di kode: `ships`, `tugs`, `units`, `jobs`, `cranes`, (alat dev), `vehicles`, `yard`, `gate`, `deliveries`, `contracts`, `maintenance`, `economy`, `reputation`.
+Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan. `units` (Tugas 17) juga berjalan di sana, sebelum alat dev. Perintah pemain diterapkan di antara dua langkah (`commands.ts`). Urutan yang sudah ada di kode: `weather`, `ships`, `tugs`, `units`, `jobs`, `cranes`, (alat dev), `vehicles`, `yard`, `gate`, `deliveries`, `contracts`, `maintenance`, `economy`, `reputation`.
 
 ### Kehalusan gerak di layar
 
@@ -484,6 +488,8 @@ Snapshot datang 20 kali per detik, sementara layar menggambar 60 kali per detik.
 ### Random yang bisa diulang
 
 Semua angka acak di sim memakai `sim/rng.ts` dengan seed (contoh algoritma: mulberry32). **Dilarang** memakai `Math.random()` di `sim/`. State RNG ikut di-save, sehingga game yang di-load berjalan persis sama, dan bug bisa direproduksi.
+
+Cuaca memakai aliran angka acaknya sendiri (`world.weatherRng`, seed = `weatherSeed(seed)`, state-nya di-save di `weather.rngState`). Akibatnya seed yang sama selalu memberi cuaca yang sama apa pun yang dilakukan pemain, dan cuaca tidak menggeser angka acak sistem lain.
 
 ---
 
@@ -699,6 +705,21 @@ Aturannya di GDD 2.3, 2.4, dan 5.5.4. Kodenya di `sim/systems/reputation.ts`, di
 5. **Tampilan.** Layar **Game baru** (`ui/panels/NewGameScreen.tsx`) muncul saat halaman dibuka: pilih lokasi (Surabaya; Batam menunggu petanya di Tugas 28) dan mode, lalu `startSim`. `?perf=1` langsung mulai di Sandbox. Bar atas menampilkan reputasi (merah bila rendah di Career, tooltip berisi tanggal izin dicabut) dan uang "Tak terbatas" di Sandbox. `ui/hud/ReputationAlert.tsx` menampilkan peringatan dan pengingat sampai ditutup. `ui/panels/GameOverScreen.tsx` menampilkan alasan kalah dan tombol Game baru. `FullState.reputationRules` membawa `warnBelow` dan `loseAfterMonths` untuk teks UI.
 6. **Test.** `sim/systems/reputation.test.ts` (poin tiap jenis kejadian, tiap catatan dihitung sekali, batas 0..100, peringatan, pengingat bulanan, kalah setelah 3 bulan, rentetan putus saat reputasi naik, perintah ditolak setelah kalah, bangkrut, Sandbox tanpa kalah, uang Sandbox tidak berubah tetapi tercatat, beli tanpa uang di Sandbox), `shared/time.test.ts` (`addGameMonths`), `sim/systems/contracts.test.ts` (kapal yang pergi menurunkan reputasi), `sim/save/serialize.test.ts` (save versi 13 dan migrasi dari versi 12). Dunia test `seaWorld` di `sim/testing/terminal.ts` memakai Career supaya uang bergerak.
 
+### Cuaca (Tugas 24)
+
+Aturannya di GDD 5.5 dan 6.2. Kodenya di `sim/systems/weather.ts`, dipanggil paling awal di `stepWorld`, jadi angin langkah itu sudah berlaku untuk tugboat dan crane. Angka di `rules.json weather`. Angka acak lewat `world.weatherRng` (bagian 6).
+
+1. **Keadaan.** Cuaca datang per periode: `calm` (cerah), `rain` (hujan), `windy` (angin kencang), `storm` (badai). Tiap periode punya angin (`windMs`, bilangan bulat m/s, diacak dalam rentang `windMs` keadaannya) dan lama (`durationH` musim itu, dibulatkan ke menit). `WeatherNow` (`world.weather`): `state`, `windMs`, `since`, `until`, `next` (`WeatherSpell`), `warned`.
+2. **Periode berikutnya.** `rollSpell` diundi begitu periode dimulai, memakai musim pada waktu mulainya: musim hujan bila bulan game ada di `wetMonths` (November sampai April), selain itu kemarau. Bobot `next` per musim menentukan keadaan berikutnya. Keadaan yang tidak ada di daftar tidak pernah menyusul: badai tidak datang langsung dari cerah (hanya setelah hujan atau angin kencang), dan setelah badai tidak langsung cerah. Selama `calmStartH` jam game pertama tidak ada angin kencang atau badai. Game baru mulai cerah (`newWeather`). Dengan angka sekarang, badai di musim hujan datang sekitar tiap 4 hari game (crane berhenti sekitar 6% waktu), dan di kemarau sekitar tiap 6 minggu.
+3. **Peringatan.** Karena periode berikutnya sudah diketahui, `weatherWarning` dikirim sekali, `warnAheadH` jam sebelum periode yang anginnya menghentikan crane (tidak dikirim bila crane sudah berhenti). `weatherChanged` dikirim saat keadaan berganti.
+4. **Efek.**
+   - Angin di atas `craneMaxWindMs`: HMC menyelesaikan gerak angkat yang sedang berjalan dan menurunkan container yang sedang dipegangnya, lalu tidak memulai apa pun dan tidak bergeser sampai angin reda (`cranes.ts`). Waktu itu tidak dihitung sebagai jam kerja crane (KPI). `jobs.ts` tidak memulai job bongkar atau muat baru, jadi truk tidak dikirim menunggu di bawah crane yang diam. `workHeld` memberi alasannya.
+   - Angin di atas `tugSlowWindMs`: tugboat dan kapal yang ditariknya berlayar dengan `tugSlowFactor` kecepatan biasa.
+   - Angin di atas `tugMaxWindMs`: tarikan tidak dimulai (jemput atau antar keluar). Tugboat yang sudah sampai menunggu di samping kapal, dan tarikan yang sedang berjalan diteruskan pelan-pelan. Kapal angkut alat tidak mulai sandar (`deliveries.ts`). `dispatchTug` tetap boleh.
+5. **SLA dan reputasi.** `Ship.weatherS` menjumlahkan waktu kapal tertahan cuaca: di anchorage saat tarikan tidak boleh dimulai, atau sandar saat crane berhenti (bila masih ada pekerjaan) atau tarikan tidak boleh dimulai (bila sudah selesai). Kapal angkut alat tidak dihitung. Waktu ini tetap masuk `waitedS` dan berth time seperti biasa, jadi badai bisa membuat kontrak `late` dan reputasi turun (Tugas 23). `ContractRecord.weatherS` mencatatnya agar pemain tahu penyebabnya.
+6. **Tampilan.** `Snapshot.weather` dan `FullState.weather` (`WeatherView`): keadaan, angin, `until`, `cranesStopped`, `towsStopped`, `tugsSlowed`, dan `forecast` (hanya dalam jendela peringatan). `FullState.weatherRules` membawa batas angin untuk teks. Bar atas menampilkan cuaca dan angin (oranye saat ada yang berhenti, tooltip berisi prakiraan dan batas). `ui/hud/WeatherAlert.tsx` menampilkan peringatan sebelum dan selama cuaca yang menghentikan kerja, sampai ditutup. Panel kapal menampilkan "Tertahan cuaca" dan pesan saat tugboat menunggu angin reda. Riwayat kontrak menampilkan waktu tertahan cuaca. `render/weather.ts` menggelapkan langit dan kabut tepi peta serta meredupkan matahari, lalu menambahkan garis hujan sederhana di depan kamera (mati di mode desain). `weatherWarning` memakai slot suara `ui_notify`. Tombol dev "Badai 1 jam lagi" mengirim `devStormSoon`.
+7. **Test.** `sim/systems/weather.test.ts` (musim, peluang per musim dengan seed tetap, tidak ada badai langsung dari cerah, rentang angin dan lama, awal game tenang, seed sama memberi cuaca sama tanpa menyentuh RNG utama, peringatan dan perubahan, waktu tertahan), `tests/weatherFlow.test.ts` (crane berhenti setelah menurunkan container lalu lanjut, tugboat melambat dan menunggu badai reda, kontrak terlambat karena badai dengan `weatherS` dan reputasi turun, save dan load di tengah badai), `render/weather.test.ts`, `sim/save/serialize.test.ts` (save versi 14 dan migrasi dari versi 13). Test lain aman dari badai karena `calmStartH`. Untuk mengatur cuaca di test, pakai `setWeather` di `sim/testing/terminal.ts`.
+
 ---
 
 ## 9. Skema data JSON
@@ -885,7 +906,7 @@ Aturan tumpukan:
 
 - `shipping-lines.json` (version 2): `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`), `importTeu` dan `exportTeu` (rentang TEU bongkar dan muat per kunjungan di tawarannya, Tugas 21).
 - `prices.json` (version 3, Tugas 20 sampai 22): semua harga dan tarif dalam Rupiah: `startingMoney`, `buildCost` (per m²), `equipment` (per id alat: `price`, `opCostPerHour`, `servicePrice`, `repairPrice`), `tariffs` (`stevedoringPerBox` per ukuran, `storagePerTeuDay`, `storageFreeDays`, `berthPerMeterHour`), `contracts` (`rateFactor`: rentang pengali tarif bongkar muat per tawaran, `latePenaltyPerHour`: denda per jam lewat SLA, `missPenaltyPerTeu`: denda per TEU bila kapal pergi), `maintenance` (`costAgeFactor`: servis dan perbaikan makin mahal seiring umur, `accidentFine`: denda pemerintah per kecelakaan kerja). Lihat bagian 8, Ekonomi, Kontrak, dan Perawatan.
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `contracts` (Tugas 21: `shipClassId`, `firstOfferH`, `offerGapH`, `offerGapJitter`, `maxOpenOffers`, `offerValidH`, `arriveAfterH`, `devArriveAfterH`, `exportsBeforeH`, `slaWaitH`, `slaBerthBaseH`, `slaBerthPerTeuH`, lihat bagian 8, Kontrak), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus), `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang), dan `maintenance` (Tugas 22: `wearPerHour`, `agingPerDay`, `ageWearFactor`, `serviceAgeLoss`, `serviceH`, `repairH`, `accidentRepairH`, `breakdownPerHour` dan `accidentPerHour` (`new`, `worn`), `ageRiskFactor`, lihat bagian 8, Perawatan), dan `reputation` (Tugas 23: `start`, `contractMet`, `contractLate`, `contractMissed`, `breakdown`, `accident`, `warnBelow`, `loseAfterMonths`, lihat bagian 8, Reputasi dan mode). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `contracts` (Tugas 21: `shipClassId`, `firstOfferH`, `offerGapH`, `offerGapJitter`, `maxOpenOffers`, `offerValidH`, `arriveAfterH`, `devArriveAfterH`, `exportsBeforeH`, `slaWaitH`, `slaBerthBaseH`, `slaBerthPerTeuH`, lihat bagian 8, Kontrak), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus), `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang), `maintenance` (Tugas 22: `wearPerHour`, `agingPerDay`, `ageWearFactor`, `serviceAgeLoss`, `serviceH`, `repairH`, `accidentRepairH`, `breakdownPerHour` dan `accidentPerHour` (`new`, `worn`), `ageRiskFactor`, lihat bagian 8, Perawatan), `reputation` (Tugas 23: `start`, `contractMet`, `contractLate`, `contractMissed`, `breakdown`, `accident`, `warnBelow`, `loseAfterMonths`, lihat bagian 8, Reputasi dan mode), dan `weather` (Tugas 24: `wetMonths`, `calmStartH`, `windMs` per keadaan, `wet` dan `dry` masing-masing berisi `durationH` per keadaan dan bobot `next`, `warnAheadH`, `craneMaxWindMs`, `tugSlowWindMs`, `tugSlowFactor`, `tugMaxWindMs`, lihat bagian 8, Cuaca). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -932,7 +953,11 @@ MVP: save ke file lokal dan load dari file lokal.
   "jobs": [ /* antrean tugas pindah container */ ],
   "visits": [ /* KPI kunjungan kapal yang sudah selesai */ ],
   "incidents": [ /* kerusakan dan kecelakaan kerja alat (Tugas 22) */ ],
-  "weather": { "state": "calm", "until": 1240000 }
+  "weather": {                        // cuaca sekarang, periode berikutnya, state RNG cuaca (Tugas 24)
+    "state": "rain", "windMs": 9, "since": 1200000, "until": 1240000,
+    "next": { "state": "storm", "windMs": 27, "durationS": 14400 },
+    "warned": false, "rngState": 123456789
+  }
 }
 ```
 
@@ -949,7 +974,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19); 10 = `economy.ledger` (buku besar harian per jenis) dan `economy.opCostDue` (Tugas 20); 11 = `contracts` (`offers`, `active`, `history`, `nextOfferAt`; save lama mendapat tawaran pertama satu jam game setelah load) dan jenis buku besar `penalty` (Tugas 21); 12 = `incidents` (kerusakan dan kecelakaan), unit boleh punya `serviceAsked`, `serviceUntil`, `fault`, `riskS`, dan jenis buku besar `maintenance` dan `repair` (Tugas 22); 13 = `reputation.lowSince` dan `reputation.warnedMonths` (rentetan reputasi rendah di Career) dan `gameOver` (Tugas 23; save lama mendapat reputasi 50, karena sebelumnya nilainya hanya placeholder 0). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19); 10 = `economy.ledger` (buku besar harian per jenis) dan `economy.opCostDue` (Tugas 20); 11 = `contracts` (`offers`, `active`, `history`, `nextOfferAt`; save lama mendapat tawaran pertama satu jam game setelah load) dan jenis buku besar `penalty` (Tugas 21); 12 = `incidents` (kerusakan dan kecelakaan), unit boleh punya `serviceAsked`, `serviceUntil`, `fault`, `riskS`, dan jenis buku besar `maintenance` dan `repair` (Tugas 22); 13 = `reputation.lowSince` dan `reputation.warnedMonths` (rentetan reputasi rendah di Career) dan `gameOver` (Tugas 23; save lama mendapat reputasi 50, karena sebelumnya nilainya hanya placeholder 0); 14 = `weather` (dengan `next`, `warned`, dan `rngState` cuaca), kapal boleh punya `weatherS`, dan catatan kontrak punya `weatherS` (Tugas 24; save lama mendapat cuaca cerah 6 jam game lalu hujan, RNG cuaca dari seed, dan `weatherS` 0 di riwayat). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

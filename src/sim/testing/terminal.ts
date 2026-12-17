@@ -19,6 +19,7 @@ import type {
   Unit,
   UnitPost,
   Vec2,
+  WeatherState,
   YardBlockShape,
 } from '../../shared/types';
 import rules from '../../data/rules.json';
@@ -237,4 +238,19 @@ export function berthedShip(w: World, teu: number): Ship {
   const ship = incomingShip(w, teu);
   fetchShip(w, ship);
   return ship;
+}
+
+/**
+ * Sets the weather from now for `hours` game hours (wind in m/s), then a
+ * clear spell of a day. No warning is pending.
+ */
+export function setWeather(w: World, state: WeatherState, windMs: number, hours: number): void {
+  w.weather = {
+    state,
+    windMs,
+    since: w.gameTime,
+    until: w.gameTime + Math.round(hours * 3600),
+    next: { state: 'calm', windMs: 3, durationS: 24 * 3600 },
+    warned: true,
+  };
 }

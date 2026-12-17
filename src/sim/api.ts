@@ -22,6 +22,7 @@ import { financeView } from './systems/economy';
 import { licenseRevokeAt } from './systems/reputation';
 import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
+import { weatherView } from './systems/weather';
 import { createWorld, type World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -100,6 +101,8 @@ export function createSimApi(): SimApi {
         licenseRevokeAt: licenseRevokeAt(w),
         gameOver: w.gameOver,
         reputationRules: rules.reputation,
+        weather: weatherView(w),
+        weatherRules: rules.weather,
         shippingLines: lines.lines,
         buildRules: BUILD_RULES,
         shipClasses: ships.classes,

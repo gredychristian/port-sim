@@ -1,6 +1,7 @@
 // Top bar of the HUD: game date and clock, money (short, in rupiah;
 // "Tak terbatas" in Sandbox), the reputation (red while it is low in
-// Career, with the date the license goes), the speed buttons, a warning when trucks cannot reach some places (no road),
+// Career, with the date the license goes), the weather (red while it stops
+// the cranes or the tugboats), the speed buttons, a warning when trucks cannot reach some places (no road),
 // the contract screen (with the number of offers waiting), the equipment
 // screen (buy and post equipment), the maintenance screen (with the number
 // of broken units), the finance screen, and the switch between the 3D view
@@ -14,6 +15,7 @@ import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/ti
 import { formatMoney, formatMoneyShort } from '../../shared/units';
 import { toggleDesignMode } from '../design';
 import { useGameStore } from '../store';
+import { WEATHER_ICON, WEATHER_LABEL, stoppedText } from '../weather';
 
 const SPEEDS: { speed: Speed; label: string; title: string }[] = [
   { speed: 0, label: '❚❚', title: 'Pause (Spasi)' },
@@ -59,6 +61,8 @@ export function TopBar() {
   const sandbox = useGameStore((s) => s.mode === 'sandbox');
   const reputation = useGameStore((s) => s.reputation);
   const revokeAt = useGameStore((s) => s.licenseRevokeAt);
+  const weather = useGameStore((s) => s.weather);
+  const weatherRules = useGameStore((s) => s.weatherRules);
   const designMode = useGameStore((s) => s.designMode);
   const pathWarnings = useGameStore((s) => s.pathWarnings.length);
   const equipmentOpen = useGameStore((s) => s.equipmentOpen);
@@ -77,6 +81,24 @@ export function TopBar() {
     : sandbox
       ? 'Reputasi (0 sampai 100). Sandbox: tidak bisa kalah.'
       : 'Reputasi (0 sampai 100). Naik dari kontrak tepat SLA, turun karena keterlambatan, kapal pergi, kerusakan, dan kecelakaan.';
+  const weatherStops = weather !== null && (weather.cranesStopped || weather.towsStopped);
+  const weatherTitle =
+    weather && weatherRules && startDate
+      ? [
+          `${WEATHER_LABEL[weather.state]}, angin ${weather.windMs} m/s, perkiraan sampai ${formatGameClock(gameTimeToDate(weather.until, startDate))}.`,
+          weatherStops
+            ? `Sekarang ${stoppedText(weather.cranesStopped, weather.towsStopped)}.`
+            : weather.tugsSlowed
+              ? 'Tugboat melambat.'
+              : '',
+          weather.forecast
+            ? `Berikutnya: ${WEATHER_LABEL[weather.forecast.state].toLowerCase()}, angin ${weather.forecast.windMs} m/s, mulai ${formatGameClock(gameTimeToDate(weather.forecast.at, startDate))}.`
+            : '',
+          `HMC berhenti bila angin di atas ${weatherRules.craneMaxWindMs} m/s. Tugboat melambat di atas ${weatherRules.tugSlowWindMs} m/s dan tidak menarik kapal di atas ${weatherRules.tugMaxWindMs} m/s. Badai lebih sering di musim hujan (November sampai April).`,
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : 'Cuaca';
 
   return (
     <div className="topbar">
@@ -99,6 +121,14 @@ export function TopBar() {
       >
         Reputasi {Math.round(reputation)}
       </div>
+      {weather && (
+        <div
+          className={weatherStops ? 'topbar-weather stopped' : 'topbar-weather'}
+          title={weatherTitle}
+        >
+          {WEATHER_ICON[weather.state]} {WEATHER_LABEL[weather.state]} · {weather.windMs} m/s
+        </div>
+      )}
       <div className="topbar-speed" role="group" aria-label="Kecepatan">
         {SPEEDS.map((s) => (
           <button

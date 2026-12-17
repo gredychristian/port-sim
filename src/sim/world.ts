@@ -3,8 +3,8 @@
 // vehicles on it, containers, yard blocks, ships, units (the equipment the
 // player owns), equipment orders, the job queue, the KPI of the finished
 // ship visits, the ledger, the contracts, the equipment incidents
-// (breakdowns, accidents), and the reputation with the Career lose state;
-// later tasks add weather and so on.
+// (breakdowns, accidents), the reputation with the Career lose state, and
+// the weather with its own random numbers.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
@@ -23,6 +23,7 @@ import type {
   ShipVisit,
   Structure,
   Unit,
+  WeatherNow,
   YardBlock,
 } from '../shared/types';
 import rulesJson from '../data/rules.json';
@@ -32,6 +33,7 @@ import type { PerfState } from './perf';
 import { PRICES } from './prices';
 import { Rng } from './rng';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
+import { newWeather, weatherSeed } from './systems/weather';
 
 const rules: RulesData = rulesJson;
 
@@ -55,6 +57,8 @@ export interface World {
   reputationLowSince: number | null; // Career: gameTime it went below warnBelow; null while not low
   reputationWarnedMonths: number; // Career: monthly reminders sent since reputationLowSince
   gameOver: GameOverReason | null; // Career: the game was lost (bankrupt, or license revoked)
+  weather: WeatherNow; // the weather now and the next spell (systems/weather.ts)
+  weatherRng: Rng; // the weather's own random numbers, seeded from the seed (saved with the weather)
   nextId: number; // single counter for every object ID
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot
@@ -82,6 +86,8 @@ export interface World {
 
 export function createWorld(opts: { mapId: string; mode: GameMode; seed: number }): World {
   const roadGraph = buildRoadGraph([], [], 0);
+  const weatherRng = new Rng(weatherSeed(opts.seed));
+  const weather = newWeather(weatherRng);
   return {
     mapId: opts.mapId,
     map: getMapPreset(opts.mapId),
@@ -99,6 +105,8 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     reputationLowSince: null,
     reputationWarnedMonths: 0,
     gameOver: null,
+    weather,
+    weatherRng,
     nextId: 1,
     structures: [],
     structuresChanged: false,

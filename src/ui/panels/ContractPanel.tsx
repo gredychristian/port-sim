@@ -245,6 +245,14 @@ export function ContractPanel() {
                   {r.outcome !== 'missed' && (
                     <div className="equipment-muted">Sandar {formatDuration(r.berthS)}</div>
                   )}
+                  {r.weatherS > 0 && (
+                    <div
+                      className="equipment-muted"
+                      title="Waktu kapal tertahan cuaca. Tetap dihitung ke SLA."
+                    >
+                      Tertahan cuaca {formatDuration(r.weatherS)}
+                    </div>
+                  )}
                 </td>
                 <td className="equipment-number">
                   {r.penalty > 0 ? `Denda ${formatMoney(r.penalty)}` : 'Tanpa denda'}

@@ -5,6 +5,7 @@ import { DevPanel } from './hud/DevPanel';
 import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
 import { TopBar } from './hud/TopBar';
+import { WeatherAlert } from './hud/WeatherAlert';
 import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
 import { EquipmentPanel } from './panels/EquipmentPanel';
@@ -27,7 +28,10 @@ export function App() {
   return (
     <>
       <TopBar />
-      <ReputationAlert />
+      <div className="hud-alerts">
+        <ReputationAlert />
+        <WeatherAlert />
+      </div>
       {designMode && <DesignPanel />}
       <ContractPanel />
       <EquipmentPanel />

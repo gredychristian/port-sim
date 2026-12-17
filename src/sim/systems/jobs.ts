@@ -83,6 +83,7 @@ import type { ShipWork } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { startNode } from './units';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
+import { cranesStopped } from './weather';
 import { blockWorks, blocksFor, chooseStack, laneSpot, yardShapeOf } from './yard';
 
 const rules: RulesData = rulesJson;
@@ -430,8 +431,12 @@ function dropExports(w: World): void {
 export function jobs(w: World): void {
   if (w.jobs.length === 0) return;
   dropExports(w);
-  startDischarges(w);
-  startLoads(w);
+  // Wind over the cranes' limit (systems/weather.ts): no new crane work
+  // starts, so no truck is sent to wait under a crane that stands still.
+  if (!cranesStopped(w)) {
+    startDischarges(w);
+    startLoads(w);
+  }
   // The roads just changed: the vehicles system maps the vehicles onto the
   // new graph first (this step), so their goals mean something again.
   if (w.traffic.graph !== w.roadGraph) return;
@@ -659,6 +664,9 @@ export function workHeld(w: World, ship: Ship): string | null {
   const cranes = cranesOn(w, quay.id);
   if (cranes.length === 0) return 'Belum ada HMC yang ditugaskan di dermaga ini.';
   if (cranes.every(isDown)) return 'Semua HMC di dermaga ini sedang rusak atau diservis.';
+  if (cranesStopped(w)) {
+    return `Angin ${w.weather.windMs} m/s di atas batas aman: HMC berhenti sampai angin reda.`;
+  }
   const trucks = poolTrucks(w);
   if (trucks.length === 0) return 'Belum ada truk terminal yang ditugaskan ke pool.';
   if (trucks.every(isDown)) return 'Semua truk terminal sedang rusak atau diservis.';

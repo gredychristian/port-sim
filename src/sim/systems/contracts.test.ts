@@ -259,6 +259,7 @@ describe('SLA and penalties', () => {
         berthS: 2 * H,
         waitOverS: 0,
         berthOverS: 0,
+        weatherS: 0,
         penalty: 0,
         closedAt: w.gameTime,
       },
@@ -315,6 +316,7 @@ describe('SLA and penalties', () => {
         berthS: 0,
         waitOverS: 0,
         berthOverS: 0,
+        weatherS: 0,
         penalty: 0,
         closedAt: i,
       });

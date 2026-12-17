@@ -296,6 +296,7 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
       leftAngry: s.leftAngry ?? false,
       tugComing: s.tugId !== undefined,
       waitedS: s.waitedS ?? null,
+      weatherS: s.weatherS ?? 0,
       berthId: s.berthId ?? null,
       imports: onBoard.get(s.id) ?? 0,
       exports: exports.get(s.id) ?? 0,

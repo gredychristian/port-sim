@@ -3,6 +3,7 @@ import type { Unit } from '../../shared/types';
 import { stepWorld } from '../clock';
 import { yardBlocksOf } from '../build';
 import { acceptContract, makeOffer } from '../systems/contracts';
+import { weatherSeed } from '../systems/weather';
 import { createWorld, type World } from '../world';
 import { SAVE_FORMAT, SAVE_VERSION, loadWorld, parseSave, saveWorld } from './serialize';
 
@@ -550,6 +551,7 @@ describe('contracts in the save (version 11)', () => {
       berthS: 50_000,
       waitOverS: 1_200,
       berthOverS: 0,
+      weatherS: 5_400,
       penalty: 15_000_000,
       closedAt: 400,
     });
@@ -737,5 +739,81 @@ describe('reputation and game over in the save (version 13)', () => {
     expect(bad((d) => (d.reputation.warnedMonths = -1))).toThrow('"reputation.warnedMonths"');
     expect(bad((d) => (d.gameOver = 'bored'))).toThrow('"gameOver"');
     expect(bad((d) => delete d.gameOver)).toThrow('"gameOver"');
+  });
+});
+
+describe('weather in the save (version 14)', () => {
+  /** playedWorld in a storm warned about, a ship held by it, and a contract record with weather time. */
+  function stormWorld(): World {
+    const w = playedWorld();
+    w.weather = {
+      state: 'storm',
+      windMs: 27,
+      since: 100,
+      until: 9_000,
+      next: { state: 'rain', windMs: 8, durationS: 7_200 },
+      warned: true,
+    };
+    for (let i = 0; i < 5; i++) w.weatherRng.next();
+    w.contracts.history.push({
+      id: 77,
+      lineId: 'lembayung',
+      shipName: 'MV Badai',
+      shipId: 78,
+      outcome: 'late',
+      waitedS: 20_000,
+      berthS: 30_000,
+      waitOverS: 5_600,
+      berthOverS: 0,
+      weatherS: 14_400,
+      penalty: 10_000_000,
+      closedAt: 300,
+    });
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with the weather and its random numbers', () => {
+    const w = stormWorld();
+    const first = saveWorld(w, SAVED_AT);
+    expect(JSON.parse(first).weather).toEqual({
+      ...w.weather,
+      rngState: w.weatherRng.getState(),
+    });
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.weather).toEqual(w.weather);
+    expect(loaded.weatherRng.next()).toBe(w.weatherRng.next());
+    expect(loaded.contracts.history.at(-1)!.weatherS).toBe(14_400);
+  });
+
+  it('loads a version 13 save (before weather) clear, with no weather time in the records', () => {
+    const v13 = JSON.parse(saveWorld(stormWorld(), SAVED_AT));
+    delete v13.weather;
+    for (const r of v13.contracts.history) delete r.weatherS;
+    v13.version = 13;
+    const loaded = loadWorld(JSON.stringify(v13));
+    expect(loaded.weather).toMatchObject({
+      state: 'calm',
+      since: loaded.gameTime,
+      until: loaded.gameTime + 6 * 3600,
+      warned: false,
+    });
+    expect(loaded.weatherRng.getState()).toBe(weatherSeed(12345)); // from the seed, as a new game
+    expect(loaded.contracts.history.every((r) => r.weatherS === 0)).toBe(true);
+  });
+
+  it('names a wrong weather field', () => {
+    const data = JSON.parse(saveWorld(stormWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.weather.state = 'snow'))).toThrow('"weather.state"');
+    expect(bad((d) => (d.weather.windMs = 2.5))).toThrow('"weather.windMs"');
+    expect(bad((d) => (d.weather.next.durationS = 0))).toThrow('"weather.next.durationS"');
+    expect(bad((d) => delete d.weather.rngState)).toThrow('"weather.rngState"');
+    expect(bad((d) => delete d.weather)).toThrow('"weather"');
+    expect(bad((d) => (d.contracts.history.at(-1).weatherS = -1))).toThrow('.weatherS"');
   });
 });

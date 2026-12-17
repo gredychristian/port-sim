@@ -9,9 +9,10 @@
 // queue, the KPI of the finished ship visits, the ledger with the
 // running cost not paid yet, the contracts (offers, accepted, closed,
 // and when the next offer comes), the equipment incidents (breakdowns,
-// work accidents), the reputation with its low streak, and whether the
-// Career game was lost. Later tasks add weather and so on (raise
-// SAVE_VERSION and add a migration when they do). Vehicles are not saved: a land unit on its way,
+// work accidents), the reputation with its low streak, whether the
+// Career game was lost, and the weather with the state of its own random
+// numbers. Later tasks add more (raise SAVE_VERSION and add a migration
+// when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
@@ -48,6 +49,9 @@ import type {
   UnitPost,
   UnitState,
   Vec2,
+  WeatherNow,
+  WeatherSpell,
+  WeatherState,
   YardStack,
 } from '../../shared/types';
 import { yardBlocksOf } from '../build';
@@ -60,7 +64,10 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
+
+/** The saved weather: the weather now and the state of its own random numbers. */
+export type WeatherSave = WeatherNow & { rngState: number };
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -79,6 +86,7 @@ export interface SaveData {
   economy: { money: number; ledger: LedgerEntry[]; opCostDue: number }; // ledger, opCostDue since 10
   reputation: ReputationState; // lowSince, warnedMonths since 13
   gameOver: GameOverReason | null; // since version 13
+  weather: WeatherSave; // since version 14
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
   ships: Ship[]; // since version 5
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
@@ -116,6 +124,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
       warnedMonths: w.reputationWarnedMonths,
     },
     gameOver: w.gameOver,
+    weather: checkWeather({ ...w.weather, rngState: w.weatherRng.getState() }),
     structures: w.structures,
     // Through the load checks: the fields come out in the order of their
     // type, whatever order the sim set them in, so save, load, and save
@@ -152,6 +161,9 @@ export function loadWorld(json: string): World {
   w.reputationLowSince = data.reputation.lowSince;
   w.reputationWarnedMonths = data.reputation.warnedMonths;
   w.gameOver = data.gameOver;
+  const { rngState: weatherRngState, ...weather } = data.weather;
+  w.weather = weather;
+  w.weatherRng = new Rng(weatherRngState);
   w.structures = data.structures;
   w.ships = data.ships;
   w.units = data.units;
@@ -249,6 +261,7 @@ function check(s: RawSave): SaveData {
     economy: { money, ledger, opCostDue },
     reputation: { value: rep, lowSince, warnedMonths },
     gameOver,
+    weather: checkWeather(s.weather),
     structures: Array.isArray(s.structures)
       ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
       : bad('structures'),
@@ -272,6 +285,31 @@ function check(s: RawSave): SaveData {
     incidents: Array.isArray(s.incidents)
       ? s.incidents.map((v, i) => checkIncident(v, `incidents[${i}]`))
       : bad('incidents'),
+  };
+}
+
+const WEATHER_STATES: readonly WeatherState[] = ['calm', 'rain', 'windy', 'storm'];
+
+/** Checks the saved weather and copies its known fields, in the order of its type. */
+function checkWeather(v: unknown): WeatherSave {
+  const { bad, whole } = fieldChecks('weather');
+  if (!isObject(v)) return bad('');
+  const state = (n: unknown, name: string): WeatherState =>
+    WEATHER_STATES.includes(n as WeatherState) ? (n as WeatherState) : bad(name);
+  const next = isObject(v.next) ? v.next : bad('.next');
+  const spell: WeatherSpell = {
+    state: state(next.state, '.next.state'),
+    windMs: whole(next.windMs, '.next.windMs', 0),
+    durationS: whole(next.durationS, '.next.durationS', 1),
+  };
+  return {
+    state: state(v.state, '.state'),
+    windMs: whole(v.windMs, '.windMs', 0),
+    since: whole(v.since, '.since', 0),
+    until: whole(v.until, '.until', 0),
+    next: spell,
+    warned: typeof v.warned === 'boolean' ? v.warned : bad('.warned'),
+    rngState: whole(v.rngState, '.rngState', 0),
   };
 }
 
@@ -391,6 +429,7 @@ function checkContractRecord(v: unknown, field: string): ContractRecord {
     berthS: whole(v.berthS, '.berthS', 0),
     waitOverS: whole(v.waitOverS, '.waitOverS', 0),
     berthOverS: whole(v.berthOverS, '.berthOverS', 0),
+    weatherS: whole(v.weatherS, '.weatherS', 0),
     penalty: whole(v.penalty, '.penalty', 0),
     closedAt: whole(v.closedAt, '.closedAt', 0),
   };
@@ -666,6 +705,7 @@ function checkShip(v: unknown, field: string): Ship {
   if (v.berthAtM !== undefined) ship.berthAtM = num(v.berthAtM, '.berthAtM');
   if (v.berthedSince !== undefined) ship.berthedSince = whole(v.berthedSince, '.berthedSince', 0);
   if (v.tugId !== undefined) ship.tugId = whole(v.tugId, '.tugId', 1);
+  if (v.weatherS !== undefined) ship.weatherS = whole(v.weatherS, '.weatherS', 0);
   if (v.cargo !== undefined) {
     const c = isObject(v.cargo) ? v.cargo : bad('.cargo');
     ship.cargo = {

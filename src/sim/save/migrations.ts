@@ -5,6 +5,8 @@
 // save into a version n + 1 save. Loading an old save runs them in order,
 // so a version 1 save goes 1 -> 2 -> 3 ... until it reaches SAVE_VERSION.
 
+import { weatherSeed } from '../systems/weather';
+
 /** A parsed save file before it is checked: plain JSON data. */
 export type RawSave = Record<string, unknown>;
 
@@ -66,6 +68,36 @@ export const migrations: Record<number, Migration> = {
     reputation: { value: 50, lowSince: null, warnedMonths: 0 },
     gameOver: null,
   }),
+  // Version 14 (Task 24, weather): the weather now, the next spell, and
+  // the weather's own random numbers; ships may carry the time the weather
+  // held them, and contract records that time. Older saves had no weather:
+  // a clear spell of 6 game hours from loading, then rain, the random
+  // numbers from the seed as in a new game. Their records: no weather time.
+  13: (s) => {
+    const now = s.gameTime as number;
+    // A broken contracts part is left as it is: the load check names it.
+    const contracts = s.contracts as Record<string, unknown> | undefined;
+    const history = contracts?.history;
+    return {
+      ...s,
+      version: 14,
+      contracts: Array.isArray(history)
+        ? {
+            ...contracts,
+            history: history.map((r: unknown) => ({ ...(r as object), weatherS: 0 })),
+          }
+        : s.contracts,
+      weather: {
+        state: 'calm',
+        windMs: 3,
+        since: now,
+        until: now + 6 * 3600,
+        next: { state: 'rain', windMs: 6, durationS: 3 * 3600 },
+        warned: false,
+        rngState: weatherSeed(s.seed as number),
+      },
+    };
+  },
 };
 
 /** Runs the migrations from the save's version up to target. */

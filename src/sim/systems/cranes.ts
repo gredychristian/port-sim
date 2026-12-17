@@ -23,6 +23,11 @@
 // (sim/kpi.ts). Cranes on one quay keep their distance and never pass each
 // other (sim/rail.ts). No random numbers here.
 //
+// Wind over the safe limit (systems/weather.ts, rules.json weather
+// craneMaxWindMs): a crane finishes the lift under way and puts down a
+// container it holds, but starts nothing else and does not move along the
+// quay until the wind drops. That time is not counted as crane work (KPI).
+//
 // Runs after the job queue, before the vehicles drive (docs/architecture.md section 6).
 import { angleToDir } from '../../shared/geometry';
 import type { Container, ContainerSize, Job, Unit, Vec2 } from '../../shared/types';
@@ -47,6 +52,7 @@ import type { World } from '../world';
 import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
 import { quayFrame, quayOf, type Quay } from './tugs';
+import { cranesStopped } from './weather';
 
 /** Room between a crane and the truck it serves, meters. */
 const TRUCK_GAP_M = 1;
@@ -200,7 +206,8 @@ function takeLoads(w: World, dt: number): void {
 
 /** One step of the crane system. */
 export function cranes(w: World, dt: number): void {
-  takeLoads(w, dt);
+  const stopped = cranesStopped(w);
+  if (!stopped) takeLoads(w, dt);
   let done: Job[] | null = null;
   for (const job of w.jobs) {
     if (job.stage !== 'quay' || job.craneId === undefined) continue;
@@ -208,6 +215,8 @@ export function cranes(w: World, dt: number): void {
     const c = w.containers.get(job.containerId);
     if (!crane || !c) continue;
     if (crane.jobId !== job.id) continue; // a load waiting for its turn
+    const holding = c.loc.at === 'unit' && c.loc.unitId === crane.id;
+    if (stopped && job.liftUntil === undefined && !holding) continue; // stands still in the wind
     addCraneTime(w, job.shipId, crane.id, dt);
     const goal = craneGoal(w, crane, job);
     if (!goal || !moveToward(crane, goal, speedMs(crane) * dt)) continue;

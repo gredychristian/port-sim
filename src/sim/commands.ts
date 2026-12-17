@@ -13,6 +13,7 @@
 //   assignUnit answer at once too (the equipment screen, the unit panel),
 //   and so do acceptContract and rejectContract (the contract screen), and
 //   scheduleService (the maintenance screen, the unit panel).
+// - Dev tools (dev server only) apply at once too.
 // A lost Career game (systems/reputation.ts) refuses every command: it
 // stays paused on the game over screen.
 import type { Command, CommandResult } from '../shared/protocol';
@@ -24,6 +25,7 @@ import { buyEquipment } from './systems/deliveries';
 import { devWearUnits, scheduleService } from './systems/maintenance';
 import { dispatchTug } from './systems/tugs';
 import { assignUnit } from './systems/units';
+import { devStormSoon } from './systems/weather';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -70,6 +72,10 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'devWearUnits':
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       devWearUnits(w);
+      return { ok: true };
+    case 'devStormSoon':
+      if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
+      devStormSoon(w);
       return { ok: true };
     case 'devOfferContract': {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };

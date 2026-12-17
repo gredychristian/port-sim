@@ -30,6 +30,7 @@ function closeContract(w: World, outcome: ContractOutcome): void {
     berthS: 0,
     waitOverS: 0,
     berthOverS: 0,
+    weatherS: 0,
     penalty: 0,
     closedAt: w.gameTime,
   });
