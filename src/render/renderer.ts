@@ -92,6 +92,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
+    if (s.yardBlocks) containers.setBlocks(s.yardBlocks);
     containers.applyChanges(s.containerChanges);
     if (s.structures) structures.setStructures(s.structures);
     if (s.pathWarnings) pathMarks.setWarnings(s.pathWarnings.map((w) => w.at));

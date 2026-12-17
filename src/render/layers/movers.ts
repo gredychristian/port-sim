@@ -10,14 +10,24 @@
 // parts of a kind sharing the same instance matrices. Models are built
 // along +x (forward) and turned by the heading. pick() finds the object
 // under the cursor (its id), so units can be selected.
+// A truck carrying a container (extra = its size, 20 or 40) is drawn with
+// a container box on top, in a plain container color.
 import * as THREE from 'three';
 import { MOVER_STRIDE, MoverKind } from '../../shared/protocol';
+import { CONTAINER_HEIGHT_M, CONTAINER_LENGTH_M, CONTAINER_WIDTH_M } from '../../shared/geometry';
 import { LAND_HEIGHT_M } from './terrain';
 
 // Sizes from equipment.json footprints (render may not import data/).
 // Stand-in truck: terminal tractor with a 40 ft chassis (GDD 7.1: yellow/orange).
 const TRUCK_SIZE = { length: 18, height: 3, width: 2.6 };
 const TRUCK_COLOR = 0xe8a33d;
+// Cargo owner's truck (rules.json gateTrucks, 17 m): blue cab, grey chassis.
+const OWNER_TRUCK = { length: 17, cab: 5, width: 2.5 };
+const OWNER_CAB_COLOR = 0x3f6fb5;
+const OWNER_CHASSIS_COLOR = 0x50555a;
+/** Height of a truck's deck, where a container stands. */
+const DECK_M: Record<number, number> = { [MoverKind.truck]: 3, [MoverKind.externalTruck]: 1.5 };
+const CARGO_COLOR = 0x9aa4ad; // container on a truck (its line color is not known here)
 // Tugboat (tug-asd-28): 28 x 10 m, red hull, white wheelhouse forward.
 const TUG_SIZE = { length: 28, width: 10 };
 const TUG_HULL_COLOR = 0xb3342b;
@@ -116,6 +126,23 @@ function looks(): Map<number, KindLook> {
     boxPart(1.6, 2, RTG_SIZE.width + 1.2, { x: halfL - 1, y: h, z: 0 }, RTG_COLOR),
     boxPart(RTG_SIZE.length - 2, 2, 4, { x: 0, y: h - 1, z: 0 }, RTG_SILL_COLOR), // trolley
   ];
+  const ownerChassis = OWNER_TRUCK.length - OWNER_TRUCK.cab;
+  const owner = [
+    boxPart(
+      OWNER_TRUCK.cab,
+      3.2,
+      OWNER_TRUCK.width,
+      { x: OWNER_TRUCK.length / 2 - OWNER_TRUCK.cab / 2, y: 1.6 },
+      OWNER_CAB_COLOR,
+    ),
+    boxPart(
+      ownerChassis,
+      0.6,
+      OWNER_TRUCK.width,
+      { x: -OWNER_TRUCK.length / 2 + ownerChassis / 2, y: 1.2 },
+      OWNER_CHASSIS_COLOR,
+    ),
+  ];
   const make = (baseY: number, parts: ReturnType<typeof boxPart>[]): KindLook => ({
     baseY,
     count: 0,
@@ -128,6 +155,7 @@ function looks(): Map<number, KindLook> {
     [MoverKind.reachStacker, make(LAND_HEIGHT_M, rs)],
     [MoverKind.hmc, make(LAND_HEIGHT_M, hmc)],
     [MoverKind.rtg, make(LAND_HEIGHT_M, rtg)],
+    [MoverKind.externalTruck, make(LAND_HEIGHT_M, owner)],
   ]);
 }
 
@@ -143,6 +171,24 @@ export function createMoverLayer(): MoverLayer {
   const group = new THREE.Group();
   group.name = 'movers';
   for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
+
+  // Containers on trucks: one mesh per size, filled each frame.
+  const cargoMaterial = new THREE.MeshLambertMaterial({ color: CARGO_COLOR });
+  const cargo = new Map(
+    ([20, 40] as const).map((size) => {
+      const geometry = new THREE.BoxGeometry(
+        CONTAINER_LENGTH_M[size],
+        CONTAINER_HEIGHT_M,
+        CONTAINER_WIDTH_M,
+      );
+      geometry.translate(0, CONTAINER_HEIGHT_M / 2, 0);
+      const mesh = newMesh(geometry, cargoMaterial, 16);
+      group.add(mesh);
+      return [size as number, { geometry, mesh }];
+    }),
+  );
+  const cargoMatrix = new THREE.Matrix4();
+  const cargoPos = new THREE.Vector3();
 
   let prev: Frame | null = null;
   let cur: Frame | null = null;
@@ -192,6 +238,23 @@ export function createMoverLayer(): MoverLayer {
       const t = prev ? Math.min(1, Math.max(0, (nowMs - cur.timeMs) / interval)) : 1;
       const d = cur.data;
       const next = new Map<number, number>(); // kind -> next instance index
+      // Room for the containers on trucks.
+      const loaded = new Map<number, number>(); // size -> trucks carrying one
+      for (let o = 0; o < d.length; o += MOVER_STRIDE) {
+        if (DECK_M[d[o + 1]!] !== undefined && cargo.has(d[o + 5]!)) {
+          loaded.set(d[o + 5]!, (loaded.get(d[o + 5]!) ?? 0) + 1);
+        }
+      }
+      for (const [size, c] of cargo) {
+        const n = loaded.get(size) ?? 0;
+        if (n > c.mesh.instanceMatrix.count) {
+          group.remove(c.mesh);
+          c.mesh.dispose();
+          c.mesh = newMesh(c.geometry, cargoMaterial, n * 2);
+          group.add(c.mesh);
+        }
+        c.mesh.count = 0;
+      }
       for (let o = 0; o < d.length; o += MOVER_STRIDE) {
         const k = kinds.get(d[o + 1]!);
         if (!k) continue;
@@ -212,7 +275,15 @@ export function createMoverLayer(): MoverLayer {
         next.set(d[o + 1]!, i + 1);
         k.ids[i] = d[o]!;
         for (const part of k.parts) part.mesh.setMatrixAt(i, matrix);
+        const deck = DECK_M[d[o + 1]!];
+        const box = cargo.get(d[o + 5]!);
+        if (deck !== undefined && box) {
+          cargoPos.set(x, k.baseY + deck, z);
+          cargoMatrix.compose(cargoPos, rot, one);
+          box.mesh.setMatrixAt(box.mesh.count++, cargoMatrix);
+        }
       }
+      for (const c of cargo.values()) c.mesh.instanceMatrix.needsUpdate = true;
       for (const k of kinds.values()) {
         k.ids.length = k.count;
         for (const part of k.parts) part.mesh.instanceMatrix.needsUpdate = true;

@@ -111,7 +111,13 @@ export interface ShipView {
   tugComing: boolean; // a tugboat is on its way to it or tows it
   waitedS: number | null; // game seconds it waited at anchor before a tugboat took it (SLA); null = not yet
   berthId: number | null; // the quay it is towed to or lies at
-  berthDoneAt: number | null; // gameTime it asks to be taken out (temporary timer); null = not berthed
+  /** Import containers still on board (discharged when berthed, systems/jobs.ts). */
+  imports: number;
+  /**
+   * Berthed with containers still on board: why the unloading cannot go on
+   * (no HMC at the quay, no truck, no yard room). null = nothing holds it.
+   */
+  workHeld: string | null;
   /** A carrier bringing bought equipment: what is still on board. null = an ordinary ship. */
   cargo: { equipmentId: string; count: number } | null;
 }
@@ -160,7 +166,14 @@ export const MoverKind = {
   reachStacker: 3,
   hmc: 4,
   rtg: 5,
+  externalTruck: 6, // a cargo owner's truck, through the gate (Task 18)
 } as const;
+
+/**
+ * Value of `extra` in Snapshot.movers for trucks (terminal and external):
+ * the size of the container on it (20 or 40), 0 = empty.
+ */
+export type TruckLoad = 0 | 20 | 40;
 
 export interface Snapshot {
   step: number; // last sim step number
@@ -176,6 +189,8 @@ export interface Snapshot {
   // All structures, but only when they changed since the previous snapshot
   // (there are few, and they change rarely). null = no change.
   structures: Structure[] | null;
+  // The yard blocks (slot grids) of those structures, sent with them. null = no change.
+  yardBlocks: YardBlock[] | null;
   // All path warnings, but only when they changed. null = no change.
   pathWarnings: PathWarning[] | null;
   // The player's equipment and orders, but only when they changed. null = no change.

@@ -1,7 +1,7 @@
-// System: the terminal gate (GDD 3.3 and 3.5.4.1). For now: bought
-// equipment that comes by road (equipment.json delivery.by "road") drives
-// in from the city. The external trucks of the cargo owners come with
-// Task 18.
+// System: the terminal gate (GDD 3.3 and 3.5.4.1). Bought equipment that
+// comes by road (equipment.json delivery.by "road") drives in from the
+// city, and so do the cargo owners' trucks that pick up import containers
+// (Task 18, systems/jobs.ts).
 //
 // When batches of a road order are due (systems/deliveries.ts), their
 // units come one at a time: at most one new vehicle per step, when there
@@ -11,11 +11,15 @@
 // it in the gate. On a map without city roads, units appear right in the
 // gate. With no usable gate the units wait at the dealer (OrderView.held).
 //
+// A cargo owner's truck comes the same way, one per step at most, when its
+// pickup job is due (startAt) and no unit came in this step. It is a
+// vehicle only (EXTERNAL_TRUCK_ID), not a unit; the job drives it on.
+//
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import { mapHasCityRoads, reachable, targetNode } from '../../shared/roadGraph';
 import type { EquipmentOrder, GateShape, RulesData, Structure, Unit } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
-import { equipmentItem } from '../equipment';
+import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import type { World } from '../world';
 import { dueUnits } from './deliveries';
@@ -81,10 +85,13 @@ function newUnit(id: number, order: EquipmentOrder, at: Unit['pos'], heading: nu
   };
 }
 
-/** One step of the gate: at most one unit from the dealer comes in. */
+/** One step of the gate: at most one unit from the dealer, or one cargo owner's truck, comes in. */
 export function gate(w: World): void {
   const order = w.orders.find((o) => comesByRoad(o) && o.sent < dueUnits(w, o));
-  if (!order) return;
+  if (!order) {
+    ownerTruck(w);
+    return;
+  }
   const entry = dealerEntry(w);
   if (typeof entry === 'string') return;
   let unit: Unit;
@@ -97,4 +104,28 @@ export function gate(w: World): void {
   }
   w.units.push(unit); // the newest id: units stay in id order
   order.sent++;
+}
+
+/** The cargo owner's truck of the first pickup that is due comes in from the city. */
+function ownerTruck(w: World): void {
+  const job = w.jobs.find(
+    (j) => j.stage === 'waiting' && j.startAt !== undefined && j.startAt <= w.gameTime,
+  );
+  if (!job) return;
+  const entry = dealerEntry(w);
+  if (typeof entry === 'string') return;
+  if (entry.start === null) {
+    // It appears right in the gate.
+    job.truckId = w.nextId++;
+    job.truckPos = { ...entry.gate.center };
+    job.truckHeading = entry.gate.rotation;
+    job.passedGate = true;
+  } else {
+    const v = spawnVehicle(w, EXTERNAL_TRUCK_ID, entry.start, entry.goal);
+    if (!v) return; // no room on the road yet
+    job.truckId = v.id;
+    job.truckPos = { ...v.pos };
+    job.truckHeading = v.heading;
+  }
+  job.stage = 'toBlock';
 }

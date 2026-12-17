@@ -42,7 +42,7 @@ function statusText(s: ShipView): string {
       return 'Ditarik tugboat ke dermaga';
     case 'berthed':
       if (s.tugComing) return 'Tugboat datang untuk mengantar keluar';
-      return 'Sandar di dermaga';
+      return s.imports > 0 ? 'Sandar, sedang dibongkar' : 'Sandar di dermaga';
     case 'departing':
       if (s.leftAngry) return 'Pergi ke pelabuhan lain (terlalu lama menunggu)';
       return s.tugComing ? 'Diantar tugboat keluar' : 'Berangkat';
@@ -64,7 +64,6 @@ export function ShipPanel() {
   if (!ship) return null;
 
   const left = ship.leaveAt !== null ? ship.leaveAt - gameTime : null;
-  const done = ship.berthDoneAt !== null ? ship.berthDoneAt - gameTime : null;
   const canDispatch = ship.state === 'anchored' && !ship.tugComing && !ship.cargo;
   const dispatch = async () => {
     if (busy) return;
@@ -135,13 +134,20 @@ export function ShipPanel() {
             <dd>#{ship.berthId}</dd>
           </>
         )}
-        {done !== null && (
+        {!ship.cargo && ship.state !== 'departing' && (
+          <>
+            <dt>Container bongkar</dt>
+            <dd>{ship.imports > 0 ? `${ship.imports} di kapal` : 'Selesai'}</dd>
+          </>
+        )}
+        {ship.state === 'berthed' && ship.imports === 0 && !ship.cargo && !ship.tugComing && (
           <>
             <dt>Keluar</dt>
-            <dd>{done > 0 ? `dalam ${formatDuration(done)}` : 'menunggu tugboat'}</dd>
+            <dd>menunggu tugboat</dd>
           </>
         )}
       </dl>
+      {ship.workHeld && <div className="ship-panel-warning">{ship.workHeld}</div>}
       {canDispatch && (
         <button
           type="button"

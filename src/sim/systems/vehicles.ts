@@ -41,7 +41,7 @@ import type { RoadGraph } from '../../shared/roadGraph';
 import type { RectShape, RulesData, Vec2 } from '../../shared/types';
 import { kmhToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
-import { equipmentItem, moverKindOf } from '../equipment';
+import { EXTERNAL_TRUCK_ID, equipmentItem, moverKindOf } from '../equipment';
 import { RouteCache, findRoute, type Route } from '../nav/astar';
 import { Reservations, type Movement } from '../nav/reservations';
 import type { World } from '../world';
@@ -119,8 +119,12 @@ export function createTraffic(graph: RoadGraph): TrafficState {
   };
 }
 
-/** Length and top speed of a vehicle kind from equipment.json. */
+/** Length and top speed of a vehicle kind: from equipment.json, or rules.json gateTrucks. */
 export function vehicleSpec(equipmentId: string): { lengthM: number; topSpeedMs: number } {
+  if (equipmentId === EXTERNAL_TRUCK_ID) {
+    const t = rules.gateTrucks;
+    return { lengthM: t.lengthM, topSpeedMs: kmhToMs(t.maxSpeedKmh) };
+  }
   const item = equipmentItem(equipmentId);
   const kmh = item?.specs.maxSpeedKmh;
   if (!item || !kmh) throw new Error(`equipment.json: no vehicle "${equipmentId}"`);
@@ -637,8 +641,11 @@ function nearestNode(g: RoadGraph, p: Vec2): number | null {
 
 // ---- For the snapshot ----
 
-/** Vehicles for Snapshot.movers: [id, kind, x, z, heading, speed m/s] each. */
-export function vehicleMovers(w: World): Float32Array {
+/**
+ * Vehicles for Snapshot.movers: [id, kind, x, z, heading, load] each,
+ * load = the size of the container a truck carries (TruckLoad), 0 = none.
+ */
+export function vehicleMovers(w: World, loads: ReadonlyMap<number, number>): Float32Array {
   const out = new Float32Array(w.vehicles.length * MOVER_STRIDE);
   w.vehicles.forEach((v, i) => {
     const o = i * MOVER_STRIDE;
@@ -647,7 +654,7 @@ export function vehicleMovers(w: World): Float32Array {
     out[o + 2] = v.pos.x;
     out[o + 3] = v.pos.z;
     out[o + 4] = v.heading;
-    out[o + 5] = v.speedMs;
+    out[o + 5] = loads.get(v.id) ?? 0;
   });
   return out;
 }

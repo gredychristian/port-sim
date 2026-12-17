@@ -9,7 +9,8 @@ import { applyCommand } from '../commands';
 import { loadWorld, saveWorld } from '../save/serialize';
 import { createWorld, type World } from '../world';
 import { MAX_ANCHOR_WAIT_S, shipViews, spawnShip } from './ships';
-import { TEMP_BERTH_S, addTug, chooseBerth, dispatchTug, tugBase, tugHome } from './tugs';
+import { shipWork } from './jobs';
+import { addTug, chooseBerth, dispatchTug, tugBase, tugHome } from './tugs';
 
 // COAST_MAP (land x 0..2000, z -2000..0; along the east coast 13 m deep
 // north of z = -1000, 8 m south of it) with a lane and an anchorage.
@@ -193,7 +194,11 @@ describe('a visit with a tugboat', () => {
 
     runUntil(w, () => w.gameTime >= 3600); // one hour at anchor
     expect(applyCommand(w, { type: 'dispatchTug', shipId: ship.id }).ok).toBe(true);
-    expect(shipViews(w)[0]).toMatchObject({ tugComing: true, leaveAt: null, berthId: quayId });
+    expect(shipViews(w, shipWork(w))[0]).toMatchObject({
+      tugComing: true,
+      leaveAt: null,
+      berthId: quayId,
+    });
 
     runUntil(w, () => ship.state === 'towing');
     // The wait at anchor is kept for the SLA; the anchor spot is free again.
@@ -210,14 +215,10 @@ describe('a visit with a tugboat', () => {
     expect(ship.tugId).toBeUndefined();
     expect(t.tugTask).toBeUndefined();
 
-    runUntil(w, () => t.state === 'idle');
-    expect(t.pos).toEqual(home);
-
-    // After the berth time it asks for the tugboat by itself and leaves.
-    const berthedAt = ship.berthedSince!;
-    runUntil(w, () => ship.tugId !== undefined);
-    // In the step that started at berthedAt + TEMP_BERTH_S (gameTime goes up at its end).
-    expect(w.gameTime - berthedAt).toBe(TEMP_BERTH_S + 1);
+    // It has no containers on board: done at once, it asks for the
+    // tugboat by itself (free again, on its way home) and leaves.
+    expect(runUntil(w, () => ship.tugId !== undefined)).toBe(1);
+    expect(t.tugTask).toEqual({ kind: 'escort', shipId: ship.id });
     runUntil(w, () => ship.state === 'departing' && ship.tugId === undefined);
     expect(ship.berthId).toBeUndefined();
     // Let go at the base, then it sails out on its own and leaves the map.

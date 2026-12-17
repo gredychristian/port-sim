@@ -12,11 +12,12 @@
 // 1. fetch: it sails to the ship; then it tows the ship (state towing)
 //    out in front of the quay, and pushes it sideways against the quay.
 //    The ship is berthed; the tugboat goes back to its base.
-// 2. After rules.json ships.tempBerthH at the quay (temporary: Task 18
-//    ends a visit when the containers are done), the ship asks for an idle
-//    tugboat by itself. escort: the tugboat sails to it, pulls it off the
-//    quay, tows it to the end of the shipping lane and lets it go
-//    (departing); the ship sails out on its own (systems/ships.ts).
+//    Its import containers join the job queue (sim/cargo.ts queueDischarge).
+// 2. Once its containers are off (none left on board or in a crane's
+//    hands, systems/jobs.ts), the ship asks for an idle tugboat by itself.
+//    escort: the tugboat sails to it, pulls it off the quay, tows it to
+//    the end of the shipping lane and lets it go (departing); the ship
+//    sails out on its own (systems/ships.ts).
 //
 // The base is the last point of the shipping lane outside the anchorage.
 // Idle tugboats wait there side by side, each at its own place (by id).
@@ -27,7 +28,6 @@
 // No random numbers here.
 import { MOVER_STRIDE, MoverKind, type CommandResult } from '../../shared/protocol';
 import { berthPieces, berthStartM, quayFront } from '../../shared/berth';
-import { SECONDS_PER_HOUR } from '../../shared/time';
 import type {
   EquipmentData,
   EquipmentItem,
@@ -44,6 +44,7 @@ import type {
 import { knotsToMs } from '../../shared/units';
 import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
+import { queueDischarge, shipsAtWork } from '../cargo';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
 
@@ -52,9 +53,6 @@ const equipment = equipmentJson as EquipmentData;
 
 /** The tugboat the dev tool gives for free (devAddTug). */
 export const TUG_EQUIPMENT_ID = 'tug-asd-28';
-
-/** How long a ship stays at the quay before it asks to be taken out, game seconds. */
-export const TEMP_BERTH_S = rules.ships.tempBerthH * SECONDS_PER_HOUR;
 
 const TUG_ITEMS: ReadonlyMap<string, EquipmentItem> = new Map(
   equipment.items.filter((i) => i.kind === 'tug').map((i) => [i.id, i]),
@@ -346,9 +344,11 @@ function goHome(w: World, tug: Unit): void {
 export function tugs(w: World, dt: number): void {
   // A ship done at the quay asks for a free tugboat, in id order (not a
   // carrier: it leaves on its own, systems/deliveries.ts).
+  let atWork: Set<number> | null = null;
   for (const ship of w.ships) {
     if (ship.state !== 'berthed' || ship.tugId !== undefined || ship.cargo) continue;
-    if (w.gameTime - (ship.berthedSince ?? w.gameTime) < TEMP_BERTH_S) continue;
+    atWork ??= shipsAtWork(w);
+    if (atWork.has(ship.id)) continue;
     const tug = nearestFreeTug(w, ship.pos);
     const cls = shipClassOf(ship.classId);
     if (!tug || !cls) continue;
@@ -452,6 +452,7 @@ function finishTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     ship.state = 'berthed';
     ship.berthedSince = w.gameTime;
     w.events.push({ type: 'shipBerthed', shipId: ship.id });
+    queueDischarge(w, ship);
   } else {
     // Let go at the end of the lane: it sails out on its own.
     delete ship.berthId;

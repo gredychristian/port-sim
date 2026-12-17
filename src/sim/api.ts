@@ -15,6 +15,7 @@ import { perfShuffle, setupPerf } from './perf';
 import { loadWorld, saveWorld } from './save/serialize';
 import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
+import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { createWorld, type World } from './world';
 
@@ -107,7 +108,7 @@ export function createSimApi(): SimApi {
         pathWarnings: w.pathWarnings,
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
-        ships: shipViews(w),
+        ships: shipViews(w, shipWork(w)),
         fleet: fleetView(w),
       };
     },

@@ -5,6 +5,7 @@ import rules from '../../data/rules.json';
 import { stepWorld } from '../clock';
 import { createWorld, type World } from '../world';
 import { MAX_ANCHOR_WAIT_S, anchorSpots, freeAnchorSpot, shipViews, spawnShip } from './ships';
+import { shipWork } from './jobs';
 
 // Sea map with a lane from the north edge down to an anchorage.
 const MAP: MapPreset = {
@@ -124,7 +125,7 @@ describe('ships', () => {
     runUntil(w, () => w.gameTime > since + MAX_ANCHOR_WAIT_S, 100_000);
     expect(w.gameTime - since).toBe(MAX_ANCHOR_WAIT_S + 1);
     expect(ship.state).toBe('anchored');
-    expect(shipViews(w)[0]!.leaveAt).toBe(since + MAX_ANCHOR_WAIT_S);
+    expect(shipViews(w, shipWork(w))[0]!.leaveAt).toBe(since + MAX_ANCHOR_WAIT_S);
     expect(eventsOf(w, 'shipLeftAngry')).toHaveLength(0);
 
     // One second more and it gives up.
@@ -133,7 +134,7 @@ describe('ships', () => {
     expect(ship.leftAngry).toBe(true);
     expect(ship.anchorSpot).toBeUndefined();
     expect(eventsOf(w, 'shipLeftAngry')).toEqual([{ type: 'shipLeftAngry', shipId: ship.id }]);
-    expect(shipViews(w)[0]!.leaveAt).toBeNull();
+    expect(shipViews(w, shipWork(w))[0]!.leaveAt).toBeNull();
   });
 
   it('sails back out to the map edge and leaves the game', () => {

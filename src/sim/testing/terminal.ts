@@ -13,12 +13,19 @@ import type {
   MapPreset,
   QuayShape,
   RoadShape,
+  Ship,
   StructureShape,
+  Unit,
+  UnitPost,
+  Vec2,
   YardBlockShape,
 } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
 import { stepWorld } from '../clock';
+import { loadImports } from '../cargo';
+import { spawnShip } from '../systems/ships';
+import { addTug, dispatchTug } from '../systems/tugs';
 import { createWorld, type World } from '../world';
 
 export const TERMINAL_MAP: MapPreset = {
@@ -133,4 +140,60 @@ export function runUntil(w: World, done: () => boolean, limit = 200_000): number
 /** Steps until gameTime reaches t. */
 export function runTo(w: World, t: number): void {
   while (w.gameTime < t) stepWorld(w);
+}
+
+/** A unit that has arrived and is posted (or not), idle where it stands. */
+export function addUnit(w: World, equipmentId: string, pos: Vec2, post?: UnitPost): Unit {
+  const u: Unit = {
+    id: w.nextId++,
+    equipmentId,
+    state: 'idle',
+    pos: { ...pos },
+    heading: 0,
+    condition: 1,
+    hoursUsed: 0,
+    boughtAt: 0,
+  };
+  if (post) u.post = post;
+  w.units.push(u);
+  return u;
+}
+
+/**
+ * The terminal with equipment at work: an HMC on the quay, a reach
+ * stacker in the yard, and `trucks` terminal trucks in the pool (at the gate).
+ */
+export function equippedTerminal(
+  trucks = 1,
+): Terminal & { hmc: Unit; stacker: Unit; trucks: Unit[] } {
+  const t = terminal();
+  const hmc = addUnit(t.w, 'hmc-lhm-420', QUAY.center, { at: 'quay', quayId: t.quayId });
+  hmc.heading = QUAY.rotation;
+  const stacker = addUnit(t.w, 'reach-stacker-45', YARD.center, { at: 'yard', blockId: t.yardId });
+  const list = Array.from({ length: trucks }, () =>
+    addUnit(t.w, 'terminal-truck', GATE.center, { at: 'pool' }),
+  );
+  return { ...t, hmc, stacker, trucks: list };
+}
+
+/**
+ * A feeder with teu TEU of import containers, fetched by a tugboat and
+ * berthed at the terminal's quay. Returns the ship once it is berthed.
+ */
+export function berthedShip(w: World, teu: number): Ship {
+  const ship = spawnShip(w, {
+    classId: 'feeder-1700',
+    lineId: 'lembayung',
+    name: 'MV Uji',
+    contractId: 0,
+  });
+  if (typeof ship === 'string') throw new Error(ship);
+  loadImports(w, ship, teu);
+  const tug = addTug(w);
+  if (typeof tug === 'string') throw new Error(tug);
+  runUntil(w, () => ship.state === 'anchored');
+  const sent = dispatchTug(w, ship.id);
+  if (!sent.ok) throw new Error(sent.reason);
+  runUntil(w, () => ship.state === 'berthed');
+  return ship;
 }

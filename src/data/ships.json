@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "carrier": {
     "id": "heavy-lift-carrier",
     "name": "Kapal angkut berat",
@@ -8,7 +8,11 @@
     "draftM": 7,
     "capacityTeu": 0,
     "serviceSpeedKn": 14,
-    "approachSpeedKn": 5
+    "approachSpeedKn": 5,
+    "bays": 0,
+    "rows": 0,
+    "tiersBelow": 0,
+    "tiersAbove": 0
   },
   "classes": [
     {
@@ -19,7 +23,11 @@
       "draftM": 9,
       "capacityTeu": 1700,
       "serviceSpeedKn": 15,
-      "approachSpeedKn": 6
+      "approachSpeedKn": 6,
+      "bays": 18,
+      "rows": 10,
+      "tiersBelow": 4,
+      "tiersAbove": 5
     },
     {
       "id": "panamax-4500",
@@ -29,7 +37,11 @@
       "draftM": 12,
       "capacityTeu": 4500,
       "serviceSpeedKn": 21,
-      "approachSpeedKn": 6
+      "approachSpeedKn": 6,
+      "bays": 36,
+      "rows": 13,
+      "tiersBelow": 7,
+      "tiersAbove": 6
     },
     {
       "id": "neo-panamax-13000",
@@ -39,7 +51,11 @@
       "draftM": 15,
       "capacityTeu": 13000,
       "serviceSpeedKn": 22,
-      "approachSpeedKn": 6
+      "approachSpeedKn": 6,
+      "bays": 44,
+      "rows": 19,
+      "tiersBelow": 9,
+      "tiersAbove": 8
     },
     {
       "id": "ulcv-24000",
@@ -49,7 +65,11 @@
       "draftM": 16,
       "capacityTeu": 24000,
       "serviceSpeedKn": 22,
-      "approachSpeedKn": 6
+      "approachSpeedKn": 6,
+      "bays": 48,
+      "rows": 24,
+      "tiersBelow": 11,
+      "tiersAbove": 10
     }
   ],
   "names": [

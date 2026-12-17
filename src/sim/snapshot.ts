@@ -4,6 +4,7 @@ import { equipmentItem } from './equipment';
 import { perfMovers } from './perf';
 import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
+import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
 import { unitMovers } from './systems/units';
@@ -50,6 +51,7 @@ export function buildSnapshot(w: World): Snapshot {
   const events = w.events;
   const containerChanges = w.containerChanges;
   const structures = w.structuresChanged ? w.structures : null;
+  const yardBlocks = w.structuresChanged ? w.yardBlocks : null;
   const pathWarnings = w.pathWarningsChanged ? w.pathWarnings : null;
   w.events = [];
   w.containerChanges = [];
@@ -67,9 +69,10 @@ export function buildSnapshot(w: World): Snapshot {
     money: w.money,
     reputation: w.reputation,
     movers: movers(w),
-    ships: shipViews(w),
+    ships: shipViews(w, shipWork(w)),
     containerChanges,
     structures,
+    yardBlocks,
     pathWarnings,
     fleet: fleetChanged ? fleet : null,
     events,
@@ -78,14 +81,17 @@ export function buildSnapshot(w: World): Snapshot {
 
 /**
  * All moving objects: the perf test trucks (?perf=1), the vehicles (land
- * units on the road among them), the land units standing still, and the
- * tugboats.
+ * units and cargo owners' trucks on the road among them), the land units
+ * standing still, the cargo owners' trucks standing still, and the
+ * tugboats. Trucks carry the size of their container in `extra`.
  */
 function movers(w: World): Float32Array {
+  const loads = truckLoads(w);
   const parts = [
     w.perf ? perfMovers(w) : null,
-    vehicleMovers(w),
-    unitMovers(w),
+    vehicleMovers(w, loads),
+    unitMovers(w, loads),
+    ownerTruckMovers(w, loads),
     tugMovers(w),
   ].filter((p): p is Float32Array => p !== null && p.length > 0);
   if (parts.length === 1) return parts[0]!;

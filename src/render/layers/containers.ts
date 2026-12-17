@@ -133,6 +133,8 @@ class InstancePool {
 export interface ContainerLayer {
   object: THREE.Object3D;
   reset(full: FullState): void;
+  /** The yard blocks changed (built, demolished, use changed): redraw the containers in them. */
+  setBlocks(blocks: YardBlock[]): void;
   applyChanges(changes: ContainerChange[]): void;
   /** Id of the nearest container hit by the ray, or null. */
   pick(raycaster: THREE.Raycaster): number | null;
@@ -175,7 +177,8 @@ export function createContainerLayer(): ContainerLayer {
   function place(c: Container, loc: ContainerLoc): void {
     const pool = pools[c.size];
     const block = loc.at === 'yard' ? blocks.get(loc.blockId) : undefined;
-    // Containers on ships, cranes, and trucks are drawn by later tasks.
+    // Containers on trucks are drawn by the movers layer (a box on the
+    // truck). Those on ships and in a crane's hands are not drawn yet.
     if (loc.at !== 'yard' || !block) {
       pool.remove(c.id);
       return;
@@ -203,6 +206,12 @@ export function createContainerLayer(): ContainerLayer {
         containers.set(c.id, c);
         place(c, c.loc);
       }
+    },
+
+    setBlocks(list) {
+      blocks.clear();
+      for (const b of list) blocks.set(b.id, b);
+      for (const c of containers.values()) if (c.loc.at === 'yard') place(c, c.loc);
     },
 
     applyChanges(changes) {

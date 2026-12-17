@@ -139,6 +139,54 @@ export interface EquipmentOrder {
   sent: number; // units already on their way: through the gate, on a carrier, or sailing in
 }
 
+/**
+ * What a job does with its container (GDD 3.6.3, systems/jobs.ts):
+ * discharge = from a berthed ship to a stack in an import yard block;
+ * pickup = from the yard onto the cargo owner's truck, out through the gate.
+ */
+export type JobKind = 'discharge' | 'pickup';
+
+/**
+ * Where a job is:
+ * quay = an HMC takes the container off the ship; a terminal truck comes under it;
+ * toYard = on the terminal truck, driving to the yard block;
+ * yard = the truck stands in the block's drive lane; yard equipment lifts;
+ * waiting = in the yard until the cargo owner's truck sets off (startAt);
+ * toBlock = that truck drives in through the gate to the block;
+ * out = on that truck, driving out through the gate.
+ */
+export type JobStage = 'quay' | 'toYard' | 'yard' | 'waiting' | 'toBlock' | 'out';
+
+/** One stack in a yard block: a bay and a row (the tier is the top of the stack). */
+export interface YardStack {
+  blockId: number;
+  bay: number;
+  row: number;
+}
+
+/** One container move in the job queue (runtime state, saved). */
+export interface Job {
+  id: number;
+  kind: JobKind;
+  containerId: number;
+  stage: JobStage;
+  shipId?: number; // discharge: the ship it comes off
+  craneId?: number; // discharge: the HMC
+  /** discharge: the terminal truck (a unit); pickup: the cargo owner's truck (a vehicle id). */
+  truckId?: number;
+  /** The truck stands at its service spot (under the crane, in the block's drive lane). */
+  truckParked?: boolean;
+  /** pickup: where the cargo owner's truck is (it is not a unit), and its heading. */
+  truckPos?: Vec2;
+  truckHeading?: number;
+  passedGate?: boolean; // pickup: the cargo owner's truck went through the gate this way
+  yardUnitId?: number; // the RTG or reach stacker
+  to?: YardStack; // discharge: the stack it goes to, kept for it
+  rehandleTo?: YardStack; // pickup: a container on top of it is moved here first
+  startAt?: number; // pickup: gameTime the cargo owner's truck sets off
+  liftUntil?: number; // gameTime the crane or yard machine finishes its lift
+}
+
 export type WeatherState = 'calm' | 'rain' | 'storm';
 
 /**
@@ -199,6 +247,46 @@ export interface RulesData {
   ships: ShipRules;
   tugs: TugRules;
   deliveries: DeliveryRules;
+  imports: ImportRules;
+  jobs: JobRules;
+  gateTrucks: GateTruckRules;
+}
+
+/** A range of numbers, min and max included. */
+export interface NumberRange {
+  min: number;
+  max: number;
+}
+
+/** Import containers (GDD 3.3, rules.json imports). */
+export interface ImportRules {
+  /** TEU on board a dev ship (devSpawnShip), until contracts set the numbers (Task 21). */
+  debugShipTeu: number;
+  /** Part of the containers that are high cube, 0..1. */
+  highCubeShare: number;
+  /** Gross weight of a 20 ft container, tons. */
+  weight20T: NumberRange;
+  /** Gross weight of a 40 ft container, tons. */
+  weight40T: NumberRange;
+  /** Game hours an import container stays in the yard before its owner's truck comes. */
+  dwellH: NumberRange;
+}
+
+/** The job queue (GDD 3.6.3, rules.json jobs). */
+export interface JobRules {
+  /**
+   * Room kept between two cranes on one quay, or two yard machines in one
+   * block, as they move along it (meters).
+   */
+  unitGapM: number;
+  /** A vehicle with no route tries again this often (game seconds). */
+  retryS: number;
+}
+
+/** The cargo owners' trucks that come through the gate (rules.json gateTrucks). */
+export interface GateTruckRules {
+  lengthM: number;
+  maxSpeedKmh: number;
 }
 
 /** Bought equipment on its way (GDD 3.5.4, rules.json deliveries). */
@@ -229,11 +317,6 @@ export interface ShipRules {
   berthGapM: number;
   /** A towed ship turns in toward its berth from this far out from the quay front, meters. */
   approachOffsetM: number;
-  /**
-   * How long a ship stays at the quay, game hours. Temporary: from Task 18
-   * on, a ship leaves when its containers are unloaded and loaded.
-   */
-  tempBerthH: number;
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
@@ -370,6 +453,15 @@ export interface ShipClass {
   capacityTeu: number;
   serviceSpeedKn: number; // on the open sea and the shipping lane
   approachSpeedKn: number; // towed by a tugboat, between the anchorage and the quay
+  /**
+   * Container grid on board (sim/cargo.ts): bays of 20 ft from the bow
+   * (a 40 ft container takes two, from an even bay), rows across, and
+   * tiers below and above deck (tier 1 = bottom). 0 for the carrier.
+   */
+  bays: number;
+  rows: number;
+  tiersBelow: number;
+  tiersAbove: number;
 }
 
 export interface ShipsData {

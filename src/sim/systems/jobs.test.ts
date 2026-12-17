@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { applyCommand } from '../commands';
+import {
+  GATE,
+  QUAY,
+  addUnit,
+  berthedShip,
+  equippedTerminal,
+  runTo,
+  runUntil,
+  terminal,
+} from '../testing/terminal';
+import { dischargeHeld } from './jobs';
+
+describe('job queue', () => {
+  it('gives the job to the free truck nearest to the quay', () => {
+    const { w, trucks } = equippedTerminal(1);
+    const far = trucks[0]!;
+    const near = addUnit(
+      w,
+      'terminal-truck',
+      { x: QUAY.center.x - 20, z: QUAY.center.z },
+      {
+        at: 'pool',
+      },
+    );
+    berthedShip(w, 1);
+    runUntil(w, () => w.jobs[0]!.truckId !== undefined);
+    expect(w.jobs[0]!.truckId).toBe(near.id);
+    expect(near.state).toBe('working');
+    expect(far.state).toBe('idle');
+  });
+
+  it('takes containers off the top of each stack first', () => {
+    const { w } = equippedTerminal(2);
+    berthedShip(w, 200); // high enough to stack on board
+    const lifted: number[] = [];
+    runUntil(
+      w,
+      () => {
+        for (const j of w.jobs) {
+          const c = w.containers.get(j.containerId)!;
+          if (j.craneId === undefined || lifted.includes(c.id) || c.loc.at !== 'ship') continue;
+          lifted.push(c.id);
+          // Nothing above it on board.
+          const above = [...w.containers.values()].filter(
+            (o) =>
+              o.loc.at === 'ship' &&
+              c.loc.at === 'ship' &&
+              o.loc.bay === c.loc.bay &&
+              o.loc.row === c.loc.row &&
+              o.loc.tier > c.loc.tier,
+          );
+          expect(above).toEqual([]);
+        }
+        return lifted.length >= 10;
+      },
+      400_000,
+    );
+  });
+
+  it('holds the unloading, with the reason, until there is equipment', () => {
+    const { w, quayId, yardId } = terminal();
+    const ship = berthedShip(w, 4);
+    expect(dischargeHeld(w, ship)).toBe('Belum ada HMC yang ditugaskan di dermaga ini.');
+    addUnit(w, 'hmc-lhm-420', QUAY.center, { at: 'quay', quayId });
+    expect(dischargeHeld(w, ship)).toBe('Belum ada truk terminal yang ditugaskan ke pool.');
+    const truck = addUnit(w, 'terminal-truck', GATE.center, { at: 'pool' });
+    expect(dischargeHeld(w, ship)).toContain('Belum ada container yard impor');
+    runTo(w, w.gameTime + 600);
+    expect(w.jobs.every((j) => j.craneId === undefined)).toBe(true);
+    expect(truck.state).toBe('idle');
+    expect(ship.state).toBe('berthed'); // it does not leave with containers on board
+
+    addUnit(w, 'reach-stacker-45', { x: 1000, z: -1025 }, { at: 'yard', blockId: yardId });
+    expect(dischargeHeld(w, ship)).toBeNull();
+    runUntil(w, () => truck.state === 'working');
+  });
+
+  it('a unit at work cannot be posted elsewhere', () => {
+    const { w, trucks } = equippedTerminal(1);
+    berthedShip(w, 1);
+    runUntil(w, () => trucks[0]!.state === 'working');
+    const r = applyCommand(w, { type: 'assignUnit', unitId: trucks[0]!.id, post: { at: 'pool' } });
+    expect(r).toEqual({
+      ok: false,
+      reason: 'Alat ini sedang bekerja. Tunggu sampai tugasnya selesai.',
+    });
+  });
+});

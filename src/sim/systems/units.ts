@@ -10,8 +10,10 @@
 //   nearest gate trucks can use. Parked there, it has been delivered.
 // - traveling: to its post (UnitPost), chosen by the player with
 //   assignUnit: an HMC to a quay, an RTG or reach stacker to a container
-//   yard. A terminal truck joins the terminal's pool where it stands
-//   (from Task 18 on, jobs send it out).
+//   yard. A terminal truck joins the terminal's pool where it stands;
+//   the job queue sends it out (systems/jobs.ts).
+// A unit at work (state working) belongs to the job queue, the cranes,
+// and the yard system: it is not moved here, and cannot be posted.
 // A unit that cannot start yet (no room on the road, no route) tries
 // again later. The vehicle is never saved: after load, a unit on its way
 // starts again from the road node nearest to where it was.
@@ -136,7 +138,7 @@ export function freeSpot(w: World, u: Unit, area: RectShape, from: Vec2): Vec2 {
 }
 
 /** The road node a unit standing at p starts from: that of the place it stands in, or the nearest. */
-function startNode(w: World, p: Vec2): number | null {
+export function startNode(w: World, p: Vec2): number | null {
   const tol = rules.road.joinToleranceM;
   for (const s of w.structures) {
     if (s.type !== 'quay' && s.type !== 'yardBlock' && s.type !== 'gate') continue;
@@ -235,6 +237,7 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
     return no('Tugboat tidak ditugaskan: tugboat menunggu di pangkalan sampai dikirim ke kapal.');
   }
   if (u.state === 'delivering') return no('Alat ini masih dalam pengiriman.');
+  if (u.state === 'working') return no('Alat ini sedang bekerja. Tunggu sampai tugasnya selesai.');
   if (post.at !== want) return no(WRONG_POST[want]);
   if (post.at === 'pool') {
     u.post = copyPost(post);
@@ -316,8 +319,11 @@ export function units(w: World): void {
   }
 }
 
-/** Land units standing still (not on the road) for Snapshot.movers: [id, kind, x, z, heading, 0]. */
-export function unitMovers(w: World): Float32Array {
+/**
+ * Land units standing still (not on the road) for Snapshot.movers:
+ * [id, kind, x, z, heading, load] (load: see vehicleMovers).
+ */
+export function unitMovers(w: World, loads: ReadonlyMap<number, number>): Float32Array {
   const onRoad = new Set(w.vehicles.map((v) => v.id));
   const list = w.units.filter((u) => isLandUnit(u) && !onRoad.has(u.id));
   const out = new Float32Array(list.length * MOVER_STRIDE);
@@ -328,7 +334,7 @@ export function unitMovers(w: World): Float32Array {
     out[o + 2] = u.pos.x;
     out[o + 3] = u.pos.z;
     out[o + 4] = u.heading;
-    out[o + 5] = 0;
+    out[o + 5] = loads.get(u.id) ?? 0;
   });
   return out;
 }

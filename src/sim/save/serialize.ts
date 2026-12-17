@@ -5,16 +5,22 @@
 //
 // For now the save holds what World already has: clock, seed, RNG state,
 // speed, ID counter, money, reputation, structures, ships, units (the
-// equipment the player owns), and equipment orders. Later tasks add
-// containers and so on (raise SAVE_VERSION and add a migration when they
-// do). Vehicles are not saved: a land unit on its way finds the road
-// again after load (systems/units.ts). The dev perf test (?perf=1) is not saved:
-// a loaded game never starts in perf mode.
+// equipment the player owns), equipment orders, containers, and the job
+// queue. Later tasks add contracts and so on (raise SAVE_VERSION and add a
+// migration when they do). Vehicles are not saved: a land unit on its way,
+// or a cargo owner's truck (its job keeps where it is), finds the road
+// again after load (systems/units.ts, systems/jobs.ts). The dev perf test
+// (?perf=1) is not saved: a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
 import type {
+  Container,
   ContainerFlow,
+  ContainerLoc,
   EquipmentOrder,
   GameMode,
+  Job,
+  JobKind,
+  JobStage,
   Ship,
   ShipState,
   Structure,
@@ -24,6 +30,7 @@ import type {
   UnitPost,
   UnitState,
   Vec2,
+  YardStack,
 } from '../../shared/types';
 import { yardBlocksOf } from '../build';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
@@ -34,7 +41,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -56,6 +63,8 @@ export interface SaveData {
   ships: Ship[]; // since version 5
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
   orders: EquipmentOrder[]; // since version 7
+  containers: Container[]; // since version 8
+  jobs: Job[]; // since version 8
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -82,6 +91,8 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     ships: w.ships.map((s, i) => checkShip(s, `ships[${i}]`)),
     units: w.units.map((u, i) => checkUnit(u, `units[${i}]`)),
     orders: w.orders.map((o, i) => checkOrder(o, `orders[${i}]`)),
+    containers: [...w.containers.values()].map((c, i) => checkContainer(c, `containers[${i}]`)),
+    jobs: w.jobs.map((j, i) => checkJob(j, `jobs[${i}]`)),
   };
 }
 
@@ -105,6 +116,8 @@ export function loadWorld(json: string): World {
   w.ships = data.ships;
   w.units = data.units;
   w.orders = data.orders;
+  w.containers = new Map(data.containers.map((c) => [c.id, c]));
+  w.jobs = data.jobs;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -192,7 +205,118 @@ function check(s: RawSave): SaveData {
     orders: Array.isArray(s.orders)
       ? s.orders.map((v, i) => checkOrder(v, `orders[${i}]`))
       : bad('orders'),
+    containers: Array.isArray(s.containers)
+      ? s.containers.map((v, i) => checkContainer(v, `containers[${i}]`))
+      : bad('containers'),
+    jobs: Array.isArray(s.jobs) ? s.jobs.map((v, i) => checkJob(v, `jobs[${i}]`)) : bad('jobs'),
   };
+}
+
+const SIZES: readonly number[] = [20, 40];
+
+/** Checks one saved container and copies its known fields. */
+function checkContainer(v: unknown, field: string): Container {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const text = (n: unknown, name: string): string => (typeof n === 'string' ? n : bad(name));
+  const weightT = typeof v.weightT === 'number' && v.weightT >= 0 ? v.weightT : bad('.weightT');
+  const c: Container = {
+    id: whole(v.id, '.id', 1),
+    code: text(v.code, '.code'),
+    size: SIZES.includes(v.size as number) ? (v.size as 20 | 40) : bad('.size'),
+    highCube: typeof v.highCube === 'boolean' ? v.highCube : bad('.highCube'),
+    weightT,
+    flow: YARD_USES.includes(v.flow as ContainerFlow) ? (v.flow as ContainerFlow) : bad('.flow'),
+    lineId: text(v.lineId, '.lineId'),
+    contractId: whole(v.contractId, '.contractId', 0),
+    loc: checkLoc(v.loc, bad),
+  };
+  if (v.arrivedAt !== undefined) c.arrivedAt = whole(v.arrivedAt, '.arrivedAt', 0);
+  return c;
+}
+
+/** Checks where a saved container is. */
+function checkLoc(v: unknown, bad: (name: string) => never): ContainerLoc {
+  const l = isObject(v) ? v : bad('.loc');
+  const n = (x: unknown, name: string, min: number): number =>
+    isWholeNumber(x) && x >= min ? x : bad(`.loc.${name}`);
+  switch (l.at) {
+    case 'ship':
+      return {
+        at: 'ship',
+        shipId: n(l.shipId, 'shipId', 1),
+        bay: n(l.bay, 'bay', 0),
+        row: n(l.row, 'row', 0),
+        tier: n(l.tier, 'tier', 1),
+      };
+    case 'yard':
+      return {
+        at: 'yard',
+        blockId: n(l.blockId, 'blockId', 1),
+        bay: n(l.bay, 'bay', 0),
+        row: n(l.row, 'row', 0),
+        tier: n(l.tier, 'tier', 1),
+      };
+    case 'unit':
+      return { at: 'unit', unitId: n(l.unitId, 'unitId', 1) };
+    case 'gateTruck':
+      return { at: 'gateTruck', truckId: n(l.truckId, 'truckId', 1) };
+    case 'gone':
+      return { at: 'gone' };
+    default:
+      return bad('.loc.at');
+  }
+}
+
+const JOB_KINDS: readonly JobKind[] = ['discharge', 'pickup'];
+const JOB_STAGES: readonly JobStage[] = ['quay', 'toYard', 'yard', 'waiting', 'toBlock', 'out'];
+
+/** Checks one saved job and copies its known fields. */
+function checkJob(v: unknown, field: string): Job {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const num = (n: unknown, name: string): number =>
+    typeof n === 'number' && Number.isFinite(n) ? n : bad(name);
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const flag = (n: unknown, name: string): boolean => (typeof n === 'boolean' ? n : bad(name));
+  const stack = (s: unknown, name: string): YardStack => {
+    if (!isObject(s)) return bad(name);
+    return {
+      blockId: whole(s.blockId, `${name}.blockId`, 1),
+      bay: whole(s.bay, `${name}.bay`, 0),
+      row: whole(s.row, `${name}.row`, 0),
+    };
+  };
+  const job: Job = {
+    id: whole(v.id, '.id', 1),
+    kind: JOB_KINDS.includes(v.kind as JobKind) ? (v.kind as JobKind) : bad('.kind'),
+    containerId: whole(v.containerId, '.containerId', 1),
+    stage: JOB_STAGES.includes(v.stage as JobStage) ? (v.stage as JobStage) : bad('.stage'),
+  };
+  // Optional fields, in the order of the Job type.
+  if (v.shipId !== undefined) job.shipId = whole(v.shipId, '.shipId', 1);
+  if (v.craneId !== undefined) job.craneId = whole(v.craneId, '.craneId', 1);
+  if (v.truckId !== undefined) job.truckId = whole(v.truckId, '.truckId', 1);
+  if (v.truckParked !== undefined) job.truckParked = flag(v.truckParked, '.truckParked');
+  if (v.truckPos !== undefined) {
+    const p = isObject(v.truckPos) ? v.truckPos : bad('.truckPos');
+    job.truckPos = { x: num(p.x, '.truckPos.x'), z: num(p.z, '.truckPos.z') };
+  }
+  if (v.truckHeading !== undefined) job.truckHeading = num(v.truckHeading, '.truckHeading');
+  if (v.passedGate !== undefined) job.passedGate = flag(v.passedGate, '.passedGate');
+  if (v.yardUnitId !== undefined) job.yardUnitId = whole(v.yardUnitId, '.yardUnitId', 1);
+  if (v.to !== undefined) job.to = stack(v.to, '.to');
+  if (v.rehandleTo !== undefined) job.rehandleTo = stack(v.rehandleTo, '.rehandleTo');
+  if (v.startAt !== undefined) job.startAt = whole(v.startAt, '.startAt', 0);
+  if (v.liftUntil !== undefined) job.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
+  return job;
 }
 
 /** Checks one saved equipment order and copies its known fields. */

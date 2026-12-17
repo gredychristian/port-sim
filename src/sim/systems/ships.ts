@@ -241,8 +241,18 @@ export function ships(w: World, dt: number): void {
   if (gone) w.ships = w.ships.filter((s) => s.state !== 'left');
 }
 
+/**
+ * The unloading of the ships (systems/jobs.ts shipWork): import containers
+ * on board each ship, and why a berthed ship's unloading is held up.
+ */
+export interface ShipWork {
+  onBoard: ReadonlyMap<number, number>;
+  held(ship: Ship): string | null;
+}
+
 /** Ships for the snapshot and FullState. */
-export function shipViews(w: World): ShipView[] {
+export function shipViews(w: World, work: ShipWork): ShipView[] {
+  const onBoard = work.onBoard;
   return w.ships.map((s) => ({
     id: s.id,
     classId: s.classId,
@@ -261,10 +271,8 @@ export function shipViews(w: World): ShipView[] {
     tugComing: s.tugId !== undefined,
     waitedS: s.waitedS ?? null,
     berthId: s.berthId ?? null,
-    berthDoneAt:
-      s.state === 'berthed' && s.berthedSince !== undefined && !s.cargo
-        ? s.berthedSince + rules.ships.tempBerthH * SECONDS_PER_HOUR
-        : null,
+    imports: onBoard.get(s.id) ?? 0,
+    workHeld: s.state === 'berthed' && (onBoard.get(s.id) ?? 0) > 0 ? work.held(s) : null,
     cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
   }));
 }

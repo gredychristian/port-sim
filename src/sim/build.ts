@@ -31,9 +31,10 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     map: w.map,
     rules,
   });
-  // Only the sim knows the ships and the equipment: a quay a ship is towed
-  // to, lies at, or is taken out from stays (GDD 3.4.5), and so does a quay
-  // or container yard equipment is posted to.
+  // Only the sim knows the ships, the equipment, and the containers: a quay
+  // a ship is towed to, lies at, or is taken out from stays (GDD 3.4.5), and
+  // so does a quay or container yard equipment is posted to, and a container
+  // yard with containers in it (or on their way there).
   for (const item of plan.items) {
     if (item.action !== 'demolish') continue;
     const id = item.structureId;
@@ -52,6 +53,11 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
       check.issues.push({
         key: item.key,
         reason: 'Ada alat yang ditugaskan di sini. Tugaskan alat itu ke tempat lain dulu.',
+      });
+    } else if (yardInUse(w, id)) {
+      check.issues.push({
+        key: item.key,
+        reason: 'Container yard ini masih berisi container. Tunggu sampai semuanya diambil.',
       });
     }
   }
@@ -95,6 +101,14 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
 }
 
 /** The YardBlocks of the built yard structures, in build order (for a loaded world). */
+/** True when containers stand in a yard block, or jobs bring them there. */
+function yardInUse(w: World, blockId: number): boolean {
+  for (const c of w.containers.values()) {
+    if (c.loc.at === 'yard' && c.loc.blockId === blockId) return true;
+  }
+  return w.jobs.some((j) => j.to?.blockId === blockId || j.rehandleTo?.blockId === blockId);
+}
+
 export function yardBlocksOf(structures: readonly Structure[]): YardBlock[] {
   return structures.flatMap((s) => (s.type === 'yardBlock' ? [yardBlockOfStructure(s)] : []));
 }
