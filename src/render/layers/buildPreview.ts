@@ -3,7 +3,7 @@
 // outline; red when it has a problem; orange outline when selected.
 // A planned quay also shows its berthing front as a dark blue line; a
 // planned yard block its drive lane, use-colored edge, and slot grid; a
-// planned road its center line or one-way arrows.
+// planned road its center line or one-way arrows; a planned gate its lanes.
 // Structures to demolish are marked by the structures layer instead.
 //
 // The plan comes from ui/ through bridge/design.ts (setPlanPreview). The
@@ -18,6 +18,7 @@ import {
   createYardMaterials,
   disposeYardMaterials,
   flatPolygon,
+  gateLaneLines,
   quayFrontLine,
   roadMarkings,
   yardParts,
@@ -139,6 +140,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
           marks.renderOrder = 2;
           group.add(marks);
           parts.push(marks);
+        }
+        if (item.shape.type === 'gate') {
+          const lanes = gateLaneLines(item.shape, PREVIEW_Y_M + 0.08, roadMarkMat);
+          lanes.renderOrder = 2;
+          group.add(lanes);
+          parts.push(lanes);
         }
       }
     },

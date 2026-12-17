@@ -41,19 +41,19 @@ describe('yard block rules', () => {
 
   it('rejects a block that reaches over the sea', () => {
     expect(reasons([build(yard(1950, -1000))])).toEqual([
-      'Blok yard harus seluruhnya di atas daratan.',
+      'Container yard harus seluruhnya di atas daratan.',
     ]);
   });
 
   it('rejects a block too small for one row next to the drive lane', () => {
     expect(reasons([build(yard(1000, -1000, 200, 16))])).toEqual([
-      'Blok terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.',
+      'Container yard terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.',
     ]);
   });
 
   it('rejects an unknown use', () => {
     const odd = { ...yard(1000, -1000), use: 'transit' } as unknown as YardBlockShape;
-    expect(reasons([build(odd)])).toEqual(['Peruntukan blok tidak dikenal.']);
+    expect(reasons([build(odd)])).toEqual(['Peruntukan container yard tidak dikenal.']);
   });
 
   it('rejects a block over another structure', () => {
@@ -71,13 +71,13 @@ describe('yard block rules', () => {
   it('rejects a use change of something that is not a standing yard block', () => {
     const { center, rotation, lengthM, widthM } = yard(500, -500);
     const box: Structure = { id: 3, type: 'testBox', center, rotation, lengthM, widthM };
-    expect(reasons([setUse(3, 'export')], [box])).toEqual(['Bukan blok yard.']);
+    expect(reasons([setUse(3, 'export')], [box])).toEqual(['Bukan container yard.']);
     expect(reasons([setUse(99, 'export')], [built])).toEqual(['Bangunan ini sudah tidak ada.']);
     expect(
       reasons([{ key: ++key, action: 'demolish', structureId: 9 }, setUse(9, 'export')], [built]),
-    ).toEqual(['Blok ini juga ditandai untuk dibongkar.']);
+    ).toEqual(['Container yard ini juga ditandai untuk dibongkar.']);
     expect(reasons([setUse(9, 'export'), setUse(9, 'import')], [built])).toEqual([
-      'Peruntukan blok ini sudah diubah di rencana ini.',
+      'Peruntukan container yard ini sudah diubah di rencana ini.',
     ]);
   });
 });

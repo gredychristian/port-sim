@@ -7,11 +7,14 @@
 // drive lane along one side, and an edge colored by its use (import teal,
 // export orange). A road is a thin asphalt strip with a dashed white
 // center line (two-way) or white arrows (one-way, pointing the way to
-// drive). A gate is a slab under a flat canopy roof on rows of posts.
+// drive). A gate is a slab under a flat canopy roof: low walls close its
+// two long sides, islands with a booth split it into lanes along the
+// driving direction, and both ends are open (where the roads join).
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
 // the plan will demolish are red, the selected one has an orange outline,
-// a yard block whose use the plan changes shows its new use color.
+// a yard block whose use the plan changes shows its new use color, and a
+// gate shows its lanes as white lines along the driving direction.
 // There are few structures, so each is its own mesh, rebuilt on change.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -61,8 +64,13 @@ const ROAD_ARROW_SPACING_M = 25; // one-way arrows
 const GATE_ROOF_BOTTOM_M = LAND_HEIGHT_M + 6.5; // room for a truck with a high-cube container
 const GATE_ROOF_M = 0.8;
 const GATE_POST_M = 0.6;
-const GATE_POST_SPACING_M = 6; // across the gate, between the lanes
-const GATE_POST_INSET_M = 2; // posts stand this far in from the roof edge
+const GATE_LANE_M = 6; // lane width: an island with a booth between two lanes
+const GATE_WALL_M = 0.4; // side wall thickness
+const GATE_WALL_H_M = 2.5;
+const GATE_ISLAND_M = 1.2; // island width
+const GATE_ISLAND_H_M = 0.35;
+const GATE_ISLAND_INSET_M = 3; // islands stop this far from the open ends
+const GATE_BOOTH = { length: 2.4, width: 1.2, height: 2.6 };
 
 const COLORS: Record<StructureShape['type'], number> = {
   testBox: 0xc9c6bf,
@@ -122,6 +130,10 @@ export interface StructureLayer {
     selectedId: number | null,
     newUses: ReadonlyMap<number, ContainerFlow>,
   ): void;
+  /** The container yard (yard block) under the cursor in the 3D view, or null. */
+  pick(raycaster: THREE.Raycaster): number | null;
+  /** The object selected in the 3D view: a container yard among them gets an orange outline. */
+  setHighlight(id: number | null): void;
   dispose(): void;
 }
 
@@ -133,6 +145,7 @@ interface Drawn {
   front: THREE.Line | null; // quay front (design view only)
   yard: YardParts | null;
   marks: THREE.LineSegments | null; // road markings
+  lanes: THREE.LineSegments | null; // gate lanes (design view only)
 }
 
 export function createStructureLayer(): StructureLayer {
@@ -154,6 +167,7 @@ export function createStructureLayer(): StructureLayer {
   let designMode = false;
   let demolish: ReadonlySet<number> = new Set();
   let selected: number | null = null;
+  let highlight: number | null = null; // selected in the 3D view
   let newUses: ReadonlyMap<number, ContainerFlow> = new Map();
   let map: MapPreset | null = null;
   let rules: BuildRules | null = null;
@@ -175,6 +189,10 @@ export function createStructureLayer(): StructureLayer {
         group.remove(d.marks);
         d.marks.geometry.dispose();
       }
+      if (d.lanes) {
+        group.remove(d.lanes);
+        d.lanes.geometry.dispose();
+      }
     }
     drawn = [];
   };
@@ -183,10 +201,16 @@ export function createStructureLayer(): StructureLayer {
     for (const d of drawn) {
       const marked = designMode && demolish.has(d.id);
       d.mesh.material = marked ? demolishMat : mats[d.type];
-      d.lines.visible = designMode;
+      const picked3d = !designMode && d.id === highlight;
+      d.lines.visible = designMode || picked3d;
       d.lines.material =
-        d.id === selected ? selectedOutlineMat : marked ? demolishOutlineMat : outlineMat;
+        d.id === selected || picked3d
+          ? selectedOutlineMat
+          : marked
+            ? demolishOutlineMat
+            : outlineMat;
       if (d.front) d.front.visible = designMode;
+      if (d.lanes) d.lanes.visible = designMode;
       if (d.yard) {
         const use = (designMode && newUses.get(d.id)) || d.yard.use;
         d.yard.edge.material = yardMats.edge[use];
@@ -222,8 +246,13 @@ export function createStructureLayer(): StructureLayer {
           marks = roadMarkings(s, ROAD_TOP_M + 0.05, roadMarkMat);
           group.add(marks);
         }
+        let lanes: THREE.LineSegments | null = null;
+        if (s.type === 'gate') {
+          lanes = gateLaneLines(s, structureTopY(s) + 0.1, roadMarkMat);
+          group.add(lanes);
+        }
         group.add(mesh, lines);
-        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard, marks });
+        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard, marks, lanes });
       }
       applyLook();
     },
@@ -235,6 +264,15 @@ export function createStructureLayer(): StructureLayer {
       demolish = ids;
       selected = id;
       newUses = uses;
+      applyLook();
+    },
+    pick(raycaster) {
+      const yards = drawn.filter((d) => d.type === 'yardBlock').map((d) => d.mesh);
+      const hit = raycaster.intersectObjects(yards, false)[0];
+      return hit ? (drawn.find((d) => d.mesh === hit.object)?.id ?? null) : null;
+    },
+    setHighlight(id) {
+      highlight = id;
       applyLook();
     },
     dispose() {
@@ -283,34 +321,84 @@ function structureGeometry(s: StructureShape): THREE.BufferGeometry {
   }
 }
 
+/** Lane dividers of a gate, measured across it from its center line (meters, left positive). */
+function gateDividers(widthM: number): number[] {
+  const lanes = Math.max(1, Math.round(widthM / GATE_LANE_M));
+  const out: number[] = [];
+  for (let i = 1; i < lanes; i++) out.push(-widthM / 2 + (widthM * i) / lanes);
+  return out;
+}
+
 /**
- * A gate: a flat slab, a canopy roof over the whole footprint, and two
- * rows of posts (at both ends, across the driving direction).
+ * A gate: a flat slab and a canopy roof over the whole footprint. Low
+ * walls close the two long sides, with a post at each corner. Between the
+ * lanes, islands run along the driving direction, each with a booth and a
+ * post in the middle. Both ends stay open: trucks drive in and out there.
  */
 function gateGeometry(s: StructureShape): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const slab = new THREE.BoxGeometry(s.lengthM, ROAD_SLAB_M, s.widthM);
-  slab.translate(0, ROAD_TOP_M - ROAD_SLAB_M / 2, 0);
-  const roof = new THREE.BoxGeometry(s.lengthM, GATE_ROOF_M, s.widthM);
-  roof.translate(0, GATE_ROOF_BOTTOM_M + GATE_ROOF_M / 2, 0);
-  parts.push(slab, roof);
+  const box = (lx: number, h: number, wz: number, x: number, bottom: number, z: number) => {
+    const g = new THREE.BoxGeometry(lx, h, wz);
+    g.translate(x, bottom + h / 2, z);
+    parts.push(g);
+  };
+  const halfL = s.lengthM / 2;
+  const halfW = s.widthM / 2;
+  box(s.lengthM, ROAD_SLAB_M, s.widthM, 0, ROAD_TOP_M - ROAD_SLAB_M, 0); // slab
+  box(s.lengthM, GATE_ROOF_M, s.widthM, 0, GATE_ROOF_BOTTOM_M, 0); // roof
   const postH = GATE_ROOF_BOTTOM_M - ROAD_TOP_M;
-  const along = Math.max(0, s.lengthM / 2 - GATE_POST_INSET_M);
-  const across = Math.max(0, s.widthM / 2 - GATE_POST_INSET_M);
-  const count = Math.max(2, Math.round((2 * across) / GATE_POST_SPACING_M) + 1);
-  for (let i = 0; i < count; i++) {
-    const z = -across + (2 * across * i) / (count - 1);
-    for (const x of [-along, along]) {
-      const post = new THREE.BoxGeometry(GATE_POST_M, postH, GATE_POST_M);
-      post.translate(x, ROAD_TOP_M + postH / 2, z);
-      parts.push(post);
+  for (const z of [-halfW + GATE_WALL_M / 2, halfW - GATE_WALL_M / 2]) {
+    box(s.lengthM, GATE_WALL_H_M, GATE_WALL_M, 0, ROAD_TOP_M, z); // side wall
+    for (const x of [-halfL + GATE_POST_M / 2, halfL - GATE_POST_M / 2]) {
+      box(GATE_POST_M, postH, GATE_POST_M, x, ROAD_TOP_M, z); // corner post
     }
   }
-  const geo = mergeGeometries(parts) ?? slab;
-  for (const p of parts) if (p !== geo) p.dispose();
+  const islandL = Math.max(GATE_BOOTH.length, s.lengthM - 2 * GATE_ISLAND_INSET_M);
+  for (const z of gateDividers(s.widthM)) {
+    box(islandL, GATE_ISLAND_H_M, GATE_ISLAND_M, 0, ROAD_TOP_M, z);
+    const top = ROAD_TOP_M + GATE_ISLAND_H_M;
+    box(GATE_BOOTH.length, GATE_BOOTH.height, GATE_BOOTH.width, 0, top, z);
+    box(GATE_POST_M, GATE_ROOF_BOTTOM_M - top, GATE_POST_M, GATE_BOOTH.length, top, z);
+  }
+  const geo = mergeGeometries(parts)!;
+  for (const p of parts) p.dispose();
   geo.rotateY(s.rotation);
   geo.translate(s.center.x, 0, s.center.z);
   return geo;
+}
+
+/**
+ * Lanes of a gate as white lines at height y, for the design view (seen
+ * from above, the roof hides the islands): the lane dividers and both
+ * side walls, along the driving direction. The open ends have no line.
+ */
+export function gateLaneLines(
+  s: StructureShape,
+  y: number,
+  material: THREE.LineBasicMaterial,
+): THREE.LineSegments {
+  const along = angleToDir(s.rotation);
+  const left = angleToDir(s.rotation + Math.PI / 2);
+  const at = (t: number, u: number): [number, number, number] => [
+    s.center.x + along.x * t + left.x * u,
+    y,
+    s.center.z + along.z * t + left.z * u,
+  ];
+  const halfL = s.lengthM / 2;
+  const pts: number[] = [];
+  for (const u of [-s.widthM / 2, ...gateDividers(s.widthM), s.widthM / 2]) {
+    pts.push(...at(-halfL, u), ...at(halfL, u));
+  }
+  // Short arrows at both ends, pointing out: trucks pass both ways.
+  const arm = Math.min(3, s.widthM / 8);
+  for (const sign of [-1, 1]) {
+    const tip = sign * (halfL - 1);
+    pts.push(...at(tip, 0), ...at(tip - sign * arm, arm));
+    pts.push(...at(tip, 0), ...at(tip - sign * arm, -arm));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return new THREE.LineSegments(geo, material);
 }
 
 // ---- Road markings (also used by the plan preview) ----

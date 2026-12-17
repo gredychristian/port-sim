@@ -32,12 +32,13 @@ export type Command =
   | { type: 'setSpeed'; speed: Speed }
   // Design mode (GDD 4.5): build and demolish the whole plan at once, or nothing.
   | { type: 'applyPlan'; plan: Plan }
+  // Container yard panel of the 3D view: import or export, free (GDD 4.5.5).
+  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
   // Shapes of plan objects from before the design mode. From the UI only
-  // applyPlan is sent: quays, yard blocks, roads (RoadShape), and gates
-  // (GateShape) are build items of a plan.
+  // applyPlan and setYardUse are sent: quays, yard blocks, roads
+  // (RoadShape), and gates (GateShape) are build items of a plan.
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
-  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
   | { type: 'buildRoad'; from: Vec2; to: Vec2; width: number; oneWay: boolean }
   | { type: 'buildGate'; position: Vec2; rotation: number }
   | { type: 'demolish'; objectId: number }

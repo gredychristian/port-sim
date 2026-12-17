@@ -437,3 +437,33 @@ body {
   color: #c0392b;
   font-weight: 600;
 }
+
+/* ---- Container yard panel (ui/panels/YardPanel.tsx): uses the ship panel look ---- */
+.yard-use {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.yard-use button {
+  padding: 4px 10px;
+  border: 1px solid #d4d8dc;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.yard-use button.use-import[aria-pressed='true'] {
+  background: #1e8c7e;
+  border-color: #1e8c7e;
+  color: #fff;
+}
+
+.yard-use button.use-export[aria-pressed='true'] {
+  background: #d9822b;
+  border-color: #d9822b;
+  color: #fff;
+}

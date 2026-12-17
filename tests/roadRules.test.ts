@@ -2,7 +2,8 @@
 // land is the square x 0..2000, z -2000..0, the sea is east of it.
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
-import { checkPlan, shapeCost, type PlanItem } from '../src/shared/plan';
+import { checkPlan, shapeCost, shapePolygon, type PlanItem } from '../src/shared/plan';
+import { buildRoadNetwork, targetNode } from '../src/shared/roadGraph';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type {
   GateShape,
@@ -11,6 +12,7 @@ import type {
   StructureShape,
   YardBlockShape,
 } from '../src/shared/types';
+import { fitRoadEnds, roadFromPoints, snapRoadPoint } from '../src/ui/drawRoad';
 
 /** An east-west road. */
 const road = (x: number, z: number, lengthM = 200, widthM = 10, oneWay = false): RoadShape => ({
@@ -97,5 +99,34 @@ describe('gate rules', () => {
     expect(reasons([gate(500, -500), gate(510, -500)])).toEqual([
       'Tumpang tindih dengan objek lain di rencana ini.',
     ]);
+  });
+
+  it('a road snapped to a container yard at an angle touches it, without overlap', () => {
+    // From the south-west, about 35 degrees off the yard's south edge normal.
+    const from = { x: 860, z: -900 };
+    const snap = snapRoadPoint({ x: 941, z: -981 }, [], [], 5, { outlines: [shapePolygon(yard)] });
+    expect(snap?.kind).toBe('outline');
+    expect(snap?.at.z).toBeCloseTo(-980); // on the yard's south edge (z = -1000 + 20)
+    const [a, b] = fitRoadEnds(from, snap!.at, 10, [shapePolygon(yard)]);
+    const r = roadFromPoints(a, b, 10, false)!;
+    // Unfitted, the road's corner reaches into the yard.
+    expect(reasons([roadFromPoints(from, snap!.at, 10, false)!, yard])).not.toEqual([]);
+    expect(reasons([r, yard])).toEqual([]);
+    const graph = buildRoadNetwork([r, yard], COAST_MAP, rules.road);
+    expect(targetNode(graph, yard, rules.road.joinToleranceM)).not.toBeNull();
+  });
+
+  it('lets a road join a gate only at its open ends, in line with it', () => {
+    // Gate at (600, -500) facing east: its open ends are at x = 585 and x = 615.
+    expect(reasons([road(500, -500, 170), gate(600, -500)])).toEqual([]); // ends at x = 585
+    expect(reasons([road(715, -500), gate(600, -500)])).toEqual([]); // from the east end
+    const side: RoadShape = { ...road(600, -430, 120), rotation: Math.PI / 2 }; // into its north side
+    expect(reasons([side, gate(600, -500)])).toEqual([
+      'Jalan harus masuk gate lurus dari ujungnya yang terbuka, bukan dari samping.',
+    ]);
+    const skew: RoadShape = { ...road(500, -505, 170), rotation: 0.1 };
+    expect(reasons([skew, gate(600, -500)])).toHaveLength(1);
+    // A road that passes by without touching the gate is fine.
+    expect(reasons([road(600, -560), gate(600, -500)])).toEqual([]);
   });
 });

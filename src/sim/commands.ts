@@ -5,7 +5,8 @@
 // - setSpeed controls the clock itself. Otherwise "resume" could never run
 //   while paused, because no steps run when paused.
 // - applyPlan answers with ok or the list of problems, and the player may
-//   approve a plan while the game is paused. The worker runs one thing at a
+//   approve a plan while the game is paused. setYardUse (the container
+//   yard panel of the 3D view) is a one-item plan, checked the same way. The worker runs one thing at a
 //   time, so it still lands between two sim steps, never inside one.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
@@ -20,6 +21,10 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       return { ok: true };
     case 'applyPlan':
       return applyPlan(w, cmd.plan);
+    case 'setYardUse':
+      return applyPlan(w, {
+        items: [{ key: 1, action: 'setYardUse', structureId: cmd.blockId, use: cmd.use }],
+      });
     case 'devShuffleContainers':
       if (!w.perf) return { ok: false, reason: 'Hanya tersedia di mode uji performa (?perf=1).' };
       w.perf.shuffle = cmd.enabled;

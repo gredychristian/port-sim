@@ -115,22 +115,25 @@ export function createRenderer(container: HTMLElement): Renderer {
   const stopPlan = onPlanPreview(showPlan);
 
   // Selection: left click picks the object under the cursor, right click
-  // clears it. Ships and containers can be picked so far; more layers add
-  // their own pick() here later (vehicles, cranes, structures). Ships are
-  // at sea and containers on land, so they never hide each other.
+  // clears it. Ships, containers, and container yards can be picked so
+  // far; more layers add their own pick() here later (vehicles, cranes).
+  // Ships are at sea and containers stand on the yards, so ships first,
+  // then containers, then the yard under them.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (x: number, y: number): number | null => {
     const el = renderer.domElement;
     ndc.set((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    return ships.pick(raycaster) ?? containers.pick(raycaster);
+    return ships.pick(raycaster) ?? containers.pick(raycaster) ?? structures.pick(raycaster);
   };
   containers.setHighlight(getSelectedId());
   ships.setHighlight(getSelectedId());
+  structures.setHighlight(getSelectedId());
   const stopSelection = onSelection((id) => {
     containers.setHighlight(id);
     ships.setHighlight(id);
+    structures.setHighlight(id);
   });
 
   const controls = createCameraControls(camera, renderer.domElement, {

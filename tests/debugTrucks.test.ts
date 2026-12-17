@@ -2,12 +2,17 @@
 // queue, never drive through each other, and the traffic never locks up.
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
-import { convexPolygonsOverlap, rectCorners } from '../src/shared/geometry';
+import {
+  closestOnSegment,
+  convexPolygonsOverlap,
+  pointInPolygon,
+  rectCorners,
+} from '../src/shared/geometry';
 import type { PlanItem } from '../src/shared/plan';
 import type { RoadShape, StructureShape, YardBlockShape } from '../src/shared/types';
 import { applyPlan } from '../src/sim/build';
 import { stepWorld } from '../src/sim/clock';
-import { addDebugTrucks, clearDebugTrucks, debugTrips } from '../src/sim/debugTrucks';
+import { addDebugTrucks, clearDebugTrucks, debugTrips, parkSpotIn } from '../src/sim/debugTrucks';
 import { vehicleSpec, type Vehicle } from '../src/sim/systems/vehicles';
 import { createWorld, type World } from '../src/sim/world';
 
@@ -119,5 +124,40 @@ describe('debug trucks', () => {
     clearDebugTrucks(w);
     expect(w.vehicles).toEqual([]);
     expect(w.debugTrucks).toBeNull();
+  });
+
+  it('parks a truck just inside the yard edge, near where it stopped', () => {
+    const block = yard(330, -1025); // 200 x 40 m, x 230..430, z -1045..-1005
+    // Stopped on the road north of the block: parks inside, 11 m (half a truck + margin) in.
+    expect(parkSpotIn(block, { x: 300, z: -1000 }, L)).toEqual({
+      x: 300,
+      z: -1005 - (L / 2 + 2),
+    });
+    // A block too narrow for the margin: its middle line.
+    const thin = { ...block, widthM: 10 };
+    expect(parkSpotIn(thin, { x: 300, z: -1000 }, L).z).toBeCloseTo(-1025);
+  });
+
+  it('parked trucks stand just inside the edge of their yard block, not in its middle', () => {
+    const w = terminal();
+    addDebugTrucks(w, 10);
+    let checked = 0;
+    for (let t = 0; t < 1800; t++) {
+      stepWorld(w);
+      for (const v of w.vehicles) {
+        if (v.state !== 'parked' || !w.debugTrucks!.trucks.get(v.id)!.toYard) continue;
+        const poly = w.structures
+          .filter((s) => s.type === 'yardBlock')
+          .map((s) => rectCorners(s.center, s.rotation, s.lengthM, s.widthM))
+          .find((p) => pointInPolygon(v.pos, p));
+        expect(poly).toBeDefined();
+        const edge = Math.min(
+          ...poly!.map((a, i) => closestOnSegment(v.pos, a, poly![(i + 1) % poly!.length]!).dist),
+        );
+        expect(edge).toBeCloseTo(L / 2 + 2, 3);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

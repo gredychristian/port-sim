@@ -84,7 +84,7 @@ export function TopBar() {
       {pathWarnings > 0 && (
         <div
           className="topbar-warning"
-          title="Dermaga, blok yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta."
+          title="Dermaga, container yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta."
         >
           ⚠ {pathWarnings} tanpa jalan
         </div>

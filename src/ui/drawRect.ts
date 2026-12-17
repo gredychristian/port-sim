@@ -10,8 +10,9 @@
 // depth anyway (shared/berth.ts), so either side works.
 //
 // Snapping (GDD 4.3.6): the points and both sides are always whole meters.
-// The direction of A-B snaps to 15 degree steps, or is locked to an angle
-// the player types in (AngleSnap).
+// The direction of A-B snaps to 15 degree steps, is locked to an angle
+// the player types in, or is free (AngleSnap). 15 degree steps may also
+// prefer one more direction (a road going straight on from a road end).
 import type { RectShape, Vec2 } from '../shared/types';
 
 export const SNAP_M = 1;
@@ -19,8 +20,13 @@ export const SNAP_ANGLE = Math.PI / 12; // 15 degrees
 /** Shorter sides than this are not drawn. */
 export const MIN_SIDE_M = 1;
 
-/** How the direction of side A-B snaps: 15 degree steps, or one fixed angle (radians). */
-export type AngleSnap = { kind: 'step' } | { kind: 'fixed'; angle: number };
+/**
+ * How the direction of side A-B snaps: 15 degree steps (also to `prefer`,
+ * radians, when the cursor is within half a step of it), one fixed angle
+ * (radians), or free (no angle snap).
+ */
+export type AngleSnap =
+  { kind: 'step'; prefer?: number } | { kind: 'fixed'; angle: number } | { kind: 'free' };
 
 const TWO_PI = 2 * Math.PI;
 
@@ -44,23 +50,43 @@ export function normalizeAngle(angle: number): number {
   return a < 0 ? a + TWO_PI : a + 0; // + 0 turns -0 into 0
 }
 
+/** Smallest turn between two angles, radians (0..pi). */
+function angleGap(a: number, b: number): number {
+  const d = normalizeAngle(a - b);
+  return Math.min(d, TWO_PI - d);
+}
+
+/**
+ * The snapped direction from a toward the cursor p (radians): a multiple
+ * of 15 degrees or the preferred angle, the fixed angle turned toward the
+ * side of a the cursor is on, or the cursor's own direction when free.
+ */
+export function snapDirection(a: Vec2, p: Vec2, snap: AngleSnap): number {
+  const raw = angleOf(a, p);
+  if (snap.kind === 'free') return raw;
+  if (snap.kind === 'fixed') {
+    const ahead = (p.x - a.x) * Math.cos(snap.angle) - (p.z - a.z) * Math.sin(snap.angle);
+    return ahead < 0 ? snap.angle + Math.PI : snap.angle;
+  }
+  if (snap.prefer !== undefined && angleGap(raw, snap.prefer) < SNAP_ANGLE / 2) return snap.prefer;
+  return Math.round(raw / SNAP_ANGLE) * SNAP_ANGLE;
+}
+
 /**
  * The end point B for a cursor at p: the length is whole meters; the
- * direction is a multiple of 15 degrees, or the fixed angle (either way
- * along it, whichever side of A the cursor is on).
+ * direction is snapped (snapDirection). Free: the cursor point itself,
+ * in whole meters.
  */
 export function snapEnd(a: Vec2, p: Vec2, snap: AngleSnap): Vec2 {
-  let angle: number;
-  let len: number;
-  if (snap.kind === 'fixed') {
-    angle = snap.angle;
-    // Signed distance of the cursor along the fixed direction.
-    len = roundM((p.x - a.x) * Math.cos(angle) - (p.z - a.z) * Math.sin(angle));
-  } else {
-    angle = Math.round(angleOf(a, p) / SNAP_ANGLE) * SNAP_ANGLE;
-    len = roundM(Math.hypot(p.x - a.x, p.z - a.z));
-  }
-  return { x: a.x + Math.cos(angle) * len, z: a.z - Math.sin(angle) * len };
+  if (snap.kind === 'free') return snapPoint(p);
+  const angle = snapDirection(a, p, snap);
+  const dir = { x: Math.cos(angle), z: -Math.sin(angle) };
+  // Distance of the cursor along that direction (for 15 degree steps, its distance from a).
+  const len =
+    snap.kind === 'fixed'
+      ? roundM(Math.abs((p.x - a.x) * dir.x + (p.z - a.z) * dir.z))
+      : roundM(Math.hypot(p.x - a.x, p.z - a.z));
+  return { x: a.x + dir.x * len, z: a.z + dir.z * len };
 }
 
 /**

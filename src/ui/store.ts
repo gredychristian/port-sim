@@ -16,7 +16,6 @@ import type { PathWarning, ShipView, Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
-  ContainerFlow,
   MapPreset,
   ShipClass,
   ShippingLine,
@@ -27,8 +26,8 @@ import type {
 /** What a left click on the design view does: select, or draw one kind of object. */
 export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'road' | 'gate' | 'testBox';
 
-/** How the direction of a drawn side snaps: 15 degree steps, or the typed angle. */
-export type AngleMode = 'step' | 'fixed';
+/** How the direction of a drawn side snaps: 15 degree steps (default), the typed angle, or free. */
+export type AngleMode = 'step' | 'fixed' | 'free';
 
 /** What is selected in the design view: a plan item, or a built structure. */
 export type PlanSelection =
@@ -65,7 +64,6 @@ export interface GameState {
   hoverMpp: number; // zoom of the design view at the last pointer event (meters per CSS pixel)
   angleMode: AngleMode;
   fixedAngleDeg: number; // typed angle of the drawn side, degrees, 0 = east, counter-clockwise
-  yardUse: ContainerFlow; // use of the next yard block drawn
   roadWidthM: number; // width of the next road drawn
   roadOneWay: boolean; // the next road drawn is one-way (from its first click to its second)
   gateAngleDeg: number; // turn of the next gate placed, degrees, 0 = east, counter-clockwise
@@ -100,7 +98,6 @@ export const useGameStore = create<GameState>()(() => ({
   hoverMpp: 1,
   angleMode: 'step',
   fixedAngleDeg: 0,
-  yardUse: 'import',
   roadWidthM: 10, // a UI default: two lanes of a terminal road
   roadOneWay: false,
   gateAngleDeg: 0,

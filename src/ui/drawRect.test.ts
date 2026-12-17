@@ -4,6 +4,7 @@ import {
   angleOf,
   normalizeAngle,
   rectFromPoints,
+  snapDirection,
   snapEnd,
   snapPoint,
   type AngleSnap,
@@ -42,6 +43,30 @@ describe('drawing a rectangle', () => {
     // Cursor behind A: the side goes the other way (217 degrees).
     const back = snapEnd(p(0, 0), p(-80, 55), fixed);
     expect(normalizeAngle(angleOf(p(0, 0), back))).toBeCloseTo(deg(217), 9);
+  });
+
+  it('free: the end is the cursor in whole meters, any direction', () => {
+    expect(snapEnd({ x: 0, z: 0 }, { x: 37.4, z: -11.6 }, { kind: 'free' })).toEqual({
+      x: 37,
+      z: -12,
+    });
+  });
+
+  it('15 degree steps also snap to a preferred direction near the cursor', () => {
+    const prefer = (37 * Math.PI) / 180; // a road end pointing 37 degrees
+    const cursor = {
+      x: 100 * Math.cos((40 * Math.PI) / 180),
+      z: -100 * Math.sin((40 * Math.PI) / 180),
+    };
+    expect(snapDirection({ x: 0, z: 0 }, cursor, { kind: 'step', prefer })).toBeCloseTo(prefer);
+    // Far from it: back to 15 degree steps (75 degrees here).
+    const far = {
+      x: 100 * Math.cos((76 * Math.PI) / 180),
+      z: -100 * Math.sin((76 * Math.PI) / 180),
+    };
+    expect(snapDirection({ x: 0, z: 0 }, far, { kind: 'step', prefer })).toBeCloseTo(
+      (75 * Math.PI) / 180,
+    );
   });
 
   it('builds the rectangle on the side of the cursor, whole meters', () => {

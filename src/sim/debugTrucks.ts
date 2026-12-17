@@ -7,11 +7,14 @@
 // (no path warning), when there is room. Each drives to a random yard
 // block that a road reaches, parks there off the road for DWELL_S (as if
 // loaded in the block's drive lane), drives back to a random good gate,
-// parks in the gate, and so on.
+// parks in the gate, and so on. In a yard block it parks just inside the
+// edge, at the spot nearest to where it stopped, so it seems to pull in
+// rather than jump to the middle of the block.
 //
 // The numbers below belong to this tool, not to the game rules.
 import { targetNode } from '../shared/roadGraph';
-import type { RulesData, Vec2 } from '../shared/types';
+import { angleToDir } from '../shared/geometry';
+import type { RectShape, RulesData, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import {
   parkVehicle,
@@ -32,10 +35,37 @@ export const MAX_SPAWN = 100;
 /** A truck without a route tries again this often (game seconds). */
 const RETRY_S = 30;
 
-/** A place trucks drive to: its node on the road, and the spot they park at. */
+/**
+ * A place trucks drive to: its node on the road, and the spot they park
+ * at; for a yard block its area, to park inside its edge instead.
+ */
 export interface DebugTarget {
   node: number;
   spot: Vec2;
+  area?: RectShape;
+}
+
+/** Room kept between a parked truck's middle and the block edge, past half its length (meters). */
+const PARK_MARGIN_M = 2;
+
+/**
+ * Where a truck that stopped at `from` parks in a yard block: the nearest
+ * point to `from` that keeps the whole truck (any way round) inside the
+ * block, PARK_MARGIN_M from its edges. The middle of a block too small.
+ */
+export function parkSpotIn(area: RectShape, from: Vec2, truckLengthM: number): Vec2 {
+  const along = angleToDir(area.rotation);
+  const left = angleToDir(area.rotation + Math.PI / 2);
+  const dx = from.x - area.center.x;
+  const dz = from.z - area.center.z;
+  const inset = truckLengthM / 2 + PARK_MARGIN_M;
+  const clamp = (v: number, half: number) => Math.max(-half, Math.min(half, v));
+  const u = clamp(dx * along.x + dz * along.z, Math.max(0, area.lengthM / 2 - inset));
+  const v = clamp(dx * left.x + dz * left.z, Math.max(0, area.widthM / 2 - inset));
+  return {
+    x: area.center.x + along.x * u + left.x * v,
+    z: area.center.z + along.z * u + left.z * v,
+  };
 }
 
 interface DebugTruck {
@@ -59,7 +89,8 @@ export function debugTargets(w: World): { gates: DebugTarget[]; yards: DebugTarg
     if (warned.has(s.id) || (s.type !== 'gate' && s.type !== 'yardBlock')) continue;
     const node = targetNode(w.roadGraph, s, rules.road.joinToleranceM);
     if (node === null) continue;
-    (s.type === 'gate' ? gates : yards).push({ node, spot: { ...s.center } });
+    if (s.type === 'gate') gates.push({ node, spot: { ...s.center } });
+    else yards.push({ node, spot: { ...s.center }, area: s });
   }
   return { gates, yards };
 }
@@ -71,7 +102,7 @@ export function addDebugTrucks(w: World, count: number): string | null {
   }
   const { gates, yards } = debugTargets(w);
   if (gates.length === 0 || yards.length === 0) {
-    return 'Butuh gate yang tersambung ke jalan kota dan blok yard yang tersambung ke gate.';
+    return 'Butuh gate yang tersambung ke jalan kota dan container yard yang tersambung ke gate.';
   }
   w.debugTrucks ??= { pending: 0, trucks: new Map() };
   w.debugTrucks.pending += count;
@@ -113,7 +144,8 @@ export function debugTrucksStep(w: World): void {
     if (!truck) continue;
     if (v.state === 'arrived') {
       // Off the road, so it does not block the lane while it is served.
-      parkVehicle(w, v, truck.target.spot);
+      const area = truck.target.area;
+      parkVehicle(w, v, area ? parkSpotIn(area, v.pos, v.lengthM) : truck.target.spot);
       truck.waitUntil = w.gameTime + DWELL_S;
       truck.trips++;
     } else if (v.state === 'parked' && w.gameTime >= (truck.waitUntil ?? 0)) {

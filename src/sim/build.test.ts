@@ -4,6 +4,7 @@ import type { MapPreset, TestBoxShape, YardBlockShape } from '../shared/types';
 import rules from '../data/rules.json';
 import { COAST_MAP } from '../shared/testing/coastMap';
 import { applyPlan } from './build';
+import { applyCommand } from './commands';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
 
@@ -251,5 +252,19 @@ describe('applyPlan', () => {
     const shape = { ...box(500, -500), color: 'red' } as TestBoxShape;
     applyPlan(w, plan(build(1, shape)));
     expect(w.structures[0]).toEqual({ id: 100, ...box(500, -500) });
+  });
+
+  it('setYardUse (3D panel): changes the use of a built container yard for free', () => {
+    const w = world();
+    applyPlan(w, { items: [{ key: 1, action: 'build', shape: yardBlock() }] });
+    const money = w.money;
+    expect(applyCommand(w, { type: 'setYardUse', blockId: 100, use: 'export' })).toEqual({
+      ok: true,
+    });
+    expect(w.structures[0]).toMatchObject({ id: 100, use: 'export' });
+    expect(w.yardBlocks[0]!.use).toBe('export');
+    expect(w.money).toBe(money);
+    const notYard = applyCommand(w, { type: 'setYardUse', blockId: 999, use: 'import' });
+    expect(notYard.ok).toBe(false);
   });
 });

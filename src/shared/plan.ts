@@ -23,11 +23,21 @@
 // - road: wholly on land, width within rules road.minWidthM..maxWidthM.
 //   Roads may overlap roads (crossroads), gates and trestles (where they
 //   join them);
-// - gate: wholly on land, exactly the size of rules gate.
+// - gate: wholly on land, exactly the size of rules gate. A road may only
+//   join a gate at its open ends, in line with it (trucks drive through a
+//   gate along its length), never at its sides (roadJoinsGateSideways);
 // Places that no road reaches are warnings, not problems: they do not stop
 // a plan (shared/roadGraph.ts).
 import { quayFront } from './berth';
-import { convexPolygonsOverlap, convexPolygonsTouch, isInsideMap, rectCorners } from './geometry';
+import {
+  angleToDir,
+  closestOnSegment,
+  convexPolygonsOverlap,
+  convexPolygonsTouch,
+  isInsideMap,
+  rectCorners,
+  segmentCrossing,
+} from './geometry';
 import { isPolygonOnLand, polygonTouchesLand } from './map';
 import { formatMoney } from './units';
 import { yardLayout } from './yard';
@@ -125,6 +135,41 @@ function mayOverlap(a: StructureType, b: StructureType): boolean {
   );
 }
 
+/** A road this close to parallel with a gate (sine of the angle between them) counts as in line. */
+const GATE_ALIGN_SIN = 0.01;
+
+/** Center line of a rectangle, from end A to end B along its rotation. */
+function axisOf(s: StructureShape): [Vec2, Vec2] {
+  const d = angleToDir(s.rotation);
+  const h = s.lengthM / 2;
+  return [
+    { x: s.center.x - d.x * h, z: s.center.z - d.z * h },
+    { x: s.center.x + d.x * h, z: s.center.z + d.z * h },
+  ];
+}
+
+/**
+ * True when the road joins the gate (as the road graph joins them: their
+ * center lines cross, or an end of one lies on the other) but not in line
+ * with it: trucks would enter the gate from the side, through its posts.
+ * In line = parallel, with the gate's center line on the road's line.
+ */
+export function roadJoinsGateSideways(road: StructureShape, gate: StructureShape, tolM: number) {
+  const [ra, rb] = axisOf(road);
+  const [ga, gb] = axisOf(gate);
+  const joined =
+    segmentCrossing(ra, rb, ga, gb) !== null ||
+    [ra, rb].some((p) => closestOnSegment(p, ga, gb).dist <= gate.widthM / 2 + tolM) ||
+    [ga, gb].some((p) => closestOnSegment(p, ra, rb).dist <= road.widthM / 2 + tolM);
+  if (!joined) return false;
+  const rd = angleToDir(road.rotation);
+  const gd = angleToDir(gate.rotation);
+  const sin = Math.abs(rd.x * gd.z - rd.z * gd.x);
+  // Distance of the gate's center from the road's (endless) line.
+  const offset = Math.abs((gate.center.x - ra.x) * rd.z - (gate.center.z - ra.z) * rd.x);
+  return sin > GATE_ALIGN_SIN || offset > tolM;
+}
+
 /** Gate sizes this close (meters) to rules gate count as equal. */
 const SIZE_EPS_M = 1e-6;
 
@@ -175,11 +220,12 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     const target = ctx.structures.find((s) => s.id === item.structureId);
     let reason: string | null = null;
     if (!target) reason = 'Bangunan ini sudah tidak ada.';
-    else if (target.type !== 'yardBlock') reason = 'Bukan blok yard.';
-    else if (!YARD_USES.includes(item.use)) reason = 'Peruntukan blok tidak dikenal.';
-    else if (demolished.has(item.structureId)) reason = 'Blok ini juga ditandai untuk dibongkar.';
+    else if (target.type !== 'yardBlock') reason = 'Bukan container yard.';
+    else if (!YARD_USES.includes(item.use)) reason = 'Peruntukan container yard tidak dikenal.';
+    else if (demolished.has(item.structureId))
+      reason = 'Container yard ini juga ditandai untuk dibongkar.';
     else if (useChanged.has(item.structureId)) {
-      reason = 'Peruntukan blok ini sudah diubah di rencana ini.';
+      reason = 'Peruntukan container yard ini sudah diubah di rencana ini.';
     }
     if (reason) issues.push({ key: item.key, reason });
     else useChanged.add(item.structureId);
@@ -214,6 +260,22 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
           clash.key === null
             ? 'Tumpang tindih dengan bangunan yang sudah ada.'
             : 'Tumpang tindih dengan objek lain di rencana ini.',
+      });
+      continue;
+    }
+    const tol = ctx.rules.road.joinToleranceM;
+    const sideways = [...standing, ...builds].some((o) => {
+      const t = placed.shape.type;
+      if (t === 'road' && o.shape.type === 'gate')
+        return roadJoinsGateSideways(placed.shape, o.shape, tol);
+      if (t === 'gate' && o.shape.type === 'road')
+        return roadJoinsGateSideways(o.shape, placed.shape, tol);
+      return false;
+    });
+    if (sideways) {
+      issues.push({
+        key: item.key,
+        reason: 'Jalan harus masuk gate lurus dari ujungnya yang terbuka, bukan dari samping.',
       });
       continue;
     }
@@ -287,12 +349,13 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       }
       return null;
     case 'yardBlock': {
-      if (!YARD_USES.includes(shape.use)) return 'Peruntukan blok tidak dikenal.';
+      if (!YARD_USES.includes(shape.use)) return 'Peruntukan container yard tidak dikenal.';
       const layout = yardLayout(shape, ctx.rules.yard);
       if (layout.rows < 1 || layout.lanes < 1) {
-        return 'Blok terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.';
+        return 'Container yard terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.';
       }
-      if (map && !isPolygonOnLand(map, poly)) return 'Blok yard harus seluruhnya di atas daratan.';
+      if (map && !isPolygonOnLand(map, poly))
+        return 'Container yard harus seluruhnya di atas daratan.';
       return null;
     }
     case 'road': {

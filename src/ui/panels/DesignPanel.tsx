@@ -6,7 +6,7 @@
 // Batal / Hapus objek.
 import { useState } from 'react';
 import { shapeCost, type PlanItem } from '../../shared/plan';
-import type { BerthRules, ContainerFlow, RectShape, ShipClass, Vec2 } from '../../shared/types';
+import type { BerthRules, RectShape, ShipClass, Vec2 } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
 import {
   TEST_BOX_SIZE,
@@ -31,8 +31,6 @@ import {
   setPlanTool,
   setRoadOneWay,
   setRoadWidth,
-  setSelectedUse,
-  setYardUse,
   shapeLabel,
   flowLabel,
   turnGate,
@@ -46,13 +44,11 @@ const TOOLS: { tool: PlanTool; label: string }[] = [
   { tool: 'select', label: 'Pilih' },
   { tool: 'quay', label: 'Dermaga' },
   { tool: 'trestle', label: 'Trestle' },
-  { tool: 'yardBlock', label: 'Blok yard' },
+  { tool: 'yardBlock', label: 'Container yard' },
   { tool: 'road', label: 'Jalan' },
   { tool: 'gate', label: 'Gate' },
   { tool: 'testBox', label: 'Kotak uji' },
 ];
-
-const USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** What to do next, by tool and by how many corners are already clicked. */
 function hintFor(tool: PlanTool, clicked: number): string {
@@ -62,8 +58,8 @@ function hintFor(tool: PlanTool, clicked: number): string {
   }
   if (tool === 'road') {
     return clicked === 0
-      ? 'Klik titik awal jalan. Titik menempel ke ujung jalan, ujung gate, atau jalan kota di dekatnya.'
-      : 'Klik titik akhir jalan. Jalan berikutnya mulai dari sini; klik kanan untuk berhenti.';
+      ? 'Klik titik awal jalan. Titik menempel (lingkaran biru) ke ujung jalan, ujung gate, tepi container yard atau dermaga, trestle, atau jalan kota di dekatnya.'
+      : 'Klik titik akhir jalan. Titik juga menempel ke tepi container yard atau dermaga. Jalan berikutnya mulai dari sini; klik kanan untuk berhenti.';
   }
   if (tool === 'gate') {
     return 'Klik daratan untuk menaruh gate. Di dekat ujung jalan, gate menyambung ke jalan itu. R memutar gate.';
@@ -71,7 +67,8 @@ function hintFor(tool: PlanTool, clicked: number): string {
   const start = {
     quay: 'Klik titik awal sisi panjang dermaga, sebaiknya di garis pantai atau di ujung trestle.',
     trestle: 'Klik titik awal trestle di daratan.',
-    yardBlock: 'Klik titik awal sisi panjang blok. Sisi pertama ini menjadi jalur alat.',
+    yardBlock:
+      'Klik titik awal sisi panjang container yard. Sisi pertama ini menjadi jalur alat. Impor atau ekspor diatur nanti di tampilan 3D.',
   }[tool];
   const steps = [
     start,
@@ -123,7 +120,7 @@ function itemLabel(item: PlanItem): string {
     case 'demolish':
       return `Bongkar bangunan #${item.structureId}`;
     case 'setYardUse':
-      return `Blok yard #${item.structureId} jadi ${flowLabel(item.use)}`;
+      return `Container yard #${item.structureId} jadi ${flowLabel(item.use)}`;
   }
 }
 
@@ -171,7 +168,6 @@ export function DesignPanel() {
       </div>
       <p className="design-hint">{hintFor(tool, clicked)}</p>
       {(isDrawTool(tool) || tool === 'road') && <AngleOptions />}
-      {tool === 'yardBlock' && <NewYardUse />}
       {tool === 'road' && <RoadOptions />}
       {tool === 'gate' && <GateOptions />}
       {guide && (
@@ -293,6 +289,15 @@ function AngleOptions() {
           onChange={() => setAngleMode('fixed')}
         />
         tetap
+      </label>
+      <label title="Tanpa snap sudut: arah mengikuti kursor">
+        <input
+          type="radio"
+          name="angle-mode"
+          checked={mode === 'free'}
+          onChange={() => setAngleMode('free')}
+        />
+        bebas
       </label>
       <input
         type="number"
@@ -439,35 +444,6 @@ function PathWarnings() {
   );
 }
 
-/** Use of the next yard block drawn. */
-function NewYardUse() {
-  const use = useGameStore((s) => s.yardUse);
-  return (
-    <div className="design-options" role="group" aria-label="Peruntukan blok baru">
-      <span>Peruntukan:</span>
-      <UseButtons use={use} onPick={setYardUse} />
-    </div>
-  );
-}
-
-function UseButtons(props: { use: ContainerFlow; onPick: (use: ContainerFlow) => void }) {
-  return (
-    <span className="design-use">
-      {USES.map((u) => (
-        <button
-          key={u}
-          type="button"
-          className={`use-${u}`}
-          aria-pressed={props.use === u}
-          onClick={() => props.onPick(u)}
-        >
-          {flowLabel(u)}
-        </button>
-      ))}
-    </span>
-  );
-}
-
 /** Numbers of the object being drawn or selected. */
 function FocusBlock(props: {
   focus: FocusInfo;
@@ -529,14 +505,8 @@ function FocusBlock(props: {
       {yard && (
         <div className="design-options">
           <span>Peruntukan:</span>
-          {yard.canChangeUse ? (
-            <UseButtons use={yard.use} onPick={setSelectedUse} />
-          ) : (
-            <strong>{flowLabel(yard.use)}</strong>
-          )}
-          {yard.builtUse && (
-            <span className="design-hint">(sekarang {flowLabel(yard.builtUse)})</span>
-          )}
+          <strong>{flowLabel(yard.use)}</strong>
+          <span className="design-hint">(ubah di tampilan 3D: klik container yard)</span>
         </div>
       )}
       {quay && (

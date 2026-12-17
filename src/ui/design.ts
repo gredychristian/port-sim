@@ -9,9 +9,8 @@
 // Quays, trestles, and yard blocks are drawn as rectangles with three
 // clicks (drawRect.ts). The rectangle being drawn (the draft) follows the
 // cursor and is checked like a plan object, under the key DRAFT_KEY.
-// A yard block gets the use chosen for new blocks (yardUse); a block's use
-// can be changed later (setSelectedUse), for a built one by a setYardUse
-// plan item.
+// A new yard block (container yard) is for import (NEW_YARD_USE); the
+// player sets its use later in the 3D view (ui/panels/YardPanel.tsx).
 //
 // Roads are drawn end to end with two clicks each, and gates placed with
 // one click (drawRoad.ts). The road or gate under the cursor is the draft
@@ -39,6 +38,7 @@ import {
 import {
   buildRoadNetwork,
   mapHasCityRoads,
+  centerLine,
   pathProblems,
   type PathProblem,
   type PathProblemReason,
@@ -55,11 +55,21 @@ import {
   MIN_SIDE_M,
   normalizeAngle,
   rectFromPoints,
+  snapDirection,
   snapEnd,
   snapPoint,
   type AngleSnap,
 } from './drawRect';
-import { gateAt, roadEndsOf, roadFromPoints, snapRadiusM, snapRoadPoint } from './drawRoad';
+import {
+  fitRoadEnds,
+  gateAt,
+  rayToSnap,
+  roadEndsOf,
+  roadFromPoints,
+  snapRadiusM,
+  snapRoadPoint,
+  type MoreSnapTargets,
+} from './drawRoad';
 import { useGameStore, type AngleMode, type GameState, type PlanTool } from './store';
 
 /** Size of the test box placed with one click. A UI default, not a game rule. */
@@ -72,7 +82,7 @@ const LABELS: Record<StructureType, string> = {
   testBox: 'Kotak uji',
   quay: 'Dermaga',
   trestle: 'Trestle',
-  yardBlock: 'Blok yard',
+  yardBlock: 'Container yard',
   road: 'Jalan',
   gate: 'Gate',
 };
@@ -110,8 +120,13 @@ export function isDrawTool(tool: PlanTool): tool is DrawTool {
   return tool === 'quay' || tool === 'trestle' || tool === 'yardBlock';
 }
 
-function shapeOf(tool: DrawTool, rect: RectShape, yardUse: ContainerFlow): StructureShape {
-  return tool === 'yardBlock' ? { type: tool, ...rect, use: yardUse } : { type: tool, ...rect };
+/** Use of a new container yard; the player changes it in the 3D view. */
+export const NEW_YARD_USE: ContainerFlow = 'import';
+
+function shapeOf(tool: DrawTool, rect: RectShape): StructureShape {
+  return tool === 'yardBlock'
+    ? { type: tool, ...rect, use: NEW_YARD_USE }
+    : { type: tool, ...rect };
 }
 
 /** Tools that follow the cursor with a draft. */
@@ -130,14 +145,52 @@ function snapEnds(s: GameState) {
   return roadEndsOf([...keptStructures(s), ...planned]);
 }
 
+/** Outlines of the kept and planned container yards and quays, and the trestles: road snap targets. */
+function moreSnapTargets(s: GameState): MoreSnapTargets & { outlines: Vec2[][] } {
+  const planned = s.plan.items.flatMap((i) => (i.action === 'build' ? [i.shape] : []));
+  const shapes = [...keptStructures(s), ...planned];
+  return {
+    outlines: shapes
+      .filter((x) => x.type === 'yardBlock' || x.type === 'quay')
+      .map((x) => shapePolygon(x)),
+    trestles: shapes.flatMap((x) => {
+      if (x.type !== 'trestle') return [];
+      const [a, b] = centerLine(x);
+      return [{ a, b, widthM: x.widthM }];
+    }),
+  };
+}
+
+/** The road from a to b, its ends fitted to the yards and quays they touch. */
+function roadBetween(s: GameState, a: Vec2, b: Vec2) {
+  const [fa, fb] = fitRoadEnds(a, b, s.roadWidthM, moreSnapTargets(s).outlines);
+  return roadFromPoints(fa, fb, s.roadWidthM, s.roadOneWay);
+}
+
 /**
- * Where a road end goes for a cursor at `at`: snapped to a road end or a
- * city road, or else whole meters (and, for end B, the angle snap from A).
+ * Where a road end goes for a cursor at `at`: snapped to a road end, a
+ * container yard or quay outline, a trestle, or a city road, or else
+ * whole meters (and, for end B, the angle snap from A).
  */
 function roadPoint(s: GameState, at: Vec2, from?: Vec2): { at: Vec2; snapped: boolean } {
-  const snap = snapRoadPoint(at, snapEnds(s), s.map?.roads ?? [], snapRadiusM(s.hoverMpp));
-  if (snap) return { at: snap.at, snapped: true };
-  return { at: from ? snapEnd(from, at, angleSnapOf(s)) : snapPoint(at), snapped: false };
+  const snap = snapRoadPoint(
+    at,
+    snapEnds(s),
+    s.map?.roads ?? [],
+    snapRadiusM(s.hoverMpp),
+    moreSnapTargets(s),
+  );
+  if (!from) return snap ? { at: snap.at, snapped: true } : { at: snapPoint(at), snapped: false };
+  const angleSnap = angleSnapOf(s, from);
+  // A road or gate end is joined exactly; free angles take the snap point as it is.
+  if (snap && (snap.kind === 'end' || angleSnap.kind === 'free'))
+    return { at: snap.at, snapped: true };
+  if (snap) {
+    // Keep the snapped direction up to where it meets the yard, quay, trestle, or city road.
+    const hit = rayToSnap(from, snapDirection(from, at, angleSnap), snap);
+    if (hit) return { at: hit, snapped: true };
+  }
+  return { at: snapEnd(from, at, angleSnap), snapped: false };
 }
 
 function gateShapeAt(s: GameState, at: Vec2) {
@@ -146,10 +199,17 @@ function gateShapeAt(s: GameState, at: Vec2) {
   return gateAt(at, angle, s.buildRules.gate, snapEnds(s), snapRadiusM(s.hoverMpp));
 }
 
-function angleSnapOf(s: GameState): AngleSnap {
-  return s.angleMode === 'fixed'
-    ? { kind: 'fixed', angle: (s.fixedAngleDeg * Math.PI) / 180 }
-    : { kind: 'step' };
+/**
+ * How a side or road from `from` snaps its direction. A road starting on a
+ * road or gate end also snaps to going straight on from it (15 degree steps).
+ */
+function angleSnapOf(s: GameState, from?: Vec2): AngleSnap {
+  if (s.angleMode === 'fixed') return { kind: 'fixed', angle: (s.fixedAngleDeg * Math.PI) / 180 };
+  if (s.angleMode === 'free') return { kind: 'free' };
+  const end = from
+    ? snapEnds(s).find((e) => Math.hypot(e.at.x - from.x, e.at.z - from.z) < 1e-6)
+    : undefined;
+  return end ? { kind: 'step', prefer: end.outward } : { kind: 'step' };
 }
 
 // ---- Derived values (memoized: same inputs, same answer object) ----
@@ -209,7 +269,6 @@ export const draftOf = memo(
     s.hoverMpp,
     s.angleMode,
     s.fixedAngleDeg,
-    s.yardUse,
     s.roadWidthM,
     s.roadOneWay,
     s.gateAngleDeg,
@@ -227,13 +286,13 @@ export const draftOf = memo(
       const end = roadPoint(s, s.hover, a);
       const snap = end.snapped ? end.at : null;
       if (!a) return { shape: null, guide: null, snap };
-      return { shape: roadFromPoints(a, end.at, s.roadWidthM, s.roadOneWay), guide: null, snap };
+      return { shape: roadBetween(s, a, end.at), guide: null, snap };
     }
     if (!isDrawTool(tool) || !a) return NO_DRAFT;
     if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, angleSnapOf(s))], snap: null };
     const rect = rectFromPoints(a, b, s.hover);
     return rect
-      ? { shape: shapeOf(tool, rect, s.yardUse), guide: null, snap: null }
+      ? { shape: shapeOf(tool, rect), guide: null, snap: null }
       : { shape: null, guide: [a, b], snap: null };
   },
 );
@@ -304,9 +363,7 @@ export interface FocusInfo {
 /** Slot grid and use of a yard block. */
 export interface YardInfo {
   layout: YardLayout;
-  use: ContainerFlow; // after the plan
-  builtUse: ContainerFlow | null; // a built block whose use the plan changes: its use now
-  canChangeUse: boolean; // false for the draft: it follows the use for new blocks
+  use: ContainerFlow; // set in the 3D view (YardPanel)
 }
 
 export const focusInfoOf = memo(
@@ -326,7 +383,6 @@ export const focusInfoOf = memo(
     let shape: StructureShape | undefined;
     let key: number | null = null;
     let tag: PathTag;
-    let use: ContainerFlow | null = null; // a built yard block's use after the plan
     if (draft) {
       title = `${shapeLabel(draft)} (sedang digambar)`;
       shape = draft;
@@ -343,7 +399,6 @@ export const focusInfoOf = memo(
       shape = s.structures.find((x) => x.id === sel.id);
       if (!shape) return null;
       title = `${shapeLabel(shape)} #${sel.id} (sudah dibangun)`;
-      use = yardUseChangeOf(s, sel.id)?.use ?? null;
       tag = sel;
     } else {
       return null;
@@ -367,22 +422,12 @@ export const focusInfoOf = memo(
         shape.type === 'yardBlock' && rules
           ? {
               layout: yardLayout(shape, rules.yard),
-              use: use ?? shape.use,
-              builtUse: use && use !== shape.use ? shape.use : null,
-              canChangeUse: key !== DRAFT_KEY,
+              use: shape.use,
             }
           : null,
     };
   },
 );
-
-/** The plan item that changes the use of a built yard block, if any. */
-function yardUseChangeOf(s: GameState, structureId: number) {
-  return s.plan.items.find(
-    (i): i is Extract<PlanItem, { action: 'setYardUse' }> =>
-      i.action === 'setYardUse' && i.structureId === structureId,
-  );
-}
 
 // ---- Actions ----
 
@@ -405,11 +450,6 @@ export function setAngleMode(angleMode: AngleMode): void {
 
 export function setFixedAngleDeg(fixedAngleDeg: number): void {
   if (Number.isFinite(fixedAngleDeg)) set({ fixedAngleDeg });
-}
-
-/** Use of the next yard block drawn. */
-export function setYardUse(yardUse: ContainerFlow): void {
-  set({ yardUse });
 }
 
 /** Width of the next road drawn (whole meters). */
@@ -449,37 +489,6 @@ export function selectPlanItem(key: number): void {
   });
 }
 
-/**
- * Changes the use of the selected yard block: a planned one directly, a
- * built one by a setYardUse plan item (or by removing that item when the
- * use goes back to what is built).
- */
-export function setSelectedUse(use: ContainerFlow): void {
-  const s = get();
-  const sel = s.planSelection;
-  if (sel?.kind === 'item') {
-    set({
-      plan: {
-        items: s.plan.items.map((i) =>
-          i.key === sel.key && i.action === 'build' && i.shape.type === 'yardBlock'
-            ? { ...i, shape: { ...i.shape, use } }
-            : i,
-        ),
-      },
-      planMessage: null,
-    });
-  } else if (sel?.kind === 'structure') {
-    const built = s.structures.find((x) => x.id === sel.id);
-    if (built?.type !== 'yardBlock') return;
-    const old = yardUseChangeOf(s, sel.id);
-    const items = s.plan.items.filter((i) => i !== old);
-    if (use !== built.use) {
-      items.push({ key: old?.key ?? nextKey++, action: 'setYardUse', structureId: sel.id, use });
-    }
-    set({ plan: { items }, planMessage: null });
-  }
-}
-
 function addItem(item: PlanItem): void {
   set((s) => ({ plan: { items: [...s.plan.items, item] }, planMessage: null }));
 }
@@ -509,7 +518,7 @@ function drawClick(tool: DrawTool, at: Vec2): void {
     const rect = rectFromPoints(a, b, at);
     if (!rect) return;
     const key = nextKey++;
-    addItem({ key, action: 'build', shape: shapeOf(tool, rect, s.yardUse) });
+    addItem({ key, action: 'build', shape: shapeOf(tool, rect) });
     // Stay in the tool, ready for the next one; show this one's numbers.
     set({ draftPoints: [], planSelection: { kind: 'item', key } });
   }
@@ -527,11 +536,12 @@ function roadClick(at: Vec2): void {
     set({ draftPoints: [end.at] });
     return;
   }
-  const shape = roadFromPoints(a, end.at, s.roadWidthM, s.roadOneWay);
+  const shape = roadBetween(s, a, end.at);
   if (!shape) return;
   const key = nextKey++;
   addItem({ key, action: 'build', shape });
-  set({ draftPoints: [end.at], planSelection: { kind: 'item', key } });
+  // The next road starts where this one really ends (pulled back from a yard or quay).
+  set({ draftPoints: [centerLine(shape)[1]], planSelection: { kind: 'item', key } });
 }
 
 /** One click of the gate tool: puts a gate on the plan. */
@@ -599,9 +609,6 @@ export function demolishSelected(): void {
   const s = get();
   const sel = s.planSelection;
   if (sel?.kind !== 'structure' || isMarkedForDemolish(s, sel.id)) return;
-  // A use change of a block that goes is pointless: drop it.
-  const change = yardUseChangeOf(s, sel.id);
-  if (change) set({ plan: { items: s.plan.items.filter((i) => i !== change) } });
   addItem({ key: nextKey++, action: 'demolish', structureId: sel.id });
 }
 
@@ -612,8 +619,9 @@ export function cancelPlan(): void {
 
 /**
  * Setujui: sends the plan to the sim. The sim checks it again and builds
- * all of it or nothing. Accepted: the plan is cleared and the player goes
- * back to the 3D view (GDD 4.5.6). Rejected: the plan stays, with the reason.
+ * all of it or nothing. Accepted: the plan is cleared and the player stays
+ * in the design mode to plan on (GDD 4.5.6); the tool in use stays too.
+ * Rejected: the plan stays, with the reason.
  */
 export async function approvePlan(): Promise<void> {
   const s = get();
@@ -624,8 +632,6 @@ export async function approvePlan(): Promise<void> {
     const result = await sendCommand({ type: 'applyPlan', plan: s.plan });
     if (result.ok) {
       cancelPlan();
-      set({ planTool: 'select' });
-      setDesignMode(false);
     } else {
       set({ planMessage: result.reason });
     }
