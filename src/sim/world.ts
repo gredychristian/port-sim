@@ -1,7 +1,7 @@
 // World object: the whole game state. Lives only in the worker.
 // For now it holds the clock, money, structures, the road graph and the
-// vehicles on it, containers, and yard blocks; later tasks add units,
-// ships, and so on.
+// vehicles on it, containers, yard blocks, and ships; later tasks add
+// units, contracts, and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
@@ -9,6 +9,7 @@ import type {
   GameMode,
   MapPreset,
   RulesData,
+  Ship,
   Structure,
   YardBlock,
 } from '../shared/types';
@@ -43,6 +44,7 @@ export interface World {
   debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
+  ships: Ship[]; // in id order (systems/ships.ts)
   containerChanges: ContainerChange[]; // since the last snapshot
   events: SimEvent[]; // since the last snapshot
   perf: PerfState | null; // dev perf test only (?perf=1)
@@ -72,6 +74,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     debugTrucks: null,
     yardBlocks: [],
     containers: new Map(),
+    ships: [],
     containerChanges: [],
     events: [],
     perf: null,

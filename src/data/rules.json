@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "startingMoney": 50000000,
@@ -23,5 +23,6 @@
     "congestionPenaltyS": 15,
     "rerouteAfterS": 120,
     "routeCacheS": 600
-  }
+  },
+  "ships": { "maxAnchorWaitH": 24, "anchorSpacingM": 400 }
 }

@@ -5,6 +5,7 @@ import {
   SIM_DT,
   TIME_SCALE,
   formatGameClock,
+  formatDuration,
   formatGameDate,
   gameTimeToDate,
   type GameStartDate,
@@ -54,5 +55,13 @@ describe('time', () => {
     expect(formatGameDate(d)).toBe('1 Feb 2027');
     expect(formatGameClock(d)).toBe('09:05');
     expect(formatGameDate(gameTimeToDate(150 * SECONDS_PER_DAY, START))).toBe('31 Mei 2027');
+  });
+
+  it('formats a length of game time as hours and minutes', () => {
+    expect(formatDuration(0)).toBe('0 j 00 m');
+    expect(formatDuration(59)).toBe('0 j 00 m');
+    expect(formatDuration(5 * 3600 + 7 * 60 + 30)).toBe('5 j 07 m');
+    expect(formatDuration(24 * 3600)).toBe('24 j 00 m');
+    expect(formatDuration(-10)).toBe('0 j 00 m');
   });
 });

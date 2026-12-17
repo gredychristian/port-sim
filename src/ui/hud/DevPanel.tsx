@@ -1,4 +1,5 @@
-// Dev tools panel (dev server only): debug trucks that drive between gates and yard blocks.
+// Dev tools panel (dev server only): debug trucks that drive between gates
+// and yard blocks, and debug ships that sail in to the anchorage.
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Command } from '../../shared/protocol';
@@ -22,6 +23,13 @@ export function DevPanel() {
       </button>
       <button type="button" onClick={() => void send({ type: 'devClearTrucks' }, 'Truk dihapus.')}>
         Hapus truk debug
+      </button>
+      <div>Alat dev: kapal debug</div>
+      <button
+        type="button"
+        onClick={() => void send({ type: 'devSpawnShip' }, 'Kapal feeder menuju anchorage.')}
+      >
+        +1 kapal
       </button>
       {message && <div className="dev-panel-message">{message}</div>}
     </div>

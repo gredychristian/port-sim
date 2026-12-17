@@ -25,6 +25,7 @@ import { createBuildPreviewLayer } from './layers/buildPreview';
 import { createContainerLayer } from './layers/containers';
 import { createMoverLayer } from './layers/movers';
 import { createPathMarkLayer } from './layers/pathMarks';
+import { createShipLayer } from './layers/ships';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
 
@@ -65,7 +66,15 @@ export function createRenderer(container: HTMLElement): Renderer {
   const preview = createBuildPreviewLayer();
   preview.object.visible = false;
   const pathMarks = createPathMarkLayer();
-  scene.add(containers.object, movers.object, structures.object, preview.object, pathMarks.object);
+  const ships = createShipLayer();
+  scene.add(
+    containers.object,
+    movers.object,
+    structures.object,
+    preview.object,
+    pathMarks.object,
+    ships.object,
+  );
   const stopFullState = onFullState((full) => {
     if (!full.map) {
       console.warn(
@@ -78,6 +87,8 @@ export function createRenderer(container: HTMLElement): Renderer {
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
     pathMarks.setWarnings(full.pathWarnings.map((w) => w.at));
+    ships.setWorld(full.shipClasses, full.shippingLines);
+    ships.push(full.ships, performance.now());
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
@@ -85,6 +96,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (s.structures) structures.setStructures(s.structures);
     if (s.pathWarnings) pathMarks.setWarnings(s.pathWarnings.map((w) => w.at));
     movers.push(s.movers, performance.now());
+    ships.push(s.ships, performance.now());
   });
 
   // Plan of the design mode (from ui/ through bridge/).
@@ -103,18 +115,23 @@ export function createRenderer(container: HTMLElement): Renderer {
   const stopPlan = onPlanPreview(showPlan);
 
   // Selection: left click picks the object under the cursor, right click
-  // clears it. Only containers can be picked so far; more layers add
-  // their own pick() here later (vehicles, cranes, ships, structures).
+  // clears it. Ships and containers can be picked so far; more layers add
+  // their own pick() here later (vehicles, cranes, structures). Ships are
+  // at sea and containers on land, so they never hide each other.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (x: number, y: number): number | null => {
     const el = renderer.domElement;
     ndc.set((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    return containers.pick(raycaster);
+    return ships.pick(raycaster) ?? containers.pick(raycaster);
   };
   containers.setHighlight(getSelectedId());
-  const stopSelection = onSelection((id) => containers.setHighlight(id));
+  ships.setHighlight(getSelectedId());
+  const stopSelection = onSelection((id) => {
+    containers.setHighlight(id);
+    ships.setHighlight(id);
+  });
 
   const controls = createCameraControls(camera, renderer.domElement, {
     onSelect: (x, y) => setSelectedId(pickAt(x, y)), // empty spot: deselect
@@ -177,6 +194,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.update(dt);
     }
     movers.update(now);
+    ships.update(now);
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
@@ -197,6 +215,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       structures.dispose();
       preview.dispose();
       pathMarks.dispose();
+      ships.dispose();
       terrain.dispose();
       fps?.dispose();
       renderer.dispose();

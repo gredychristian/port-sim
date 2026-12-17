@@ -57,6 +57,12 @@ export function formatGameDate(date: GameDate): string {
   return `${date.day} ${MONTHS[date.month - 1]} ${date.year}`;
 }
 
+/** A length of game time for panels, e.g. "5 j 07 m" (hours and minutes, seconds dropped). */
+export function formatDuration(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / SECONDS_PER_MINUTE);
+  return `${Math.floor(minutes / 60)} j ${pad2(minutes % 60)} m`;
+}
+
 /** Clock for the HUD, e.g. "06:00". */
 export function formatGameClock(date: GameDate): string {
   return `${pad2(date.hour)}:${pad2(date.minute)}`;

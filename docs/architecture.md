@@ -318,7 +318,8 @@ export type Command =
   // Alat dev. devSpawnTrucks ditolak di build produksi.
   | { type: 'devShuffleContainers'; enabled: boolean }   // uji performa (?perf=1)
   | { type: 'devSpawnTrucks'; count: number }           // 1..100 truk debug
-  | { type: 'devClearTrucks' };
+  | { type: 'devClearTrucks' }
+  | { type: 'devSpawnShip' };                           // 1 kapal feeder debug ke anchorage
 
 // applyPlan yang ditolak juga mengisi issues: kesalahan per objek rencana (key) atau untuk seluruh rencana (key null).
 export type CommandResult =
@@ -551,6 +552,17 @@ Bagian ini menjelaskan bentuk kode, bukan aturan game (aturannya di GDD 3.6).
 9. **Path tidak valid.** Setiap struktur berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Karena ada jalan satu arah, BFS dijalankan dua arah, maju dan mundur. Gate dianggap baik bila truk bisa masuk dari entry jalan kota dan keluar lagi. Dermaga dan blok yard dianggap baik bila truk bisa datang dari gate yang baik dan kembali ke sana. Alasan masalah: `noRoad` (tidak ada jalan yang menyentuh), `noCity` (gate belum tersambung ke jalan kota), dan `noGate`. Untuk tiap tempat yang baru bermasalah, sim mengirim `SimEvent` `pathInvalid`. Daftar lengkapnya dikirim di `Snapshot.pathWarnings` dan `FullState.pathWarnings`, lalu render menandai lokasinya di 2D dan 3D.
 10. **Kapal** tidak memakai A\*. Kapal mengikuti `shippingLane` dari preset peta, lalu jalur sandar sederhana dari anchorage ke dermaga yang dipilih.
 
+### Kapal dan anchorage (Tugas 15)
+
+Aturannya di GDD 3.4. Kodenya di `sim/systems/ships.ts`, dipanggil paling awal di `stepWorld` (urutan bagian 6).
+
+1. **Datang.** `spawnShip` menaruh kapal di titik pertama `shippingLane` (tepi peta) dengan state `approaching`. Kapal berlayar lurus dari titik ke titik dengan `serviceSpeedKn` kelasnya (`ships.json`). Titik terakhir lane yang berada di dalam anchorage hanya menandai anchorage, jadi kapal langsung menuju titik labuhnya sendiri.
+2. **Titik labuh.** Tiap anchorage dibagi menjadi grid segitiga berjarak `rules.ships.anchorSpacingM`, cukup untuk kapal berputar di jangkarnya. Titik yang dipakai hanya yang lingkaran putarnya muat di dalam anchorage. Kapal baru mendapat titik bebas pertama, mulai dari yang terdekat ke pusat. Bila semua penuh, kapal memakai titik yang paling sedikit dipakai. Titik dipegang sejak kapal datang sampai kapal pergi.
+3. **Menunggu.** Kapal yang tiba menjadi `anchored`, mencatat `anchoredSince`, dan mengirim `shipArrivedAnchorage`. Kapal menunggu tugboat (Tugas 16).
+4. **Pergi.** Bila menunggu lebih dari `rules.ships.maxAnchorWaitH` (24 jam game, tepat 24 jam masih boleh), kapal menjadi `departing` dengan `leftAngry`, mengirim `shipLeftAngry`, lalu berlayar balik lewat lane. Di tepi peta kapal dihapus dari `world.ships`. Penalti dan pembatalan kontrak menyusul di Tugas 21 dan 23.
+5. **Tampilan.** `Snapshot.ships` dan `FullState.ships` membawa semua kapal (`ShipView`: nama, state, posisi, `anchoredSince`, `leaveAt`, `leftAngry`). `render/layers/ships.ts` menggambar model sementara seukuran kelasnya (lambung, tumpukan container berwarna shipping line, anjungan putih), dengan interpolasi seperti `movers`. Klik kapal memilihnya, dan `ui/panels/ShipPanel.tsx` di kolom kanan menampilkan nama, shipping line, kelas, status, lama menunggu, dan sisa waktu sebelum pergi.
+6. **Alat dev.** Tombol "+1 kapal" di panel dev mengirim `devSpawnShip` (ditolak di build produksi): satu feeder dengan shipping line dan nama acak (`w.rng`, nama dari `ships.json names`), `contractId: 0`, paling banyak 20 kapal. Spawner ini diganti kontrak di Tugas 21.
+
 ---
 
 ## 9. Skema data JSON
@@ -570,7 +582,7 @@ Kelas kapal. MVP hanya satu kelas: feeder.
 
 ```jsonc
 {
-  "version": 1,
+  "version": 3,
   "classes": [
     {
       "id": "feeder-1700",
@@ -603,11 +615,16 @@ interface Ship {
   state: 'approaching' | 'anchored' | 'towing' | 'berthed' | 'departing' | 'left';
   pos: Vec2;
   heading: number;
+  route: Vec2[];               // titik yang masih dituju, berurutan; kosong = tidak berlayar
+  anchorSpot?: Vec2;           // titik labuh, dipegang sejak datang sampai pergi
   anchoredSince?: number;      // gameTime; dipakai untuk batas 24 jam
+  leftAngry?: boolean;         // menunggu terlalu lama, pergi ke pelabuhan lain
   berthId?: number;
   tugId?: number;
 }
 ```
+
+Isi `ships.json` saat ini (version 3): empat kelas (feeder, Panamax, Neo-Panamax, ULCV) dengan `lengthM`, `beamM`, `draftM`, `capacityTeu`, dan `serviceSpeedKn`, plus `names` (nama kapal fiktif). MVP hanya memunculkan feeder. Kelas lain dipakai untuk "kapal terbesar" di dermaga. `approachSpeedKn`, `bays`, dan `model` ditambahkan bersama sistemnya. `contractId: 0` berarti kapal tanpa kontrak (kapal debug). State `left` tidak pernah tersimpan, karena kapal yang sampai di tepi peta langsung dihapus.
 
 ### 9.2 `src/data/equipment.json`
 
@@ -738,7 +755,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), dan `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), dan `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -795,7 +812,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13).
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15).
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

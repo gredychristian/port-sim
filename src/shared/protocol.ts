@@ -50,7 +50,9 @@ export type Command =
   | { type: 'devShuffleContainers'; enabled: boolean }
   // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
   | { type: 'devSpawnTrucks'; count: number }
-  | { type: 'devClearTrucks' };
+  | { type: 'devClearTrucks' }
+  // Dev mode only: a feeder sails in to the anchorage, without a contract (Task 15).
+  | { type: 'devSpawnShip' };
 
 /**
  * The sim's answer to a Command. When rejected, `reason` is shown to the
@@ -84,14 +86,21 @@ export interface PathWarning {
   reason: PathProblemReason;
 }
 
-/** What the renderer needs to draw one ship. There are few ships (<= 20), so plain objects. */
+/**
+ * What the renderer and the ship panel need for one ship. There are few
+ * ships (<= 20), so plain objects, all of them in every snapshot.
+ */
 export interface ShipView {
   id: number;
   classId: string;
   lineId: string;
+  name: string;
   state: ShipState;
   pos: Vec2;
   heading: number;
+  anchoredSince: number | null; // gameTime it dropped anchor; null = not at anchor
+  leaveAt: number | null; // gameTime it gives up and leaves, if no tugboat comes; null = not waiting
+  leftAngry: boolean; // waited too long and sails off to another port
 }
 
 /**

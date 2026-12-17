@@ -1,6 +1,7 @@
 // Build a Snapshot from World (docs/architecture.md section 5).
 import { type Snapshot } from '../shared/protocol';
 import { perfMovers } from './perf';
+import { shipViews } from './systems/ships';
 import { vehicleMovers } from './systems/vehicles';
 import type { World } from './world';
 
@@ -21,7 +22,7 @@ export function buildSnapshot(w: World): Snapshot {
     money: w.money,
     reputation: w.reputation,
     movers: movers(w),
-    ships: [],
+    ships: shipViews(w),
     containerChanges,
     structures,
     pathWarnings,

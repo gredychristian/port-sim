@@ -42,6 +42,15 @@ export interface Container {
   arrivedAt?: number; // gameTime it entered the yard (storage fee, dwell time)
 }
 
+/**
+ * Where a ship is in its visit (GDD 3.4):
+ * approaching = sailing in along the shipping lane to its anchor spot,
+ * anchored = waiting at the anchorage for a tugboat,
+ * towing / berthed = with a tugboat, at a quay (Task 16),
+ * departing = sailing out to the map edge, then it leaves the game.
+ * 'left' is kept for the shape in docs/architecture.md section 9.1: a ship
+ * that reaches the map edge is removed at once, so no ship is ever in it.
+ */
 export type ShipState = 'approaching' | 'anchored' | 'towing' | 'berthed' | 'departing' | 'left';
 
 /** A ship currently in the game (runtime state, saved). */
@@ -49,12 +58,16 @@ export interface Ship {
   id: number;
   classId: string; // ship class in ships.json
   lineId: string; // shipping line
-  contractId: number;
+  contractId: number; // 0 = no contract (a debug ship, Task 15)
   name: string; // e.g. "MV Lembayung"
   state: ShipState;
   pos: Vec2;
   heading: number; // radians, 0 = east, counter-clockwise seen from above
+  /** Points still to sail through, in order: route[0] is the next one. Empty = not sailing. */
+  route: Vec2[];
+  anchorSpot?: Vec2; // its place in the anchorage, held from arrival until it leaves
   anchoredSince?: number; // gameTime; used for the 24 hour wait limit
+  leftAngry?: boolean; // waited too long and sails off to another port
   berthId?: number;
   tugId?: number;
 }
@@ -134,6 +147,15 @@ export interface RulesData {
   road: RoadRules;
   gate: GateRules;
   traffic: TrafficRules;
+  ships: ShipRules;
+}
+
+/** Ships at the anchorage (GDD 3.4, rules.json ships). */
+export interface ShipRules {
+  /** A ship waits at anchor at most this long (game hours), then leaves for another port. */
+  maxAnchorWaitH: number;
+  /** Distance between two anchor spots in the anchorage, meters. */
+  anchorSpacingM: number;
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
@@ -247,7 +269,7 @@ export interface EquipmentData {
   items: EquipmentItem[];
 }
 
-/** One ship size class (src/data/ships.json). More fields come with the ship system (Task 15). */
+/** One ship size class (src/data/ships.json). */
 export interface ShipClass {
   id: string;
   name: string;
@@ -255,11 +277,13 @@ export interface ShipClass {
   beamM: number;
   draftM: number;
   capacityTeu: number;
+  serviceSpeedKn: number; // on the open sea and the shipping lane
 }
 
 export interface ShipsData {
   version: number;
   classes: ShipClass[];
+  names: string[]; // made-up ship names, picked for new ships
 }
 
 // ---- Structures (built by the design mode, GDD 4.5) ----

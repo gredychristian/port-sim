@@ -9,6 +9,7 @@
 //   time, so it still lands between two sim steps, never inside one.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
+import { addDebugShip } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
 import type { World } from './world';
 
@@ -31,6 +32,11 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'devClearTrucks':
       clearDebugTrucks(w);
       return { ok: true };
+    case 'devSpawnShip': {
+      if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
+      const result = addDebugShip(w);
+      return typeof result === 'string' ? { ok: false, reason: result } : { ok: true, id: result };
+    }
     default:
       // The other commands arrive with the systems they belong to.
       return { ok: false, reason: 'Perintah ini belum tersedia.' };

@@ -68,6 +68,48 @@ function playedWorld(): World {
     },
   ];
   w.yardBlocks = yardBlocksOf(w.structures);
+  w.ships = [
+    {
+      id: 30,
+      classId: 'feeder-1700',
+      lineId: 'lembayung',
+      contractId: 0,
+      name: 'MV Lembayung',
+      state: 'approaching',
+      pos: { x: 5700.25, z: -13500.5 },
+      heading: 4.6,
+      route: [
+        { x: 6185.3, z: -9953.2 },
+        { x: 6627.1, z: -8847.3 },
+      ],
+      anchorSpot: { x: 6627.1, z: -8847.3 },
+    },
+    {
+      id: 31,
+      classId: 'feeder-1700',
+      lineId: 'arunika',
+      contractId: 0,
+      name: 'MV Arunika',
+      state: 'anchored',
+      pos: { x: 7027.1, z: -8847.3 },
+      heading: 5.1,
+      route: [],
+      anchorSpot: { x: 7027.1, z: -8847.3 },
+      anchoredSince: 120,
+    },
+    {
+      id: 32,
+      classId: 'feeder-1700',
+      lineId: 'kencana',
+      contractId: 0,
+      name: 'MV Kencana',
+      state: 'departing',
+      pos: { x: 6300, z: -9700 },
+      heading: 1.9,
+      route: [{ x: 5522.6, z: -14974.1 }],
+      leftAngry: true,
+    },
+  ];
   return w;
 }
 
@@ -113,6 +155,31 @@ describe('save', () => {
     const loaded = loadWorld(saveWorld(original, SAVED_AT));
     const take = (w: World) => Array.from({ length: 20 }, () => w.rng.next());
     expect(take(loaded)).toEqual(take(original));
+  });
+
+  it('a loaded game has the same ships', () => {
+    const original = playedWorld();
+    const loaded = loadWorld(saveWorld(original, SAVED_AT));
+    expect(loaded.ships).toEqual(original.ships);
+    expect(loaded.ships.map((s) => s.state)).toEqual(['approaching', 'anchored', 'departing']);
+  });
+
+  it('loads a version 4 save (before ships) with no ships', () => {
+    const v4 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v4.ships;
+    v4.version = 4;
+    expect(loadWorld(JSON.stringify(v4)).ships).toEqual([]);
+  });
+
+  it('rejects a ship in an unknown state or without a route', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.ships[1].state = 'sunk';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow(
+      'File save rusak: isi "ships[1].state" tidak valid.',
+    );
+    const noRoute = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete noRoute.ships[0].route;
+    expect(() => loadWorld(JSON.stringify(noRoute))).toThrow('"ships[0].route"');
   });
 
   it('a loaded game has the same structures', () => {

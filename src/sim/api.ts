@@ -14,6 +14,7 @@ import { applyCommand } from './commands';
 import { perfShuffle, setupPerf } from './perf';
 import { loadWorld, saveWorld } from './save/serialize';
 import { buildSnapshot } from './snapshot';
+import { shipViews } from './systems/ships';
 import { createWorld, type World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -103,7 +104,7 @@ export function createSimApi(): SimApi {
         pathWarnings: w.pathWarnings,
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
-        ships: [],
+        ships: shipViews(w),
         units: [],
       };
     },

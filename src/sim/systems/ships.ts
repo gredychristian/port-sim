@@ -1,3 +1,231 @@
-// System: Ship arrival, anchorage, 24 h wait limit.
-// Placeholder: filled in a later task.
-export {};
+// System: ships sailing in, waiting at the anchorage, and leaving when
+// they wait too long (GDD 3.4, docs/architecture.md section 8 point 10).
+//
+// A new ship appears at the start of the map's shipping lane (the map
+// edge) and sails along it at its service speed to a free anchor spot in
+// the anchorage. There it waits (anchored) until a tugboat fetches it
+// (Task 16). A ship that waits longer than rules.json
+// ships.maxAnchorWaitH leaves for another port: it sails back out along
+// the lane and is removed at the map edge.
+//
+// Ships do not use A*: they sail straight from point to point of their
+// route. No random numbers here, so the result only depends on the state.
+import { angleToDir } from '../../shared/geometry';
+import type { ShipView } from '../../shared/protocol';
+import { SECONDS_PER_HOUR } from '../../shared/time';
+import type {
+  MapAnchorage,
+  MapPreset,
+  RulesData,
+  Ship,
+  ShipClass,
+  ShipsData,
+  Vec2,
+} from '../../shared/types';
+import { knotsToMs } from '../../shared/units';
+import rulesJson from '../../data/rules.json';
+import shipsJson from '../../data/ships.json';
+import type { World } from '../world';
+
+const rules: RulesData = rulesJson;
+const shipsData: ShipsData = shipsJson;
+
+const CLASSES: ReadonlyMap<string, ShipClass> = new Map(shipsData.classes.map((c) => [c.id, c]));
+
+/** Longest a ship waits at anchor before it leaves, game seconds. */
+export const MAX_ANCHOR_WAIT_S = rules.ships.maxAnchorWaitH * SECONDS_PER_HOUR;
+
+const dist = (a: Vec2, b: Vec2) => Math.hypot(b.x - a.x, b.z - a.z);
+
+/** Heading from a to b: radians, 0 = east, counter-clockwise seen from above. */
+const headingTo = (a: Vec2, b: Vec2) => Math.atan2(a.z - b.z, b.x - a.x);
+
+const toVec = ([x, z]: [number, number]): Vec2 => ({ x, z });
+
+/**
+ * Anchor spots of one anchorage: a triangle grid spacingM apart, so each
+ * ship has room to swing around its anchor. Only spots whose swing circle
+ * (spacingM / 2) fits inside the anchorage. Nearest to the center first.
+ * An anchorage too small for any spot has one: its center.
+ */
+export function anchorSpots(a: MapAnchorage, spacingM: number): Vec2[] {
+  const center = toVec(a.center);
+  const reach = a.radius - spacingM / 2;
+  const rowStep = (spacingM * Math.sqrt(3)) / 2;
+  const spots: Vec2[] = [];
+  const n = Math.floor(reach / rowStep) + 1;
+  for (let row = -n; row <= n; row++) {
+    const shift = row % 2 === 0 ? 0 : spacingM / 2;
+    for (let col = -n - 1; col <= n + 1; col++) {
+      const p = { x: center.x + col * spacingM + shift, z: center.z + row * rowStep };
+      if (dist(p, center) <= reach + 1e-6) spots.push(p);
+    }
+  }
+  if (spots.length === 0) return [center];
+  // Nearest first; ties by x then z, so the order never depends on the loop.
+  return spots.sort((p, q) => dist(p, center) - dist(q, center) || p.x - q.x || p.z - q.z);
+}
+
+/**
+ * The anchor spot for the next ship: the first spot (anchorages in map
+ * order, nearest to the center first) that no other ship holds. When every
+ * spot is held, the one held by the fewest ships. null = the map has no
+ * anchorage.
+ */
+export function freeAnchorSpot(map: MapPreset, ships: readonly Ship[]): Vec2 | null {
+  const spacing = rules.ships.anchorSpacingM;
+  const spots = map.anchorage.flatMap((a) => anchorSpots(a, spacing));
+  let best: Vec2 | null = null;
+  let bestCount = Infinity;
+  for (const spot of spots) {
+    let count = 0;
+    for (const s of ships) if (s.anchorSpot && dist(s.anchorSpot, spot) < spacing / 2) count++;
+    if (count === 0) return spot;
+    if (count < bestCount) {
+      best = spot;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+/**
+ * The shipping lane without its last point when that point lies inside an
+ * anchorage (it marks the anchorage, not a place to sail through): ships
+ * sail from the lane straight to their own spot.
+ */
+function laneOutside(map: MapPreset): Vec2[] {
+  const lane = map.shippingLane.map(toVec);
+  const last = lane[lane.length - 1];
+  if (last && lane.length > 1) {
+    const inside = map.anchorage.some((a) => dist(last, toVec(a.center)) <= a.radius);
+    if (inside) lane.pop();
+  }
+  return lane;
+}
+
+export interface NewShip {
+  classId: string;
+  lineId: string;
+  name: string;
+  contractId: number; // 0 = none
+}
+
+/**
+ * Puts a new ship at the start of the shipping lane, sailing in to a free
+ * anchor spot. Returns the ship, or why it cannot come (shown to the player).
+ */
+export function spawnShip(w: World, opts: NewShip): Ship | string {
+  if (!CLASSES.has(opts.classId)) return `Kelas kapal "${opts.classId}" tidak dikenal.`;
+  const map = w.map;
+  if (!map || map.shippingLane.length === 0 || map.anchorage.length === 0) {
+    return 'Peta ini belum punya jalur kapal dan anchorage.';
+  }
+  const spot = freeAnchorSpot(map, w.ships)!;
+  const lane = laneOutside(map);
+  const start = lane[0]!;
+  const route = [...lane.slice(1), spot];
+  const ship: Ship = {
+    id: w.nextId++,
+    classId: opts.classId,
+    lineId: opts.lineId,
+    contractId: opts.contractId,
+    name: opts.name,
+    state: 'approaching',
+    pos: { ...start },
+    heading: headingTo(start, route[0]!),
+    route,
+    anchorSpot: spot,
+  };
+  w.ships.push(ship);
+  return ship;
+}
+
+/**
+ * Moves the ship up to distM along its route. Each point reached is taken
+ * off the route. The ship faces the point it sails to; it keeps its last
+ * heading when the route ends.
+ */
+function sail(ship: Ship, distM: number): void {
+  let left = distM;
+  while (left > 0 && ship.route.length > 0) {
+    const target = ship.route[0]!;
+    const d = dist(ship.pos, target);
+    if (d > 0) ship.heading = headingTo(ship.pos, target);
+    if (d <= left) {
+      ship.pos = { ...target };
+      ship.route.shift();
+      left -= d;
+    } else {
+      const dir = angleToDir(ship.heading);
+      ship.pos = { x: ship.pos.x + dir.x * left, z: ship.pos.z + dir.z * left };
+      left = 0;
+    }
+  }
+}
+
+/** The anchored ship gives up: it sails back out along the lane to the map edge. */
+function leaveAngry(w: World, ship: Ship): void {
+  ship.state = 'departing';
+  ship.leftAngry = true;
+  delete ship.anchorSpot;
+  delete ship.anchoredSince;
+  ship.route = w.map ? laneOutside(w.map).reverse() : [];
+  w.events.push({ type: 'shipLeftAngry', shipId: ship.id });
+}
+
+/** One step of the ship system. */
+export function ships(w: World, dt: number): void {
+  let gone = false;
+  for (const ship of w.ships) {
+    const cls = CLASSES.get(ship.classId);
+    const speed = cls ? knotsToMs(cls.serviceSpeedKn) : 0;
+    switch (ship.state) {
+      case 'approaching':
+        sail(ship, speed * dt);
+        if (ship.route.length === 0) {
+          ship.state = 'anchored';
+          ship.anchoredSince = w.gameTime;
+          w.events.push({ type: 'shipArrivedAnchorage', shipId: ship.id });
+        }
+        break;
+      case 'anchored':
+        // More than the limit: exactly 24 hours of waiting is still fine.
+        if (w.gameTime - (ship.anchoredSince ?? w.gameTime) > MAX_ANCHOR_WAIT_S) {
+          leaveAngry(w, ship);
+        }
+        break;
+      case 'departing':
+        sail(ship, speed * dt);
+        if (ship.route.length === 0) {
+          ship.state = 'left';
+          gone = true;
+        }
+        break;
+      default:
+        // towing and berthed belong to the tugboat system (Task 16).
+        break;
+    }
+  }
+  // A ship that reached the map edge has left the game.
+  if (gone) w.ships = w.ships.filter((s) => s.state !== 'left');
+}
+
+/** Ships for the snapshot and FullState. */
+export function shipViews(w: World): ShipView[] {
+  return w.ships.map((s) => ({
+    id: s.id,
+    classId: s.classId,
+    lineId: s.lineId,
+    name: s.name,
+    state: s.state,
+    pos: { ...s.pos },
+    heading: s.heading,
+    anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
+    leaveAt:
+      s.state === 'anchored' && s.anchoredSince !== undefined
+        ? s.anchoredSince + MAX_ANCHOR_WAIT_S
+        : null,
+    leftAngry: s.leftAngry ?? false,
+  }));
+}

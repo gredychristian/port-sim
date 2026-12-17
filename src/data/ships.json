@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "classes": [
     {
       "id": "feeder-1700",
@@ -7,7 +7,8 @@
       "lengthM": 150,
       "beamM": 25,
       "draftM": 9,
-      "capacityTeu": 1700
+      "capacityTeu": 1700,
+      "serviceSpeedKn": 15
     },
     {
       "id": "panamax-4500",
@@ -15,7 +16,8 @@
       "lengthM": 294,
       "beamM": 32,
       "draftM": 12,
-      "capacityTeu": 4500
+      "capacityTeu": 4500,
+      "serviceSpeedKn": 21
     },
     {
       "id": "neo-panamax-13000",
@@ -23,7 +25,8 @@
       "lengthM": 366,
       "beamM": 49,
       "draftM": 15,
-      "capacityTeu": 13000
+      "capacityTeu": 13000,
+      "serviceSpeedKn": 22
     },
     {
       "id": "ulcv-24000",
@@ -31,7 +34,30 @@
       "lengthM": 400,
       "beamM": 61,
       "draftM": 16,
-      "capacityTeu": 24000
+      "capacityTeu": 24000,
+      "serviceSpeedKn": 22
     }
+  ],
+  "names": [
+    "MV Lembayung",
+    "MV Arunika",
+    "MV Kencana",
+    "MV Nirwana",
+    "MV Selat Biru",
+    "MV Teluk Jaya",
+    "MV Bahari Indah",
+    "MV Samudra Raya",
+    "MV Mutiara Timur",
+    "MV Sinar Pagi",
+    "MV Bintang Laut",
+    "MV Cahaya Bahari",
+    "MV Angin Selatan",
+    "MV Karang Putih",
+    "MV Pelangi Nusa",
+    "MV Rajawali",
+    "MV Tanjung Emas",
+    "MV Gelombang Biru",
+    "MV Puspa Segara",
+    "MV Merak Jingga"
   ]
 }

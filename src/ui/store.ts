@@ -12,13 +12,14 @@ import { isDesignMode, onDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type { PathWarning, Speed } from '../shared/protocol';
+import type { PathWarning, ShipView, Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
   ContainerFlow,
   MapPreset,
   ShipClass,
+  ShippingLine,
   Structure,
   Vec2,
 } from '../shared/types';
@@ -44,6 +45,8 @@ export interface GameState {
   money: number;
   reputation: number;
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
+  ships: ShipView[]; // every ship in the game, for the ship panel
+  shippingLines: ShippingLine[];
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
@@ -81,6 +84,8 @@ export const useGameStore = create<GameState>()(() => ({
   money: 0,
   reputation: 0,
   selectedId: getSelectedId(),
+  ships: [],
+  shippingLines: [],
   map: null,
   buildRules: null,
   shipClasses: [],
@@ -120,6 +125,8 @@ onFullState((full) => {
     ...(full.speed !== 0 && { lastRunningSpeed: full.speed }),
     money: full.money,
     reputation: full.reputation,
+    ships: full.ships,
+    shippingLines: full.shippingLines,
     map: full.map,
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
@@ -147,6 +154,7 @@ onSnapshot((s) => {
     ...(s.speed !== 0 && { lastRunningSpeed: s.speed }),
     money: s.money,
     reputation: s.reputation,
+    ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
   });

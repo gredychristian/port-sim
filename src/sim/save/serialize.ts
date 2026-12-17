@@ -4,12 +4,20 @@
 // path warnings, yard blocks, route cache, meshes) are rebuilt after load.
 //
 // For now the save holds what World already has: clock, seed, RNG state,
-// speed, ID counter, money, reputation, and structures. Later tasks add
-// units, ships, containers, and so on (raise SAVE_VERSION and add a
+// speed, ID counter, money, reputation, structures, and ships. Later tasks
+// add units, containers, and so on (raise SAVE_VERSION and add a
 // migration when they do). The dev perf test (?perf=1) is not saved:
 // a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
-import type { ContainerFlow, GameMode, Structure, StructureType } from '../../shared/types';
+import type {
+  ContainerFlow,
+  GameMode,
+  Ship,
+  ShipState,
+  Structure,
+  StructureType,
+  Vec2,
+} from '../../shared/types';
 import { yardBlocksOf } from '../build';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
 import { Rng } from '../rng';
@@ -19,7 +27,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -38,6 +46,7 @@ export interface SaveData {
   economy: { money: number };
   reputation: { value: number };
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
+  ships: Ship[]; // since version 5
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -58,6 +67,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     economy: { money: w.money },
     reputation: { value: w.reputation },
     structures: w.structures,
+    ships: w.ships,
   };
 }
 
@@ -78,6 +88,7 @@ export function loadWorld(json: string): World {
   w.money = data.economy.money;
   w.reputation = data.reputation.value;
   w.structures = data.structures;
+  w.ships = data.ships;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -156,6 +167,9 @@ function check(s: RawSave): SaveData {
     structures: Array.isArray(s.structures)
       ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
       : bad('structures'),
+    ships: Array.isArray(s.ships)
+      ? s.ships.map((v, i) => checkShip(v, `ships[${i}]`))
+      : bad('ships'),
   };
 }
 
@@ -196,6 +210,54 @@ function checkStructure(v: unknown, field: string): Structure {
     default:
       return { id, type, ...rect };
   }
+}
+
+// 'left' is not here: a ship that left is removed at once (systems/ships.ts).
+const SHIP_STATES: readonly ShipState[] = [
+  'approaching',
+  'anchored',
+  'towing',
+  'berthed',
+  'departing',
+];
+
+/** Checks one saved ship and copies its known fields. */
+function checkShip(v: unknown, field: string): Ship {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const num = (n: unknown, name: string): number =>
+    typeof n === 'number' && Number.isFinite(n) ? n : bad(name);
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const text = (n: unknown, name: string): string => (typeof n === 'string' ? n : bad(name));
+  const point = (p: unknown, name: string): Vec2 => {
+    if (!isObject(p)) return bad(name);
+    return { x: num(p.x, `${name}.x`), z: num(p.z, `${name}.z`) };
+  };
+  const ship: Ship = {
+    id: whole(v.id, '.id', 1),
+    classId: text(v.classId, '.classId'),
+    lineId: text(v.lineId, '.lineId'),
+    contractId: whole(v.contractId, '.contractId', 0),
+    name: text(v.name, '.name'),
+    state: SHIP_STATES.includes(v.state as ShipState) ? (v.state as ShipState) : bad('.state'),
+    pos: point(v.pos, '.pos'),
+    heading: num(v.heading, '.heading'),
+    route: Array.isArray(v.route) ? v.route.map((p, i) => point(p, `.route[${i}]`)) : bad('.route'),
+  };
+  // Optional fields, in the order of the Ship type, so a loaded game saves the same JSON.
+  if (v.anchorSpot !== undefined) ship.anchorSpot = point(v.anchorSpot, '.anchorSpot');
+  if (v.anchoredSince !== undefined) {
+    ship.anchoredSince = whole(v.anchoredSince, '.anchoredSince', 0);
+  }
+  if (v.leftAngry !== undefined) {
+    ship.leftAngry = typeof v.leftAngry === 'boolean' ? v.leftAngry : bad('.leftAngry');
+  }
+  if (v.berthId !== undefined) ship.berthId = whole(v.berthId, '.berthId', 1);
+  if (v.tugId !== undefined) ship.tugId = whole(v.tugId, '.tugId', 1);
+  return ship;
 }
 
 function isObject(v: unknown): v is RawSave {
