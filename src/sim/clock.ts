@@ -12,8 +12,11 @@ import type { Speed } from '../shared/protocol';
 import { SIM_DT, TIME_SCALE } from '../shared/time';
 import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
+import { deliveries } from './systems/deliveries';
+import { gate } from './systems/gate';
 import { ships } from './systems/ships';
 import { tugs } from './systems/tugs';
+import { units } from './systems/units';
 import { vehicles } from './systems/vehicles';
 import type { World } from './world';
 
@@ -92,9 +95,12 @@ export function stepWorld(w: World): void {
   // gate, deliveries, contracts, maintenance, economy, reputation.
   ships(w, SIM_DT);
   tugs(w, SIM_DT);
+  units(w); // in the place of jobs: gives land units their goals, parks the ones that arrived
   if (w.perf) perfStep(w, SIM_DT); // dev perf test only, not a game system
   debugTrucksStep(w); // dev tool only, not a game system
   vehicles(w, SIM_DT);
+  gate(w);
+  deliveries(w, SIM_DT);
   w.gameTime += SIM_DT;
   w.step++;
 }

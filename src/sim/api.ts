@@ -13,7 +13,8 @@ import { SimLoop, stepWorld } from './clock';
 import { applyCommand } from './commands';
 import { perfShuffle, setupPerf } from './perf';
 import { loadWorld, saveWorld } from './save/serialize';
-import { buildSnapshot } from './snapshot';
+import { EQUIPMENT } from './equipment';
+import { buildSnapshot, fleetView } from './snapshot';
 import { shipViews } from './systems/ships';
 import { createWorld, type World } from './world';
 
@@ -100,12 +101,14 @@ export function createSimApi(): SimApi {
           gate: rules.gate,
         },
         shipClasses: ships.classes,
+        carrierClass: ships.carrier,
+        equipment: [...EQUIPMENT],
         structures: w.structures,
         pathWarnings: w.pathWarnings,
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
         ships: shipViews(w),
-        units: w.units,
+        fleet: fleetView(w),
       };
     },
 

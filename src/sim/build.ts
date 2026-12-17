@@ -31,14 +31,27 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     map: w.map,
     rules,
   });
-  // Only the sim knows the ships: a quay a ship is towed to, lies at, or
-  // is taken out from stays (GDD 3.4.5).
+  // Only the sim knows the ships and the equipment: a quay a ship is towed
+  // to, lies at, or is taken out from stays (GDD 3.4.5), and so does a quay
+  // or container yard equipment is posted to.
   for (const item of plan.items) {
     if (item.action !== 'demolish') continue;
-    if (w.ships.some((s) => s.berthId === item.structureId)) {
+    const id = item.structureId;
+    if (w.ships.some((s) => s.berthId === id)) {
       check.issues.push({
         key: item.key,
         reason: 'Dermaga ini sedang dipakai kapal. Tunggu sampai kapal pergi.',
+      });
+    } else if (
+      w.units.some(
+        (u) =>
+          (u.post?.at === 'quay' && u.post.quayId === id) ||
+          (u.post?.at === 'yard' && u.post.blockId === id),
+      )
+    ) {
+      check.issues.push({
+        key: item.key,
+        reason: 'Ada alat yang ditugaskan di sini. Tugaskan alat itu ke tempat lain dulu.',
       });
     }
   }

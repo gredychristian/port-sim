@@ -5,7 +5,9 @@ import { DevPanel } from './hud/DevPanel';
 import { PerfPanel } from './hud/PerfPanel';
 import { TopBar } from './hud/TopBar';
 import { DesignPanel } from './panels/DesignPanel';
+import { EquipmentPanel } from './panels/EquipmentPanel';
 import { ShipPanel } from './panels/ShipPanel';
+import { UnitPanel } from './panels/UnitPanel';
 import { YardPanel } from './panels/YardPanel';
 import { useGameStore } from './store';
 
@@ -17,12 +19,14 @@ export function App() {
     <>
       <TopBar />
       {designMode && <DesignPanel />}
+      <EquipmentPanel />
       <Attribution />
       {perf && <PerfPanel />}
-      {/* Right column: dev tools (dev server only), then the selected ship or container yard. */}
+      {/* Right column: dev tools (dev server only), then the selected ship, unit, or container yard. */}
       <div className="hud-right">
         {import.meta.env.DEV && <DevPanel />}
         <ShipPanel />
+        <UnitPanel />
         <YardPanel />
       </div>
     </>

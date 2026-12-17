@@ -3,17 +3,36 @@
 // on it in the 3D view). The numbers come from the snapshots (store.ts).
 // A ship waiting at the anchorage has the "Kirim tugboat" button
 // (dispatchTug, GDD 3.4.4); when the sim refuses, the reason is shown.
+// A carrier bringing bought equipment needs no tugboat: the panel shows
+// what it still has on board instead.
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import type { ShipView } from '../../shared/protocol';
 import { SECONDS_PER_HOUR, formatDuration } from '../../shared/time';
+import { itemName, useItem } from '../equipment';
 import { useGameStore } from '../store';
 
 /** "Pergi dalam" turns red when less than this is left (display only). */
 const WARN_LEFT_S = 4 * SECONDS_PER_HOUR;
 
+function carrierStatus(s: ShipView): string {
+  switch (s.state) {
+    case 'approaching':
+      return 'Menuju anchorage';
+    case 'anchored':
+      return 'Menunggu dermaga kosong';
+    case 'towing':
+      return 'Menuju dermaga (tanpa tugboat)';
+    case 'berthed':
+      return 'Sandar, membongkar alat';
+    default:
+      return 'Berangkat';
+  }
+}
+
 function statusText(s: ShipView): string {
+  if (s.cargo) return carrierStatus(s);
   switch (s.state) {
     case 'approaching':
       return 'Menuju anchorage';
@@ -39,13 +58,14 @@ export function ShipPanel() {
     (s) => s.shippingLines.find((l) => l.id === ship?.lineId)?.name ?? ship?.lineId ?? '',
   );
   const shipClass = useGameStore((s) => s.shipClasses.find((c) => c.id === ship?.classId));
+  const cargoItem = useItem(ship?.cargo?.equipmentId);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ shipId: number; text: string } | null>(null);
   if (!ship) return null;
 
   const left = ship.leaveAt !== null ? ship.leaveAt - gameTime : null;
   const done = ship.berthDoneAt !== null ? ship.berthDoneAt - gameTime : null;
-  const canDispatch = ship.state === 'anchored' && !ship.tugComing;
+  const canDispatch = ship.state === 'anchored' && !ship.tugComing && !ship.cargo;
   const dispatch = async () => {
     if (busy) return;
     setBusy(true);
@@ -63,8 +83,21 @@ export function ShipPanel() {
         </button>
       </div>
       <dl>
-        <dt>Shipping line</dt>
-        <dd>{lineName}</dd>
+        {ship.cargo ? (
+          <>
+            <dt>Muatan</dt>
+            <dd>
+              {ship.cargo.count > 0
+                ? `${ship.cargo.count} × ${cargoItem ? itemName(cargoItem) : ship.cargo.equipmentId}`
+                : 'Kosong'}
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>Shipping line</dt>
+            <dd>{lineName}</dd>
+          </>
+        )}
         {shipClass && (
           <>
             <dt>Kelas</dt>

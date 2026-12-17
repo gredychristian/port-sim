@@ -8,7 +8,10 @@
 // ships.maxAnchorWaitH, with no tugboat on its way, leaves for another
 // port: it sails back out along the lane and is removed at the map edge.
 // While a tugboat tows it (towing, or departing with tugId), the tugboat
-// system moves it; once let go it sails out on its own like that.
+// system moves it; once let go it sails out on its own like that. A
+// carrier bringing bought equipment (cargo) waits at anchor without a
+// limit, and moves to and from its berth on its own (systems/deliveries.ts).
+// A departing ship still at its berth (berthId) is moved by those systems.
 //
 // Ships do not use A*: they sail straight from point to point of their
 // route. No random numbers here, so the result only depends on the state.
@@ -31,9 +34,14 @@ import type { World } from '../world';
 const rules: RulesData = rulesJson;
 const shipsData: ShipsData = shipsJson;
 
-const CLASSES: ReadonlyMap<string, ShipClass> = new Map(shipsData.classes.map((c) => [c.id, c]));
+const CLASSES: ReadonlyMap<string, ShipClass> = new Map(
+  [...shipsData.classes, shipsData.carrier].map((c) => [c.id, c]),
+);
 
-/** The class of a ship (ships.json), or undefined for an unknown one. */
+/** The carrier that brings big equipment (ships.json carrier). */
+export const CARRIER_CLASS: ShipClass = shipsData.carrier;
+
+/** The class of a ship (ships.json, the carrier too), or undefined for an unknown one. */
 export function shipClassOf(classId: string): ShipClass | undefined {
   return CLASSES.get(classId);
 }
@@ -205,16 +213,19 @@ export function ships(w: World, dt: number): void {
         break;
       case 'anchored':
         // More than the limit: exactly 24 hours of waiting is still fine.
-        // A ship a tugboat is coming for waits for it.
+        // A ship a tugboat is coming for waits for it. A carrier waits
+        // for a free berth as long as it takes.
         if (
           ship.tugId === undefined &&
+          !ship.cargo &&
           w.gameTime - (ship.anchoredSince ?? w.gameTime) > MAX_ANCHOR_WAIT_S
         ) {
           leaveAngry(w, ship);
         }
         break;
       case 'departing':
-        if (ship.tugId !== undefined) break; // still towed out (systems/tugs.ts)
+        // Still towed out (systems/tugs.ts), or a carrier still leaving its berth (deliveries.ts).
+        if (ship.tugId !== undefined || ship.berthId !== undefined) break;
         sail(ship, speed * dt);
         if (ship.route.length === 0) {
           ship.state = 'left';
@@ -241,9 +252,9 @@ export function shipViews(w: World): ShipView[] {
     pos: { ...s.pos },
     heading: s.heading,
     anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
-    // A ship a tugboat is coming for does not leave.
+    // A ship a tugboat is coming for does not leave; a carrier never does.
     leaveAt:
-      s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined
+      s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined && !s.cargo
         ? s.anchoredSince + MAX_ANCHOR_WAIT_S
         : null,
     leftAngry: s.leftAngry ?? false,
@@ -251,8 +262,9 @@ export function shipViews(w: World): ShipView[] {
     waitedS: s.waitedS ?? null,
     berthId: s.berthId ?? null,
     berthDoneAt:
-      s.state === 'berthed' && s.berthedSince !== undefined
+      s.state === 'berthed' && s.berthedSince !== undefined && !s.cargo
         ? s.berthedSince + rules.ships.tempBerthH * SECONDS_PER_HOUR
         : null,
+    cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
   }));
 }

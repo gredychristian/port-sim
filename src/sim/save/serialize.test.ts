@@ -391,3 +391,96 @@ describe('load checks the file', () => {
     );
   });
 });
+
+describe('equipment in the save (version 7)', () => {
+  /** playedWorld with posted units, an order on its way, and a carrier with cargo. */
+  function equippedWorld(): World {
+    const w = playedWorld();
+    w.units.push(
+      {
+        id: 43,
+        equipmentId: 'hmc-lhm-420',
+        state: 'idle',
+        pos: { x: 2250, z: -1500 },
+        heading: 1.5,
+        condition: 1,
+        hoursUsed: 0,
+        boughtAt: 100,
+        post: { at: 'quay', quayId: 42 },
+      },
+      {
+        id: 44,
+        equipmentId: 'rtg-6-1',
+        state: 'traveling',
+        pos: { x: 1600, z: -800 },
+        heading: 0.25,
+        condition: 1,
+        hoursUsed: 0,
+        boughtAt: 100,
+        post: { at: 'yard', blockId: 39 },
+      },
+      {
+        id: 45,
+        equipmentId: 'terminal-truck',
+        state: 'idle',
+        pos: { x: 1400, z: -700 },
+        heading: 0,
+        condition: 1,
+        hoursUsed: 0,
+        boughtAt: 120,
+        post: { at: 'pool' },
+      },
+    );
+    w.orders = [{ id: 46, equipmentId: 'reach-stacker-45', count: 3, orderedAt: 400, sent: 2 }];
+    w.ships.push({
+      id: 47,
+      classId: 'heavy-lift-carrier',
+      lineId: '',
+      contractId: 0,
+      name: 'Angkut Konekrane',
+      state: 'anchored',
+      pos: { x: 4000, z: -3500 },
+      heading: 1.57,
+      route: [],
+      anchorSpot: { x: 4000, z: -3500 },
+      anchoredSince: 450,
+      cargo: { equipmentId: 'rtg-6-1', count: 2, unloaded: 0, boughtAt: 300 },
+    });
+    w.nextId = 48;
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with orders, posts, and cargo', () => {
+    const original = equippedWorld();
+    const first = saveWorld(original, SAVED_AT);
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.orders).toEqual(original.orders);
+    expect(loaded.units).toEqual(original.units);
+    expect(loaded.ships).toEqual(original.ships);
+  });
+
+  it('loads a version 6 save (before orders) with no orders', () => {
+    const v6 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v6.orders;
+    v6.version = 6;
+    expect(loadWorld(JSON.stringify(v6)).orders).toEqual([]);
+  });
+
+  it('names a wrong post, order, or cargo', () => {
+    const data = JSON.parse(saveWorld(equippedWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.units[2].post = { at: 'moon' }))).toThrow('"units[2].post.at"');
+    expect(bad((d) => (d.units[2].post = { at: 'quay' }))).toThrow('"units[2].post.quayId"');
+    expect(bad((d) => (d.orders[0].sent = 4))).toThrow('"orders[0].sent"');
+    expect(bad((d) => (d.orders = null))).toThrow('"orders"');
+    const carrier = data.ships.length - 1;
+    expect(bad((d) => (d.ships[carrier].cargo.count = -1))).toThrow(
+      `"ships[${carrier}].cargo.count"`,
+    );
+  });
+});

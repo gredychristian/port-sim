@@ -1,5 +1,15 @@
 {
-  "version": 4,
+  "version": 5,
+  "carrier": {
+    "id": "heavy-lift-carrier",
+    "name": "Kapal angkut berat",
+    "lengthM": 130,
+    "beamM": 23,
+    "draftM": 7,
+    "capacityTeu": 0,
+    "serviceSpeedKn": 14,
+    "approachSpeedKn": 5
+  },
   "classes": [
     {
       "id": "feeder-1700",

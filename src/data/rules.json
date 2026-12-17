@@ -1,5 +1,5 @@
 {
-  "version": 11,
+  "version": 12,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "startingMoney": 100000000,
@@ -36,5 +36,6 @@
     "approachOffsetM": 400,
     "tempBerthH": 12
   },
-  "tugs": { "baseSpacingM": 50, "towGapM": 5 }
+  "tugs": { "baseSpacingM": 50, "towGapM": 5 },
+  "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 2 }
 }

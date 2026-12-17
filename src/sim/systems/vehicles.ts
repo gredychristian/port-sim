@@ -30,21 +30,23 @@
 // demolished), every vehicle is put on the nearest edge of the new graph
 // and finds its route again; one too far from any road is taken away.
 //
-// Not saved yet: only the dev debug trucks drive so far. Vehicles join the
-// save with the equipment the player owns (Tasks 17 and 27).
+// Never saved. The player's land equipment (systems/units.ts) drives as a
+// vehicle with the unit's id while it is on the road; the unit itself is
+// saved, and after load it finds the road again from where it was (the
+// whole vehicle state joins the save in Task 27). The dev debug trucks
+// are vehicles only.
 import { angleToDir, closestOnSegment } from '../../shared/geometry';
-import { MOVER_STRIDE, MoverKind } from '../../shared/protocol';
+import { MOVER_STRIDE } from '../../shared/protocol';
 import type { RoadGraph } from '../../shared/roadGraph';
-import type { EquipmentData, RulesData, Vec2 } from '../../shared/types';
+import type { RectShape, RulesData, Vec2 } from '../../shared/types';
 import { kmhToMs } from '../../shared/units';
-import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
+import { equipmentItem, moverKindOf } from '../equipment';
 import { RouteCache, findRoute, type Route } from '../nav/astar';
 import { Reservations, type Movement } from '../nav/reservations';
 import type { World } from '../world';
 
 const rules: RulesData = rulesJson;
-const equipment = equipmentJson as EquipmentData;
 const traffic = rules.traffic;
 
 /** A vehicle farther than this from every road after the graph changed is taken away. */
@@ -119,7 +121,7 @@ export function createTraffic(graph: RoadGraph): TrafficState {
 
 /** Length and top speed of a vehicle kind from equipment.json. */
 export function vehicleSpec(equipmentId: string): { lengthM: number; topSpeedMs: number } {
-  const item = equipment.items.find((i) => i.id === equipmentId);
+  const item = equipmentItem(equipmentId);
   const kmh = item?.specs.maxSpeedKmh;
   if (!item || !kmh) throw new Error(`equipment.json: no vehicle "${equipmentId}"`);
   return { lengthM: item.footprint.lengthM, topSpeedMs: kmhToMs(kmh) };
@@ -155,7 +157,9 @@ function findRouteFor(
       (e) => g.edges[e]!.lengthM / topSpeedMs + traffic.congestionPenaltyS * counts[e]!,
       1 / topSpeedMs,
     );
-  // The cache is shared by all vehicles: they all drive at truck speed for now.
+  // The cache is shared by all vehicles, whatever their speed: the cost is
+  // mostly length / speed, so the fastest route is the same for all of
+  // them, give or take the congestion penalty.
   const routes = w.traffic.routes;
   return fresh
     ? routes.put(start, goal, w.gameTime, find())
@@ -257,18 +261,20 @@ function enterRoad(w: World, v: Vehicle, entry: Entry, goal: number): void {
 /**
  * Puts a new vehicle on the road at node start, heading for node goal
  * (see findEntry). null when there is no route, or no room right now.
+ * id: the unit it carries (systems/units.ts); none = a new id.
  */
 export function spawnVehicle(
   w: World,
   equipmentId: string,
   start: number,
   goal: number,
+  id?: number,
 ): Vehicle | null {
   const spec = vehicleSpec(equipmentId);
   const entry = findEntry(w, spec, start, goal);
   if (!entry) return null;
   const v: Vehicle = {
-    id: w.nextId++,
+    id: id ?? w.nextId++,
     equipmentId,
     ...spec,
     edge: entry.edge,
@@ -290,6 +296,30 @@ export function spawnVehicle(
   enterRoad(w, v, entry, goal);
   w.vehicles.push(v);
   return v;
+}
+
+/** Room kept between a parked vehicle's middle and the area's edge, past half its length (meters). */
+const PARK_MARGIN_M = 2;
+
+/**
+ * Where a vehicle that stopped at `from` parks in an area (a yard block,
+ * a quay, a gate): the nearest point to `from` that keeps the whole
+ * vehicle (any way round) inside the area, PARK_MARGIN_M from its edges.
+ * The middle of an area too small.
+ */
+export function parkSpotIn(area: RectShape, from: Vec2, lengthM: number): Vec2 {
+  const along = angleToDir(area.rotation);
+  const left = angleToDir(area.rotation + Math.PI / 2);
+  const dx = from.x - area.center.x;
+  const dz = from.z - area.center.z;
+  const inset = lengthM / 2 + PARK_MARGIN_M;
+  const clamp = (v: number, half: number) => Math.max(-half, Math.min(half, v));
+  const u = clamp(dx * along.x + dz * along.z, Math.max(0, area.lengthM / 2 - inset));
+  const v = clamp(dx * left.x + dz * left.z, Math.max(0, area.widthM / 2 - inset));
+  return {
+    x: area.center.x + along.x * u + left.x * v,
+    z: area.center.z + along.z * u + left.z * v,
+  };
 }
 
 /**
@@ -613,7 +643,7 @@ export function vehicleMovers(w: World): Float32Array {
   w.vehicles.forEach((v, i) => {
     const o = i * MOVER_STRIDE;
     out[o] = v.id;
-    out[o + 1] = MoverKind.truck;
+    out[o + 1] = moverKindOf(v.equipmentId);
     out[o + 2] = v.pos.x;
     out[o + 3] = v.pos.z;
     out[o + 4] = v.heading;

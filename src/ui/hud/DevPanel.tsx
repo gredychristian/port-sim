@@ -1,6 +1,6 @@
 // Dev tools panel (dev server only): debug trucks that drive between gates
 // and yard blocks, debug ships that sail in to the anchorage, and free
-// tugboats (until buying arrives in Task 17).
+// tugboats at once at the base (bought ones sail in after their lead time).
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Command } from '../../shared/protocol';

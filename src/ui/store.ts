@@ -12,10 +12,11 @@ import { isDesignMode, onDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type { PathWarning, ShipView, Speed } from '../shared/protocol';
+import type { FleetView, PathWarning, ShipView, Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
+  EquipmentItem,
   MapPreset,
   ShipClass,
   ShippingLine,
@@ -46,6 +47,11 @@ export interface GameState {
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
+
+  // ---- Equipment (GDD 3.5) ----
+  equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
+  fleet: FleetView; // the player's units and the orders on their way
+  equipmentOpen: boolean; // the equipment screen is shown
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
@@ -84,6 +90,9 @@ export const useGameStore = create<GameState>()(() => ({
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
+  equipment: [],
+  fleet: { units: [], orders: [] },
+  equipmentOpen: false,
   map: null,
   buildRules: null,
   shipClasses: [],
@@ -124,6 +133,8 @@ onFullState((full) => {
     reputation: full.reputation,
     ships: full.ships,
     shippingLines: full.shippingLines,
+    equipment: full.equipment,
+    fleet: full.fleet,
     map: full.map,
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
@@ -140,9 +151,9 @@ onFullState((full) => {
 onSnapshot((s) => {
   const now = performance.now();
   const speedChanged = s.speed !== useGameStore.getState().speed;
-  // Structures and path warnings come only in the snapshot right after a
-  // change: never skip it.
-  const changed = s.structures !== null || s.pathWarnings !== null;
+  // Structures, path warnings, and the fleet come only in the snapshot
+  // right after a change: never skip it.
+  const changed = s.structures !== null || s.pathWarnings !== null || s.fleet !== null;
   if (!speedChanged && !changed && now - lastUpdate < UI_UPDATE_MS) return;
   lastUpdate = now;
   useGameStore.setState({
@@ -154,5 +165,6 @@ onSnapshot((s) => {
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
+    ...(s.fleet && { fleet: s.fleet }),
   });
 });

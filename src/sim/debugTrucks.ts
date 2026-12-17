@@ -13,10 +13,10 @@
 //
 // The numbers below belong to this tool, not to the game rules.
 import { targetNode } from '../shared/roadGraph';
-import { angleToDir } from '../shared/geometry';
 import type { RectShape, RulesData, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import {
+  parkSpotIn,
   parkVehicle,
   removeVehicle,
   setVehicleGoal,
@@ -45,28 +45,8 @@ export interface DebugTarget {
   area?: RectShape;
 }
 
-/** Room kept between a parked truck's middle and the block edge, past half its length (meters). */
-const PARK_MARGIN_M = 2;
-
-/**
- * Where a truck that stopped at `from` parks in a yard block: the nearest
- * point to `from` that keeps the whole truck (any way round) inside the
- * block, PARK_MARGIN_M from its edges. The middle of a block too small.
- */
-export function parkSpotIn(area: RectShape, from: Vec2, truckLengthM: number): Vec2 {
-  const along = angleToDir(area.rotation);
-  const left = angleToDir(area.rotation + Math.PI / 2);
-  const dx = from.x - area.center.x;
-  const dz = from.z - area.center.z;
-  const inset = truckLengthM / 2 + PARK_MARGIN_M;
-  const clamp = (v: number, half: number) => Math.max(-half, Math.min(half, v));
-  const u = clamp(dx * along.x + dz * along.z, Math.max(0, area.lengthM / 2 - inset));
-  const v = clamp(dx * left.x + dz * left.z, Math.max(0, area.widthM / 2 - inset));
-  return {
-    x: area.center.x + along.x * u + left.x * v,
-    z: area.center.z + along.z * u + left.z * v,
-  };
-}
+// Where a truck parks in a yard block (systems/vehicles.ts); exported here too for the tests.
+export { parkSpotIn };
 
 interface DebugTruck {
   toYard: boolean; // where it drives now

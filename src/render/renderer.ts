@@ -87,7 +87,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
     pathMarks.setWarnings(full.pathWarnings.map((w) => w.at));
-    ships.setWorld(full.shipClasses, full.shippingLines);
+    ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines);
     ships.push(full.ships, performance.now());
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
@@ -115,9 +115,9 @@ export function createRenderer(container: HTMLElement): Renderer {
   const stopPlan = onPlanPreview(showPlan);
 
   // Selection: left click picks the object under the cursor, right click
-  // clears it. Ships, containers, and container yards can be picked so
-  // far; more layers add their own pick() here later (vehicles, cranes).
-  // Ships are at sea and containers stand on the yards, so ships first,
+  // clears it. Ships, equipment (movers), containers, and container yards
+  // can be picked. Ships are at sea, equipment stands on the quays and
+  // yards, containers stand on the yards: ships first, then equipment,
   // then containers, then the yard under them.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -125,7 +125,12 @@ export function createRenderer(container: HTMLElement): Renderer {
     const el = renderer.domElement;
     ndc.set((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    return ships.pick(raycaster) ?? containers.pick(raycaster) ?? structures.pick(raycaster);
+    return (
+      ships.pick(raycaster) ??
+      movers.pick(raycaster) ??
+      containers.pick(raycaster) ??
+      structures.pick(raycaster)
+    );
   };
   containers.setHighlight(getSelectedId());
   ships.setHighlight(getSelectedId());

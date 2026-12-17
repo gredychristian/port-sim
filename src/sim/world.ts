@@ -1,11 +1,12 @@
 // World object: the whole game state. Lives only in the worker.
 // For now it holds the clock, money, structures, the road graph and the
-// vehicles on it, containers, yard blocks, ships, and units (for now
-// tugboats); later tasks add contracts and so on.
+// vehicles on it, containers, yard blocks, ships, units (the equipment the
+// player owns), and equipment orders; later tasks add contracts and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
   Container,
+  EquipmentOrder,
   GameMode,
   MapPreset,
   RulesData,
@@ -46,7 +47,9 @@ export interface World {
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
   ships: Ship[]; // in id order (systems/ships.ts)
-  units: Unit[]; // equipment the player owns, in id order (for now tugboats, systems/tugs.ts)
+  units: Unit[]; // equipment the player owns, in id order (systems/units.ts, systems/tugs.ts)
+  orders: EquipmentOrder[]; // bought equipment still to be sent (systems/deliveries.ts)
+  fleetKey: string; // the fleet sent in the last snapshot (JSON), to send it only when it changed
   containerChanges: ContainerChange[]; // since the last snapshot
   events: SimEvent[]; // since the last snapshot
   perf: PerfState | null; // dev perf test only (?perf=1)
@@ -78,6 +81,8 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     containers: new Map(),
     ships: [],
     units: [],
+    orders: [],
+    fleetKey: '',
     containerChanges: [],
     events: [],
     perf: null,

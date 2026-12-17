@@ -9,13 +9,15 @@ import type {
   BuildRules,
   Container,
   ContainerLoc,
+  EquipmentItem,
   GameMode,
   MapPreset,
   ShipState,
   ShipClass,
   ShippingLine,
   Structure,
-  Unit,
+  UnitPost,
+  UnitState,
   Vec2,
   WeatherState,
   YardBlock,
@@ -42,7 +44,9 @@ export type Command =
   | { type: 'buildRoad'; from: Vec2; to: Vec2; width: number; oneWay: boolean }
   | { type: 'buildGate'; position: Vec2; rotation: number }
   | { type: 'demolish'; objectId: number }
+  // Equipment (GDD 3.5): buy (delivered after a lead time), and post a unit that arrived.
   | { type: 'buyEquipment'; equipmentId: string; count: number }
+  | { type: 'assignUnit'; unitId: number; post: UnitPost }
   | { type: 'dispatchTug'; shipId: number }
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
@@ -54,7 +58,7 @@ export type Command =
   | { type: 'devClearTrucks' }
   // Dev mode only: a feeder sails in to the anchorage, without a contract (Task 15).
   | { type: 'devSpawnShip' }
-  // Dev mode only: a free tugboat at the base, until buying arrives (Task 16, Task 17).
+  // Dev mode only: a free tugboat at once at the base, without waiting for a delivery (Task 16).
   | { type: 'devAddTug' };
 
 /**
@@ -108,6 +112,33 @@ export interface ShipView {
   waitedS: number | null; // game seconds it waited at anchor before a tugboat took it (SLA); null = not yet
   berthId: number | null; // the quay it is towed to or lies at
   berthDoneAt: number | null; // gameTime it asks to be taken out (temporary timer); null = not berthed
+  /** A carrier bringing bought equipment: what is still on board. null = an ordinary ship. */
+  cargo: { equipmentId: string; count: number } | null;
+}
+
+/** One unit of the player's equipment, for the equipment screen and the unit panel. */
+export interface UnitView {
+  id: number;
+  equipmentId: string;
+  state: UnitState;
+  post: UnitPost | null;
+}
+
+/** One order of bought equipment still to be sent (systems/deliveries.ts). */
+export interface OrderView {
+  id: number;
+  equipmentId: string;
+  count: number;
+  sent: number; // units already on their way
+  nextDueAt: number; // gameTime the next batch is due
+  /** Why units that are due cannot come yet (no gate, no shipping lane). null = nothing holds them. */
+  held: string | null;
+}
+
+/** The player's equipment and orders. */
+export interface FleetView {
+  units: UnitView[];
+  orders: OrderView[];
 }
 
 /**
@@ -126,6 +157,9 @@ export const MOVER_STRIDE = 6;
 export const MoverKind = {
   truck: 1,
   tug: 2,
+  reachStacker: 3,
+  hmc: 4,
+  rtg: 5,
 } as const;
 
 export interface Snapshot {
@@ -144,6 +178,8 @@ export interface Snapshot {
   structures: Structure[] | null;
   // All path warnings, but only when they changed. null = no change.
   pathWarnings: PathWarning[] | null;
+  // The player's equipment and orders, but only when they changed. null = no change.
+  fleet: FleetView | null;
   events: SimEvent[];
 }
 
@@ -161,12 +197,14 @@ export interface FullState {
   shippingLines: ShippingLine[]; // container colors
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay
+  carrierClass: ShipClass; // from ships.json: the carrier that brings big equipment
+  equipment: EquipmentItem[]; // equipment.json: what can be bought
   structures: Structure[];
   pathWarnings: PathWarning[];
   yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];
-  units: Unit[];
+  fleet: FleetView;
 }
 
 /** Details for the inspector panel. Basic shape for now. */

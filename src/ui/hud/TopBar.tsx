@@ -1,6 +1,7 @@
 // Top bar of the HUD: game date and clock, money, the speed buttons, a
-// warning when trucks cannot reach some places (no road), and the switch
-// between the 3D view and the design mode.
+// warning when trucks cannot reach some places (no road), the equipment
+// screen (buy and post equipment), and the switch between the 3D view and
+// the design mode.
 // Keyboard (GDD UI): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
 // B = design mode (handled in ../design.ts).
 import { useEffect } from 'react';
@@ -54,6 +55,7 @@ export function TopBar() {
   const money = useGameStore((s) => s.money);
   const designMode = useGameStore((s) => s.designMode);
   const pathWarnings = useGameStore((s) => s.pathWarnings.length);
+  const equipmentOpen = useGameStore((s) => s.equipmentOpen);
   useSpeedKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
@@ -88,6 +90,17 @@ export function TopBar() {
         >
           ⚠ {pathWarnings} tanpa jalan
         </div>
+      )}
+      {!designMode && (
+        <button
+          type="button"
+          className={equipmentOpen ? 'topbar-design active' : 'topbar-design'}
+          aria-pressed={equipmentOpen}
+          title="Beli alat, lihat pesanan, dan atur armada"
+          onClick={() => useGameStore.setState({ equipmentOpen: !equipmentOpen })}
+        >
+          Alat
+        </button>
       )}
       <button
         type="button"

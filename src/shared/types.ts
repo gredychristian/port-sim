@@ -74,6 +74,20 @@ export interface Ship {
   berthAtM?: number; // where its middle is along that quay's front, meters from the front's start
   berthedSince?: number; // gameTime it tied up at the quay
   tugId?: number; // the tugboat on its way to it or towing it
+  /**
+   * Set on a carrier bringing bought equipment (GDD 3.5.4.2): what is
+   * still on board, and how many units it has unloaded so far. A carrier
+   * needs no tugboat and has no wait limit (systems/deliveries.ts).
+   */
+  cargo?: ShipCargo;
+}
+
+/** Equipment on board a carrier. */
+export interface ShipCargo {
+  equipmentId: string; // item in equipment.json
+  count: number; // units still on board
+  unloaded: number; // units put on the quay so far
+  boughtAt: number; // gameTime of the order, for the units
 }
 
 export type EquipmentKind = 'hmc' | 'rtg' | 'reachStacker' | 'terminalTruck' | 'tug';
@@ -101,6 +115,28 @@ export interface Unit {
   /** Points still to sail or drive through, in order (route[0] next). Empty = not moving. */
   route?: Vec2[];
   tugTask?: TugTask; // a tugboat working for a ship; none = idle or going back to base
+  /** Where the player posted it (GDD 3.5): none = not posted yet. Tugboats have none. */
+  post?: UnitPost;
+}
+
+/**
+ * Where a land unit works: an HMC on a quay, an RTG or reach stacker in a
+ * container yard, a terminal truck in the terminal's pool (systems/units.ts).
+ */
+export type UnitPost =
+  { at: 'quay'; quayId: number } | { at: 'yard'; blockId: number } | { at: 'pool' };
+
+/**
+ * Bought equipment on its way (runtime state, saved as `orders`). Batch k
+ * (0 = first) of delivery.batch units is due at orderedAt + leadDays +
+ * k x rules.json deliveries.batchGapH (systems/deliveries.ts).
+ */
+export interface EquipmentOrder {
+  id: number;
+  equipmentId: string;
+  count: number;
+  orderedAt: number; // gameTime
+  sent: number; // units already on their way: through the gate, on a carrier, or sailing in
 }
 
 export type WeatherState = 'calm' | 'rain' | 'storm';
@@ -162,6 +198,17 @@ export interface RulesData {
   traffic: TrafficRules;
   ships: ShipRules;
   tugs: TugRules;
+  deliveries: DeliveryRules;
+}
+
+/** Bought equipment on its way (GDD 3.5.4, rules.json deliveries). */
+export interface DeliveryRules {
+  /** Most units in one order. */
+  maxPerOrder: number;
+  /** Game hours between two batches of one order. */
+  batchGapH: number;
+  /** Game hours to unload one unit from a carrier onto the quay. */
+  unloadPerUnitH: number;
 }
 
 /** Tugboats (GDD 3.4, rules.json tugs). */
@@ -282,7 +329,7 @@ export interface EquipmentDelivery {
 /**
  * One item of src/data/equipment.json (docs/architecture.md section 9.2).
  * Brands are made up; refModel is the real model it is based on (team only,
- * never shown). specs has the numbers of its kind; more come with Task 17.
+ * never shown). specs has the numbers of its kind.
  */
 export interface EquipmentItem {
   id: string;
@@ -295,8 +342,13 @@ export interface EquipmentItem {
   lifeYears: number;
   delivery: EquipmentDelivery;
   specs: {
-    teuCapacity?: number;
-    maxSpeedKmh?: number;
+    teuCapacity?: number; // terminal truck
+    maxSpeedKmh?: number; // every land unit: driving on the roads
+    movesPerHour?: number; // cranes and yard equipment
+    outreachM?: number; // HMC
+    maxLiftT?: number;
+    stackTiers?: number; // RTG, reach stacker
+    spanRows?: number; // RTG: container rows between its legs
     speedKn?: number; // tugboat, sailing on its own
     bollardPullT?: number; // tugboat
   };
@@ -323,6 +375,8 @@ export interface ShipClass {
 export interface ShipsData {
   version: number;
   classes: ShipClass[];
+  /** The carrier that brings big equipment (GDD 3.5.4.2). Not a class players' ships come in. */
+  carrier: ShipClass;
   names: string[]; // made-up ship names, picked for new ships
 }
 

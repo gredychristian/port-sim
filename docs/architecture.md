@@ -123,11 +123,14 @@ port-sim/
 │  │  ├─ commands.ts          ← terapkan perintah pemain ke World
 │  │  ├─ snapshot.ts          ← susun Snapshot dari World
 │  │  ├─ debugTrucks.ts       ← alat dev: truk bolak-balik gate ↔ blok yard
+│  │  ├─ equipment.ts         ← katalog equipment.json untuk sim
+│  │  ├─ testing/terminal.ts  ← peta dan terminal kecil untuk test (bukan bagian game)
 │  │  ├─ systems/             ← satu file per sistem, dipanggil tiap langkah
 │  │  │  ├─ ships.ts          ← kedatangan, anchorage, batas tunggu 24 jam
 │  │  │  ├─ tugs.ts           ← pengiriman tugboat, berth otomatis
 │  │  │  ├─ cranes.ts         ← siklus HMC
 │  │  │  ├─ vehicles.ts       ← gerak kendaraan di jaringan jalan
+│  │  │  ├─ units.ts          ← alat darat milik pemain: penugasan, jalan ke pos, parkir
 │  │  │  ├─ jobs.ts           ← antrean tugas pindah container
 │  │  │  ├─ yard.ts           ← slot blok, tumpukan sampai tier
 │  │  │  ├─ gate.ts           ← truk eksternal, pengiriman alat dari dealer
@@ -311,6 +314,7 @@ export type Command =
   | { type: 'buildGate'; position: Vec2; rotation: number }
   | { type: 'demolish'; objectId: number }
   | { type: 'buyEquipment'; equipmentId: string; count: number }
+  | { type: 'assignUnit'; unitId: number; post: UnitPost }   // HMC ke dermaga, RTG/reach stacker ke yard, truk ke pool
   | { type: 'dispatchTug'; shipId: number }
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
@@ -349,6 +353,7 @@ export interface Snapshot {
   containerChanges: ContainerChange[];  // hanya container yang berubah sejak snapshot lalu
   structures: Structure[] | null;       // semua struktur, hanya bila berubah; null = tidak berubah
   pathWarnings: PathWarning[] | null;   // tempat tanpa jalan ({ targetId, at, reason }), hanya bila berubah
+  fleet: FleetView | null;              // alat milik pemain dan pesanan alat, hanya bila berubah
   events: SimEvent[];
 }
 
@@ -435,6 +440,7 @@ function step(w: World, dt: number) {
   weather(w, dt);
   ships(w, dt);
   tugs(w, dt);
+  units(w);        // alat darat: beri tujuan, parkir yang sudah tiba (di tempat jobs)
   jobs(w, dt);
   cranes(w, dt);
   vehicles(w, dt);
@@ -452,7 +458,7 @@ function step(w: World, dt: number) {
 
 Urutan sistem di `step()` tetap dan tercatat di sini. Jangan diubah tanpa alasan, karena urutan memengaruhi hasil.
 
-Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan.
+Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan. `units` (Tugas 17) juga berjalan di sana, sebelum alat dev. Urutan yang sudah ada di kode: `ships`, `tugs`, `units`, (alat dev), `vehicles`, `gate`, `deliveries`.
 
 ### Kehalusan gerak di layar
 
@@ -574,8 +580,22 @@ Aturannya di GDD 3.4.4 sampai 3.4.7. Kodenya di `sim/systems/tugs.ts`, dipanggil
 5. **Antar keluar** (`'escort'`). Untuk sementara, setelah `ships.tempBerthH` jam di dermaga, kapal meminta tugboat bebas terdekat sendiri (Tugas 18 dan 19 menggantinya dengan "bongkar muat selesai"). Bila tidak ada tugboat bebas, kapal tetap sandar dan menunggu. Tugboat menarik kapal menyamping menjauh dari dermaga, lalu membawanya ke pangkalan. Di sana kapal dilepas: `berthId` dihapus, state `departing`, lalu kapal berlayar keluar sendiri lewat lane (`ships.ts`). Kapal `departing` yang masih punya `tugId` tidak digerakkan oleh `ships.ts`.
 6. **Batas 24 jam.** Kapal yang sudah dikirimi tugboat tidak pergi, walaupun tugboat-nya baru tiba setelah batas. `ShipView.leaveAt` bernilai `null` untuk kapal ini.
 7. **Tampilan.** Tugboat ikut di `Snapshot.movers` dengan `MoverKind.tug` (`extra` = 1 saat bekerja). `render/layers/movers.ts` sekarang punya tampilan per jenis: truk di darat, tugboat di permukaan laut (lambung merah, anjungan putih). `ShipView` bertambah `tugComing`, `waitedS`, `berthId`, dan `berthDoneAt`. Panel kapal menampilkan tombol **Kirim tugboat** untuk kapal yang menunggu, alasan bila ditolak, waktu tunggu, dermaga, dan kapan kapal keluar.
-8. **Alat dev.** Tombol "+1 tugboat (gratis)" mengirim `devAddTug` (ditolak di build produksi): satu `tug-asd-28` langsung di pangkalan, paling banyak 10. Pembelian, dan tugboat yang berlayar datang sendiri dari tepi peta, menyusul di Tugas 17.
+8. **Alat dev.** Tombol "+1 tugboat (gratis)" mengirim `devAddTug` (ditolak di build produksi): satu `tug-asd-28` langsung di pangkalan, paling banyak 10. Tugboat yang dibeli berlayar datang sendiri dari tepi peta (Tugas 17).
 9. **Batasan sementara.** Kapal dan tugboat berlayar lurus antar titik tanpa memeriksa daratan. Kapal bisa memotong daratan bila letak dermaga jauh dari jalur lurus.
+
+### Beli alat dan pengiriman (Tugas 17)
+
+Aturannya di GDD 3.5.4. Kodenya di `sim/systems/deliveries.ts` (pesanan, kapal angkut), `sim/systems/gate.ts` (alat lewat jalan), `sim/systems/units.ts` (penugasan dan gerak alat darat), dan `sim/systems/tugs.ts` (tugboat yang datang sendiri).
+
+1. **Beli.** Command `buyEquipment { equipmentId, count }` (1 sampai `rules.deliveries.maxPerOrder`) langsung membayar `price × count` dan membuat `EquipmentOrder` di `world.orders` (ikut di-save). Pesanan dikirim per batch sebanyak `delivery.batch`: batch ke-k (mulai 0) jatuh tempo pada `orderedAt + leadDays + k × rules.deliveries.batchGapH`. `order.sent` mencatat unit yang sudah berangkat. Pesanan hilang setelah semua unitnya berangkat.
+2. **Lewat jalan** (`delivery.by: "road"`, truk dan reach stacker). `gate.ts` memunculkan paling banyak satu unit per langkah, bila ada ruang di jalan. Unit muncul di node *entry* jalan kota yang paling dekat ke gate yang baik (tanpa peringatan path, `goodGates`), lalu menyetir ke gate itu sebagai `Vehicle` dengan id yang sama dengan unitnya (state `delivering`). Di peta tanpa jalan kota, unit muncul langsung di gate. Bila tidak ada gate yang baik, unit menunggu di dealer, dan `OrderView.held` memberi alasannya.
+3. **Lewat laut** (`"sea"`, HMC dan RTG). Satu kapal angkut (`ships.json carrier`, bukan kelas kapal pelanggan) membawa satu batch (`Ship.cargo`). Kapal angkut muncul di tepi peta dan berlayar ke anchorage seperti kapal biasa. Kapal ini tidak punya batas tunggu 24 jam dan tidak memakai tugboat (`dispatchTug` menolak). Tiap langkah kapal angkut mencoba `chooseBerth`. Begitu ada bentang dermaga yang kosong, kapal memegangnya, berlayar sendiri lewat rute sandar yang sama (`towInRoute`, state `towing`, kecepatan `approachSpeedKn`), lalu sandar. Setiap `rules.deliveries.unloadPerUnitH` satu unit diturunkan ke atas dermaga (state `idle`, belum ditugaskan) dan dikirim `equipmentDelivered`. Setelah kosong, kapal menjauh menyamping sejauh `ships.approachOffsetM`, lalu `ships.ts` membawanya keluar lewat lane. Kapal `departing` yang masih punya `berthId` tidak digerakkan oleh `ships.ts`.
+4. **Berlayar sendiri** (`"self"`, tugboat). `sendTug` menaruh tugboat di titik pertama lane dengan state `delivering` dan rute ke tempatnya di pangkalan (`tugHome`). Sampai di sana tugboat menjadi `idle` (bisa dikirim ke kapal) dan dikirim `equipmentDelivered`.
+5. **Menugaskan.** Command `assignUnit { unitId, post }`: HMC hanya ke dermaga (`{ at: 'quay', quayId }`), RTG dan reach stacker hanya ke container yard (`{ at: 'yard', blockId }`), truk terminal ke pool (`{ at: 'pool' }`, tidak berpindah, dipakai jobs di Tugas 18). Tugboat tidak ditugaskan. Ditolak bila alat masih `delivering`, tempatnya salah jenis atau tidak ada, atau tidak ada jalan dari tempat alat ke tujuan (BFS). Alat yang sudah berdiri di tempat itu langsung `idle`. Selain itu state menjadi `traveling` dan `units.ts` menjalankannya sebagai `Vehicle` di jaringan jalan (kecepatan `specs.maxSpeedKmh`, panjang `footprint.lengthM`). Dermaga atau container yard yang masih punya alat yang ditugaskan ke sana tidak bisa dibongkar.
+6. **Parkir.** Alat yang tiba keluar dari jalan (kendaraannya dihapus) dan berdiri di dalam area tujuan, menghadap searah area. `freeSpot` memilih titik grid terdekat (selangkah panjang alat ke arah panjang area, selangkah lebar alat ke arah lebar) yang tidak bertumpuk dengan alat yang sudah ada. Bila area penuh, alat berjajar di samping area. Gate hanya muat beberapa truk, jadi truk berikutnya berjajar di samping gate.
+7. **Save.** Kendaraan tidak di-save, unitnya yang di-save. Setelah load, alat yang sedang di jalan mulai lagi dari node jalan terdekat ke posisinya (save kendaraan lengkap di Tugas 27).
+8. **Tampilan.** `Snapshot.movers` membawa alat darat dengan `MoverKind` per jenis (`truck`, `reachStacker`, `hmc`, `rtg`), baik yang di jalan (`vehicleMovers`) maupun yang diam (`unitMovers`). `render/layers/movers.ts` menggambar bentuk sederhana per jenis, dan `pick()` memilih alat yang diklik. `Snapshot.fleet` (hanya bila berubah) dan `FullState.fleet` membawa `UnitView` (id, alat, state, pos tugas) dan `OrderView` (jumlah, terkirim, `nextDueAt`, `held`). `FullState.equipment` membawa katalog, dan `FullState.carrierClass` membawa ukuran kapal angkut untuk render. Tombol **Alat** di bar atas membuka `ui/panels/EquipmentPanel.tsx`: katalog dengan tombol Beli, daftar pesanan, dan daftar armada. Klik baris armada atau klik alat di 3D memilih alat, lalu `ui/panels/UnitPanel.tsx` di kolom kanan menampilkan model, status, tugas, dan tombol tugaskan. Panel kapal menampilkan muatan kapal angkut.
+9. **Test.** `sim/systems/deliveries.test.ts` (lead time, batch, kapal angkut, tugboat), `sim/systems/gate.test.ts` (truk dari dealer lewat gate), `sim/systems/units.test.ts` (penugasan, parkir, penolakan), dengan terminal uji `sim/testing/terminal.ts`.
 
 ---
 
@@ -638,7 +658,7 @@ interface Ship {
 }
 ```
 
-Isi `ships.json` saat ini (version 3): empat kelas (feeder, Panamax, Neo-Panamax, ULCV) dengan `lengthM`, `beamM`, `draftM`, `capacityTeu`, dan `serviceSpeedKn`, plus `names` (nama kapal fiktif). MVP hanya memunculkan feeder. Kelas lain dipakai untuk "kapal terbesar" di dermaga. `approachSpeedKn`, `bays`, dan `model` ditambahkan bersama sistemnya. `contractId: 0` berarti kapal tanpa kontrak (kapal debug). State `left` tidak pernah tersimpan, karena kapal yang sampai di tepi peta langsung dihapus.
+`ships.json` (version 5) juga punya `carrier`: kapal angkut berat yang membawa alat besar (Tugas 17). Kapal ini bukan bagian dari `classes`, jadi tidak ikut dihitung sebagai "kapal terbesar" di dermaga. Isi `ships.json` saat ini: empat kelas (feeder, Panamax, Neo-Panamax, ULCV) dengan `lengthM`, `beamM`, `draftM`, `capacityTeu`, dan `serviceSpeedKn`, plus `names` (nama kapal fiktif). MVP hanya memunculkan feeder. Kelas lain dipakai untuk "kapal terbesar" di dermaga. `approachSpeedKn`, `bays`, dan `model` ditambahkan bersama sistemnya. `contractId: 0` berarti kapal tanpa kontrak (kapal debug). State `left` tidak pernah tersimpan, karena kapal yang sampai di tepi peta langsung dihapus.
 
 ### 9.2 `src/data/equipment.json`
 
@@ -713,7 +733,7 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
 }
 ```
 
-Isi file saat ini (version 3) baru `terminal-truck`, dipakai truk debug lalu lintas (Tugas 14), dan `tug-asd-28` (Tugas 16, tanpa `model`). Alat lain ditambahkan bersama sistemnya. Kecepatan kendaraan dibaca dari `specs.maxSpeedKmh` dan panjang badan dari `footprint.lengthM`. Kecepatan tugboat dibaca dari `specs.speedKn`.
+Isi file saat ini (version 4, Tugas 17): `hmc-lhm-420` (Liebhurr LHM 420), `rtg-6-1` (Konekrane RTG 6+1), `reach-stacker-45` (Kalmor DRG 450), `terminal-truck` (Terbereh TT-1), dan `tug-asd-28` (Damsun ASD 2810), semuanya tanpa `model` (render memakai bentuk sederhana). Harga masih 0 sampai Tugas 20. Semua alat darat memakai `specs.maxSpeedKmh` (bukan `travelSpeedKmh`) untuk kecepatan di jalan, dan panjang badan dari `footprint.lengthM`. Kecepatan tugboat dibaca dari `specs.speedKn`. `leadDays` sengaja pendek agar bisa dimainkan (0,5 sampai 2 hari game), dan boleh pecahan. Angka ini dibalans ulang saat playtest.
 
 `delivery.by`: `"road"` = datang lewat gate dari dealer dalam batch, `"sea"` = datang dengan kapal pengangkut dan butuh dermaga kosong, `"self"` = berlayar sendiri (tugboat).
 
@@ -769,7 +789,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga, `tempBerthH`: lama sandar sementara sebelum Tugas 18), dan `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga, `tempBerthH`: lama sandar sementara sebelum Tugas 18), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -826,7 +846,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

@@ -1,4 +1,5 @@
-// Render layer: vehicles, cranes, tugboats (for now: trucks and tugboats).
+// Render layer: vehicles, cranes, tugboats: terminal trucks, reach
+// stackers, HMCs, RTGs (on the road or standing still), and tugboats.
 //
 // Snapshots arrive about 20 times per second, the screen draws about 60.
 // The layer keeps the last two snapshots and draws each object between
@@ -6,7 +7,9 @@
 // about one snapshot (~50 ms) behind the sim, which nobody notices.
 //
 // Each kind (MoverKind) has its own look: one InstancedMesh per part, all
-// parts of a kind sharing the same instance matrices.
+// parts of a kind sharing the same instance matrices. Models are built
+// along +x (forward) and turned by the heading. pick() finds the object
+// under the cursor (its id), so units can be selected.
 import * as THREE from 'three';
 import { MOVER_STRIDE, MoverKind } from '../../shared/protocol';
 import { LAND_HEIGHT_M } from './terrain';
@@ -19,6 +22,17 @@ const TRUCK_COLOR = 0xe8a33d;
 const TUG_SIZE = { length: 28, width: 10 };
 const TUG_HULL_COLOR = 0xb3342b;
 const TUG_HOUSE_COLOR = 0xf2f2f2;
+// Reach stacker (reach-stacker-45): 11 x 4.2 m, boom over the front.
+const RS_SIZE = { length: 11, width: 4.2 };
+const RS_COLOR = 0xe8a33d;
+// HMC (hmc-lhm-420): 18 x 14 m undercarriage, tower, boom up to 48 m.
+const HMC_SIZE = { length: 18, width: 14 };
+const HMC_BASE_COLOR = 0x5d6670;
+const HMC_CRANE_COLOR = 0xf0c419;
+// RTG (rtg-6-1): 12 m along its travel, 26 m across (over 6 rows and a lane), 20 m tall.
+const RTG_SIZE = { length: 12, width: 26, height: 20 };
+const RTG_COLOR = 0xf0c419;
+const RTG_SILL_COLOR = 0x5d6670;
 
 interface Frame {
   data: Float32Array;
@@ -29,6 +43,7 @@ export interface MoverLayer {
   object: THREE.Object3D;
   push(movers: Float32Array, timeMs: number): void; // a new snapshot arrived
   update(nowMs: number): void; // once per frame
+  pick(raycaster: THREE.Raycaster): number | null; // id of the nearest object hit
 }
 
 /** Shortest turn from a to b, so 359 degrees -> 1 degree goes +2, not -358. */
@@ -44,11 +59,11 @@ function boxPart(
   length: number,
   height: number,
   width: number,
-  at: { x: number; y: number },
+  at: { x: number; y: number; z?: number },
   color: number,
 ): { geometry: THREE.BufferGeometry; material: THREE.Material } {
   const geometry = new THREE.BoxGeometry(length, height, width);
-  geometry.translate(at.x, at.y, 0);
+  geometry.translate(at.x, at.y, at.z ?? 0);
   return { geometry, material: new THREE.MeshLambertMaterial({ color }) };
 }
 
@@ -56,6 +71,7 @@ interface KindLook {
   baseY: number; // y of the object's origin
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material; mesh: THREE.InstancedMesh }[];
   count: number; // objects of this kind in the current frame
+  ids: number[]; // object id of each instance in the current frame (for pick)
 }
 
 function looks(): Map<number, KindLook> {
@@ -73,14 +89,45 @@ function looks(): Map<number, KindLook> {
     boxPart(TUG_SIZE.length, 3, TUG_SIZE.width, { x: 0, y: 0 }, TUG_HULL_COLOR),
     boxPart(8, 4, 6, { x: TUG_SIZE.length / 2 - 10, y: 3.5 }, TUG_HOUSE_COLOR),
   ];
+  const rs = [
+    boxPart(RS_SIZE.length, 3, RS_SIZE.width, { x: 0, y: 1.5 }, RS_COLOR),
+    // Boom from the back of the cab, sloping up over the front.
+    boxPart(10, 1, 1, { x: 1.5, y: 5 }, RS_COLOR),
+  ];
+  const hmc = [
+    boxPart(HMC_SIZE.length, 3, HMC_SIZE.width, { x: 0, y: 1.5 }, HMC_BASE_COLOR),
+    boxPart(4, 22, 4, { x: -2, y: 14 }, HMC_CRANE_COLOR), // tower
+    boxPart(8, 4, 6, { x: -6, y: 5 }, HMC_CRANE_COLOR), // machinery house
+    boxPart(40, 1.6, 1.6, { x: 18, y: 24 }, HMC_CRANE_COLOR), // boom, forward
+  ];
+  const h = RTG_SIZE.height;
+  const halfW = RTG_SIZE.width / 2;
+  const halfL = RTG_SIZE.length / 2;
+  const rtg = [
+    // Sills along the travel at both sides, legs at the corners, girders across the top.
+    boxPart(RTG_SIZE.length, 1.5, 1.5, { x: 0, y: 0.75, z: -halfW }, RTG_SILL_COLOR),
+    boxPart(RTG_SIZE.length, 1.5, 1.5, { x: 0, y: 0.75, z: halfW }, RTG_SILL_COLOR),
+    ...[-1, 1].flatMap((sx) =>
+      [-1, 1].map((sz) =>
+        boxPart(1.2, h, 1.2, { x: sx * (halfL - 1), y: h / 2, z: sz * halfW }, RTG_COLOR),
+      ),
+    ),
+    boxPart(1.6, 2, RTG_SIZE.width + 1.2, { x: -halfL + 1, y: h, z: 0 }, RTG_COLOR),
+    boxPart(1.6, 2, RTG_SIZE.width + 1.2, { x: halfL - 1, y: h, z: 0 }, RTG_COLOR),
+    boxPart(RTG_SIZE.length - 2, 2, 4, { x: 0, y: h - 1, z: 0 }, RTG_SILL_COLOR), // trolley
+  ];
   const make = (baseY: number, parts: ReturnType<typeof boxPart>[]): KindLook => ({
     baseY,
     count: 0,
+    ids: [],
     parts: parts.map((p) => ({ ...p, mesh: newMesh(p.geometry, p.material, 16) })),
   });
   return new Map([
     [MoverKind.truck, make(LAND_HEIGHT_M, truck)],
     [MoverKind.tug, make(0, tug)],
+    [MoverKind.reachStacker, make(LAND_HEIGHT_M, rs)],
+    [MoverKind.hmc, make(LAND_HEIGHT_M, hmc)],
+    [MoverKind.rtg, make(LAND_HEIGHT_M, rtg)],
   ]);
 }
 
@@ -163,11 +210,31 @@ export function createMoverLayer(): MoverLayer {
         matrix.compose(pos, rot, one);
         const i = next.get(d[o + 1]!) ?? 0;
         next.set(d[o + 1]!, i + 1);
+        k.ids[i] = d[o]!;
         for (const part of k.parts) part.mesh.setMatrixAt(i, matrix);
       }
       for (const k of kinds.values()) {
+        k.ids.length = k.count;
         for (const part of k.parts) part.mesh.instanceMatrix.needsUpdate = true;
       }
+    },
+
+    pick(raycaster) {
+      let best: { id: number; distance: number } | null = null;
+      for (const k of kinds.values()) {
+        if (k.count === 0) continue;
+        for (const part of k.parts) {
+          // The objects move: the bounding sphere from the last pick is stale.
+          part.mesh.computeBoundingSphere();
+          for (const hit of raycaster.intersectObject(part.mesh, false)) {
+            const id = hit.instanceId !== undefined ? k.ids[hit.instanceId] : undefined;
+            if (id !== undefined && (!best || hit.distance < best.distance)) {
+              best = { id, distance: hit.distance };
+            }
+          }
+        }
+      }
+      return best?.id ?? null;
     },
   };
 }

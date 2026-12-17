@@ -26,6 +26,10 @@ export const migrations: Record<number, Migration> = {
   // Version 6 (Task 16): units (for now tugboats), and ships towed to,
   // lying at, or taken out from a quay. Older saves had no units.
   5: (s) => ({ ...s, version: 6, units: [] }),
+  // Version 7 (Task 17): bought equipment. Orders still on their way,
+  // units may have a post, and ships may be carriers with cargo. Older
+  // saves had no orders.
+  6: (s) => ({ ...s, version: 7, orders: [] }),
 };
 
 /** Runs the migrations from the save's version up to target. */

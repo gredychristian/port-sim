@@ -9,12 +9,15 @@
 //   yard panel of the 3D view) is a one-item plan, checked the same way. The worker runs one thing at a
 //   time, so it still lands between two sim steps, never inside one.
 // - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
-//   the ship panel can show the reason at once.
+//   the ship panel can show the reason at once. buyEquipment and
+//   assignUnit answer at once too (the equipment screen, the unit panel).
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
 import { addDebugShip, addDebugTug } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
+import { buyEquipment } from './systems/deliveries';
 import { dispatchTug } from './systems/tugs';
+import { assignUnit } from './systems/units';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -42,6 +45,10 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       return { ok: true };
     case 'dispatchTug':
       return dispatchTug(w, cmd.shipId);
+    case 'buyEquipment':
+      return buyEquipment(w, cmd.equipmentId, cmd.count);
+    case 'assignUnit':
+      return assignUnit(w, cmd.unitId, cmd.post);
     case 'devAddTug': {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       const result = addDebugTug(w);

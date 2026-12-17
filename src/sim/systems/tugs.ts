@@ -20,6 +20,9 @@
 //
 // The base is the last point of the shipping lane outside the anchorage.
 // Idle tugboats wait there side by side, each at its own place (by id).
+// A bought tugboat sails in from the map edge along the lane to its place
+// (state delivering, sendTug); then it is idle (GDD 3.5.4.3).
+// Carriers bringing equipment (cargo) berth on their own: no tugboat.
 // Ships and tugboats sail straight from point to point (no land check).
 // No random numbers here.
 import { MOVER_STRIDE, MoverKind, type CommandResult } from '../../shared/protocol';
@@ -47,7 +50,7 @@ import { laneOutside, sail, shipClassOf } from './ships';
 const rules: RulesData = rulesJson;
 const equipment = equipmentJson as EquipmentData;
 
-/** The tugboat the game gives for now (dev tool, until buying arrives in Task 17). */
+/** The tugboat the dev tool gives for free (devAddTug). */
 export const TUG_EQUIPMENT_ID = 'tug-asd-28';
 
 /** How long a ship stays at the quay before it asks to be taken out, game seconds. */
@@ -57,7 +60,7 @@ const TUG_ITEMS: ReadonlyMap<string, EquipmentItem> = new Map(
   equipment.items.filter((i) => i.kind === 'tug').map((i) => [i.id, i]),
 );
 
-type Quay = Structure & QuayShape;
+export type Quay = Structure & QuayShape;
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(b.x - a.x, b.z - a.z);
 const add = (p: Vec2, d: Vec2, k: number): Vec2 => ({ x: p.x + d.x * k, z: p.z + d.z * k });
@@ -106,9 +109,33 @@ export function tugHome(w: World, tug: Unit): Vec2 {
 }
 
 /**
- * A new tugboat, idle at its place at the base. For now from the dev tool
- * only; buying (Task 17) will let it sail in from the map edge (GDD 3.5.4.3).
+ * A bought tugboat: it appears at the start of the shipping lane (the map
+ * edge) and sails along it to its place at the base (GDD 3.5.4.3).
  */
+export function sendTug(w: World, equipmentId: string, boughtAt: number): Unit | string {
+  if (!TUG_ITEMS.has(equipmentId)) return `Tugboat "${equipmentId}" tidak dikenal.`;
+  if (!w.map || !tugBase(w.map)) return 'Peta ini belum punya jalur kapal.';
+  const lane = laneOutside(w.map);
+  const start = lane[0]!;
+  const tug: Unit = {
+    id: w.nextId++,
+    equipmentId,
+    state: 'delivering',
+    pos: { ...start },
+    heading: 0,
+    condition: 1,
+    hoursUsed: 0,
+    boughtAt,
+    route: [],
+  };
+  w.units.push(tug);
+  tug.route = [...lane.slice(1), tugHome(w, tug)];
+  const next = tug.route[0]!;
+  tug.heading = headingOf({ x: next.x - start.x, z: next.z - start.z });
+  return tug;
+}
+
+/** A new tugboat, idle at once at its place at the base (dev tool devAddTug). */
 export function addTug(w: World, equipmentId = TUG_EQUIPMENT_ID): Unit | string {
   if (!TUG_ITEMS.has(equipmentId)) return `Tugboat "${equipmentId}" tidak dikenal.`;
   if (!w.map || !tugBase(w.map)) return 'Peta ini belum punya jalur kapal.';
@@ -136,7 +163,7 @@ function needM(cls: ShipClass): number {
 }
 
 /** The front edge of a quay as a frame: start point, along the edge, and out to sea. */
-function quayFrame(quay: Quay, map: MapPreset): { start: Vec2; along: Vec2; out: Vec2 } {
+export function quayFrame(quay: Quay, map: MapPreset): { start: Vec2; along: Vec2; out: Vec2 } {
   const [a, b] = quayFront(quay, map, rules.berth).edge;
   const len = dist(a, b) || 1;
   const along = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
@@ -148,12 +175,12 @@ function quayFrame(quay: Quay, map: MapPreset): { start: Vec2; along: Vec2; out:
 }
 
 /** Where the middle of a ship lies when berthed atM along the quay front. */
-function berthPoint(quay: Quay, map: MapPreset, atM: number, cls: ShipClass): Vec2 {
+export function berthPoint(quay: Quay, map: MapPreset, atM: number, cls: ShipClass): Vec2 {
   const f = quayFrame(quay, map);
   return add(add(f.start, f.along, atM), f.out, cls.beamM / 2 + rules.ships.berthGapM);
 }
 
-function quayOf(w: World, id: number | undefined): Quay | undefined {
+export function quayOf(w: World, id: number | undefined): Quay | undefined {
   const s = w.structures.find((x) => x.id === id);
   return s?.type === 'quay' ? s : undefined;
 }
@@ -235,6 +262,9 @@ export function dispatchTug(w: World, shipId: number): CommandResult {
   if (ship.tugId !== undefined) {
     return { ok: false, reason: 'Tugboat sudah dalam perjalanan ke kapal ini.' };
   }
+  if (ship.cargo) {
+    return { ok: false, reason: 'Kapal angkut alat sandar sendiri, tanpa tugboat.' };
+  }
   const tug = nearestFreeTug(w, ship.pos);
   if (!tug) {
     const reason = w.units.some(isTug)
@@ -266,7 +296,13 @@ function assign(tug: Unit, ship: Ship, kind: TugTask['kind'], meetAt: Vec2): voi
  * straight along the quay to the point approachOffsetM out from B, then
  * sideways onto B. It lies at the quay facing along it.
  */
-function towInRoute(map: MapPreset, quay: Quay, atM: number, cls: ShipClass, from: Vec2): Vec2[] {
+export function towInRoute(
+  map: MapPreset,
+  quay: Quay,
+  atM: number,
+  cls: ShipClass,
+  from: Vec2,
+): Vec2[] {
   const f = quayFrame(quay, map);
   const b = berthPoint(quay, map, atM, cls);
   const a = add(b, f.out, rules.ships.approachOffsetM);
@@ -308,9 +344,10 @@ function goHome(w: World, tug: Unit): void {
 
 /** One step of the tugboat system. Runs after the ship system (stepWorld). */
 export function tugs(w: World, dt: number): void {
-  // A ship done at the quay asks for a free tugboat, in id order.
+  // A ship done at the quay asks for a free tugboat, in id order (not a
+  // carrier: it leaves on its own, systems/deliveries.ts).
   for (const ship of w.ships) {
-    if (ship.state !== 'berthed' || ship.tugId !== undefined) continue;
+    if (ship.state !== 'berthed' || ship.tugId !== undefined || ship.cargo) continue;
     if (w.gameTime - (ship.berthedSince ?? w.gameTime) < TEMP_BERTH_S) continue;
     const tug = nearestFreeTug(w, ship.pos);
     const cls = shipClassOf(ship.classId);
@@ -323,7 +360,13 @@ export function tugs(w: World, dt: number): void {
     const task = tug.tugTask;
     if (!task) {
       sail(tug, tugSpeedMs(tug) * dt);
-      if (tug.state === 'traveling' && (tug.route ?? []).length === 0) tug.state = 'idle';
+      if ((tug.route ?? []).length > 0) continue;
+      if (tug.state === 'traveling') tug.state = 'idle';
+      if (tug.state === 'delivering') {
+        // A bought tugboat reached its place at the base.
+        tug.state = 'idle';
+        w.events.push({ type: 'equipmentDelivered', unitId: tug.id });
+      }
       continue;
     }
     const ship = w.ships.find((s) => s.id === task.shipId);
@@ -350,7 +393,7 @@ export function tugs(w: World, dt: number): void {
  * middle of a step with the wrong heading. The few centimeters lost are
  * sailed in the next step.
  */
-function sailLeg(ship: Ship, distM: number, keepHeading: boolean): void {
+export function sailLeg(ship: Ship, distM: number, keepHeading: boolean): void {
   const leg = { pos: ship.pos, heading: ship.heading, route: ship.route.slice(0, 1) };
   sail(leg, distM, keepHeading);
   ship.pos = leg.pos;

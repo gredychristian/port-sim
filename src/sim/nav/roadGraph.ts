@@ -12,7 +12,7 @@
 //   which marks the places in the 2D and 3D views.
 import type { PathWarning } from '../../shared/protocol';
 import { buildRoadNetwork, linkOf, mapHasCityRoads, pathProblems } from '../../shared/roadGraph';
-import type { RulesData, StructureShape } from '../../shared/types';
+import type { GateShape, RulesData, Structure, StructureShape } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
 import type { World } from '../world';
 
@@ -60,4 +60,12 @@ export function updatePathWarnings(w: World, opts: { events: boolean }): void {
 export function afterStructuresChanged(w: World, roadsChanged: boolean): void {
   if (roadsChanged) rebuildRoadGraph(w);
   updatePathWarnings(w, { events: true });
+}
+
+/** Gates trucks can use: no path warning (a road reaches them from the city, and back). */
+export function goodGates(w: World): (Structure & GateShape)[] {
+  const warned = new Set(w.pathWarnings.map((p) => p.targetId));
+  return w.structures.filter(
+    (s): s is Structure & GateShape => s.type === 'gate' && !warned.has(s.id),
+  );
 }
