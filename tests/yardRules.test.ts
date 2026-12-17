@@ -1,9 +1,8 @@
 // Plan rules for yard blocks (GDD 4.3 and 4.5) on the small test map:
 // land is the square x 0..2000, z -2000..0, the sea is east of it.
 import { describe, expect, it } from 'vitest';
-import rules from '../src/data/rules.json';
 import { checkPlan, planCost, shapeCost, type PlanItem } from '../src/shared/plan';
-import { BUILD_COST } from '../src/shared/prices';
+import { BUILD_RULES } from '../src/sim/build';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { Structure, YardBlockShape } from '../src/shared/types';
 
@@ -26,7 +25,7 @@ const setUse = (structureId: number, use: 'import' | 'export'): PlanItem => ({
 });
 
 const reasons = (items: PlanItem[], structures: Structure[] = []) =>
-  checkPlan({ items }, { money: 1e12, structures, map: COAST_MAP, rules }).issues.map(
+  checkPlan({ items }, { money: 1e12, structures, map: COAST_MAP, rules: BUILD_RULES }).issues.map(
     (i) => i.reason,
   );
 
@@ -35,7 +34,9 @@ const built: Structure = { id: 9, ...yard(1000, -1000) };
 describe('yard block rules', () => {
   it('accepts a block on land and prices it by area', () => {
     expect(reasons([build(yard(1000, -1000))])).toEqual([]);
-    expect(shapeCost(yard(1000, -1000))).toBe(200 * 40 * BUILD_COST.yardPerM2);
+    expect(shapeCost(yard(1000, -1000), BUILD_RULES.buildCost)).toBe(
+      200 * 40 * BUILD_RULES.buildCost.yardPerM2,
+    );
   });
 
   it('rejects a block that reaches over the sea', () => {
@@ -64,7 +65,7 @@ describe('yard block rules', () => {
   it('changes the use of a built block for free', () => {
     const items = [setUse(9, 'export')];
     expect(reasons(items, [built])).toEqual([]);
-    expect(planCost({ items })).toBe(0);
+    expect(planCost({ items }, BUILD_RULES.buildCost)).toBe(0);
   });
 
   it('rejects a use change of something that is not a standing yard block', () => {

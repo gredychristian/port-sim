@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "startingMoney": 1000000000000,
+  "buildCost": {
+    "testBoxPerM2": 1000000,
+    "quayPerM2": 10000000,
+    "trestlePerM2": 8000000,
+    "yardPerM2": 1500000,
+    "roadPerM2": 800000,
+    "gatePerM2": 12000000
+  },
+  "equipment": {
+    "hmc-lhm-420": { "price": 80000000000, "opCostPerHour": 1100000 },
+    "rtg-6-1": { "price": 30000000000, "opCostPerHour": 400000 },
+    "reach-stacker-45": { "price": 7000000000, "opCostPerHour": 300000 },
+    "terminal-truck": { "price": 1500000000, "opCostPerHour": 150000 },
+    "tug-asd-28": { "price": 50000000000, "opCostPerHour": 4500000 }
+  },
+  "tariffs": {
+    "stevedoringPerBox": { "20": 1100000, "40": 1650000 },
+    "storagePerTeuDay": 30000,
+    "storageFreeDays": 2,
+    "berthPerMeterHour": 4500
+  }
+}

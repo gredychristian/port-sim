@@ -4,7 +4,6 @@
 // player owns), equipment orders, the job queue, the KPI of the finished
 // ship visits, and the ledger; later tasks add contracts and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
-import { STARTING_MONEY } from '../shared/prices';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
   Container,
@@ -22,6 +21,7 @@ import type {
 import type { DebugTrucks } from './debugTrucks';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
+import { PRICES } from './prices';
 import { Rng } from './rng';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
 
@@ -34,7 +34,7 @@ export interface World {
   gameTime: number; // whole game seconds since start
   step: number; // number of sim steps run so far
   speed: Speed;
-  money: number; // whole rupiah; starts at STARTING_MONEY (shared/prices.ts)
+  money: number; // whole rupiah; starts at prices.json startingMoney
   ledger: LedgerEntry[]; // money in and out per game day and kind, oldest first (systems/economy.ts)
   opCostDue: number; // running cost (rupiah, may be a fraction) not paid yet: paid every game hour
   financeChanged: boolean; // send the ledger summed up in the next snapshot
@@ -72,7 +72,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     gameTime: 0,
     step: 0,
     speed: 1, // GDD 3.2: the game starts at 1x
-    money: STARTING_MONEY,
+    money: PRICES.startingMoney,
     ledger: [],
     opCostDue: 0,
     financeChanged: false,

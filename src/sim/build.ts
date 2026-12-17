@@ -16,21 +16,32 @@
 // again (nav/roadGraph.ts).
 import { checkPlan, type Plan } from '../shared/plan';
 import type { CommandResult } from '../shared/protocol';
-import type { RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
+import type { BuildRules, RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
+import { PRICES } from './prices';
 import { pay } from './systems/economy';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
+
+/** What plans are checked against: rules.json and the build prices (prices.json). Also sent to the UI. */
+export const BUILD_RULES: BuildRules = {
+  buildCost: PRICES.buildCost,
+  build: rules.build,
+  berth: rules.berth,
+  yard: rules.yard,
+  road: rules.road,
+  gate: rules.gate,
+};
 
 export function applyPlan(w: World, plan: Plan): CommandResult {
   const check = checkPlan(plan, {
     money: w.money,
     structures: w.structures,
     map: w.map,
-    rules,
+    rules: BUILD_RULES,
   });
   // Only the sim knows the ships, the equipment, and the containers: a quay
   // a ship is towed to, lies at, or is taken out from stays (GDD 3.4.5), and

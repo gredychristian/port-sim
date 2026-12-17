@@ -5,6 +5,7 @@ import type { EquipmentOrder, Ship } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyCommand } from '../commands';
 import { equipmentItem } from '../equipment';
+import { PRICES } from '../prices';
 import { QUAY, build, runTo, runUntil, seaWorld } from '../testing/terminal';
 import type { World } from '../world';
 import { UNLOAD_S, batchDueAt, buyEquipment, dueUnits, leadS } from './deliveries';
@@ -41,7 +42,7 @@ describe('buying equipment', () => {
         sent: 0,
       },
     ]);
-    expect(w.money).toBe(money - 3 * equipmentPrice('terminal-truck').price);
+    expect(w.money).toBe(money - 3 * equipmentPrice(PRICES, 'terminal-truck').price);
   });
 
   it('refuses unknown equipment and a wrong count', () => {

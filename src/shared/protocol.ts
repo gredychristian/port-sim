@@ -13,6 +13,7 @@ import type {
   GameMode,
   LedgerKind,
   MapPreset,
+  PricesData,
   ShipState,
   ShipClass,
   ShippingLine,
@@ -251,6 +252,7 @@ export interface FullState {
   containers: Container[];
   ships: ShipView[];
   fleet: FleetView;
+  prices: PricesData; // prices.json: equipment prices on the equipment screen
   finance: FinanceView;
 }
 

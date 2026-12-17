@@ -199,7 +199,8 @@ export function DesignPanel() {
                 item.action !== 'build' &&
                 item.structureId === selection.id);
             const label = itemLabel(item);
-            const itemCost = item.action === 'build' ? shapeCost(item.shape) : 0;
+            const itemCost =
+              item.action === 'build' && rules ? shapeCost(item.shape, rules.buildCost) : 0;
             return (
               <li key={item.key}>
                 <button

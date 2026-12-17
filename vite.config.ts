@@ -43,6 +43,36 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   // Files in assets/ are served as-is: assets/models/hmc.glb -> /models/hmc.glb
   publicDir: 'assets',
+  build: {
+    // Vite 8 bundles with Rolldown: rolldownOptions replaces rollupOptions,
+    // and codeSplitting.groups replaces manualChunks (both deprecated).
+    rolldownOptions: {
+      output: {
+        // Big libraries go in their own chunks: each stays under the 500 kB
+        // warning, and a browser keeps them cached when only the game code
+        // changes. three is split in two: three.core.js (scene, math,
+        // geometry) and the rest (three.module.js, the WebGL renderer, with
+        // the addons such as MapControls). A group pulls in what its modules
+        // import, so the higher priority keeps three.core.js out of 'three'.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-core',
+              test: /[\\/]node_modules[\\/]three[\\/]build[\\/]three\.core\.js$/,
+              priority: 3,
+            },
+            { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 2 },
+            {
+              name: 'react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 1,
+            },
+            { name: 'vendor', test: /[\\/]node_modules[\\/]/, priority: 0 },
+          ],
+        },
+      },
+    },
+  },
   worker: {
     format: 'es',
   },

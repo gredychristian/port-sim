@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
 import { checkPlan, shapeCost, type PlanItem } from '../src/shared/plan';
-import { BUILD_COST } from '../src/shared/prices';
+import { BUILD_RULES } from '../src/sim/build';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { QuayShape, Structure, TrestleShape } from '../src/shared/types';
 
@@ -31,7 +31,7 @@ const build = (shape: QuayShape | TrestleShape): PlanItem => ({
 });
 
 function check(items: PlanItem[], structures: Structure[] = []) {
-  return checkPlan({ items }, { money: 1e12, structures, map: COAST_MAP, rules });
+  return checkPlan({ items }, { money: 1e12, structures, map: COAST_MAP, rules: BUILD_RULES });
 }
 const reasons = (items: PlanItem[], structures: Structure[] = []) =>
   check(items, structures).issues.map((i) => i.reason);
@@ -102,8 +102,12 @@ describe('quay and trestle rules', () => {
     ).toEqual([]);
   });
 
-  it('prices quays and trestles per m² (shared/prices.ts)', () => {
-    expect(shapeCost(quay(2000, -1500, 200, 30))).toBe(200 * 30 * BUILD_COST.quayPerM2);
-    expect(shapeCost(trestle(2120, -1500, 260, 10))).toBe(260 * 10 * BUILD_COST.trestlePerM2);
+  it('prices quays and trestles per m² (prices.json)', () => {
+    expect(shapeCost(quay(2000, -1500, 200, 30), BUILD_RULES.buildCost)).toBe(
+      200 * 30 * BUILD_RULES.buildCost.quayPerM2,
+    );
+    expect(shapeCost(trestle(2120, -1500, 260, 10), BUILD_RULES.buildCost)).toBe(
+      260 * 10 * BUILD_RULES.buildCost.trestlePerM2,
+    );
   });
 });

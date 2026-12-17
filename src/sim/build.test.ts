@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, PlanItem } from '../shared/plan';
-import { BUILD_COST, STARTING_MONEY } from '../shared/prices';
 import type { MapPreset, TestBoxShape, YardBlockShape } from '../shared/types';
 import { COAST_MAP } from '../shared/testing/coastMap';
 import { applyPlan } from './build';
 import { applyCommand } from './commands';
+import { PRICES } from './prices';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
 
@@ -58,12 +58,12 @@ function yardBlock(): YardBlockShape {
 const plan = (...items: PlanItem[]): Plan => ({ items });
 
 /** 100 x 50 m at testBoxPerM2. */
-const BOX_COST = 100 * 50 * BUILD_COST.testBoxPerM2;
+const BOX_COST = 100 * 50 * PRICES.buildCost.testBoxPerM2;
 
 describe('applyPlan', () => {
   it('starts a new game with the starting money from rules.json', () => {
     const w = createWorld({ mapId: 'test', mode: 'career', seed: 1 });
-    expect(w.money).toBe(STARTING_MONEY);
+    expect(w.money).toBe(PRICES.startingMoney);
   });
 
   it('enough money: takes the cost and builds every object', () => {
@@ -203,7 +203,7 @@ describe('applyPlan', () => {
     expect(result).toEqual({ ok: true });
     expect(w.structures.map((s) => s.type)).toEqual(['trestle', 'quay']);
     expect(w.money).toBe(
-      1e12 - 260 * 10 * BUILD_COST.trestlePerM2 - 200 * 30 * BUILD_COST.quayPerM2,
+      1e12 - 260 * 10 * PRICES.buildCost.trestlePerM2 - 200 * 30 * PRICES.buildCost.quayPerM2,
     );
     // The quay alone, without its trestle, is rejected.
     const alone = applyPlan(world(1e12), { items: [{ key: 1, action: 'build', shape: quay }] });

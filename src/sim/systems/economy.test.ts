@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import {
-  BUILD_COST,
-  EQUIPMENT_PRICES,
-  STARTING_MONEY,
-  TARIFFS,
-  equipmentPrice,
-} from '../../shared/prices';
+import { equipmentPrice } from '../../shared/prices';
 import { SECONDS_PER_DAY, SECONDS_PER_HOUR } from '../../shared/time';
 import type { Container, Ship, Unit, UnitState } from '../../shared/types';
 import equipmentJson from '../../data/equipment.json';
 import { applyCommand } from '../commands';
+import { PRICES } from '../prices';
 import { buildSnapshot } from '../snapshot';
 import { seaWorld } from '../testing/terminal';
 import { createWorld, type World } from '../world';
@@ -64,15 +59,15 @@ const total = (w: World, kind: string) =>
 
 describe('prices', () => {
   it('starts a new game with Rp 1 trillion', () => {
-    expect(STARTING_MONEY).toBe(1_000_000_000_000);
-    expect(world().money).toBe(STARTING_MONEY);
+    expect(PRICES.startingMoney).toBe(1_000_000_000_000);
+    expect(world().money).toBe(PRICES.startingMoney);
   });
 
   it('has a price for every item of equipment.json, and only for those', () => {
     const ids = equipmentJson.items.map((i) => i.id).sort();
-    for (const id of ids) expect(equipmentPrice(id).price).toBeGreaterThan(0);
-    expect(Object.keys(EQUIPMENT_PRICES).sort()).toEqual(ids);
-    expect(equipmentPrice('unknown-item')).toEqual({ price: 0, opCostPerHour: 0 });
+    for (const id of ids) expect(equipmentPrice(PRICES, id).price).toBeGreaterThan(0);
+    expect(Object.keys(PRICES.equipment).sort()).toEqual(ids);
+    expect(equipmentPrice(PRICES, 'unknown-item')).toEqual({ price: 0, opCostPerHour: 0 });
   });
 });
 
@@ -86,7 +81,7 @@ describe('ledger', () => {
       { day: 0, kind: 'stevedoring', amount: 1500 },
       { day: 0, kind: 'build', amount: -300 },
     ]);
-    expect(w.money).toBe(STARTING_MONEY + 1200);
+    expect(w.money).toBe(PRICES.startingMoney + 1200);
     w.gameTime = SECONDS_PER_DAY;
     post(w, 'stevedoring', 7);
     expect(w.ledger.at(-1)).toEqual({ day: 1, kind: 'stevedoring', amount: 7 });
@@ -140,18 +135,20 @@ describe('stevedoring', () => {
     const w = world();
     earnStevedoring(w, container(20));
     earnStevedoring(w, container(40));
-    expect(TARIFFS.stevedoringPerBox[40]).toBeGreaterThan(TARIFFS.stevedoringPerBox[20]);
-    expect(total(w, 'stevedoring')).toBe(
-      TARIFFS.stevedoringPerBox[20] + TARIFFS.stevedoringPerBox[40],
+    expect(PRICES.tariffs.stevedoringPerBox[40]).toBeGreaterThan(
+      PRICES.tariffs.stevedoringPerBox[20],
     );
-    expect(w.money).toBe(STARTING_MONEY + total(w, 'stevedoring'));
+    expect(total(w, 'stevedoring')).toBe(
+      PRICES.tariffs.stevedoringPerBox[20] + PRICES.tariffs.stevedoringPerBox[40],
+    );
+    expect(w.money).toBe(PRICES.startingMoney + total(w, 'stevedoring'));
   });
 });
 
 describe('storage', () => {
   const day = SECONDS_PER_DAY;
-  const free = TARIFFS.storageFreeDays;
-  const rate = TARIFFS.storagePerTeuDay;
+  const free = PRICES.tariffs.storageFreeDays;
+  const rate = PRICES.tariffs.storagePerTeuDay;
 
   it('is free for the first days', () => {
     expect(storageFee(container(20), 0)).toBe(0);
@@ -176,7 +173,7 @@ describe('storage', () => {
 
 describe('berth fee', () => {
   it('charges per meter of ship length per started hour', () => {
-    const rate = TARIFFS.berthPerMeterHour;
+    const rate = PRICES.tariffs.berthPerMeterHour;
     expect(berthFee(150, 0)).toBe(0);
     expect(berthFee(150, 1)).toBe(150 * rate);
     expect(berthFee(150, SECONDS_PER_HOUR)).toBe(150 * rate);
@@ -213,7 +210,8 @@ describe('operations', () => {
       unit(4, 'rtg-6-1', 'delivering'), // still the dealer's
     ];
     const perHour =
-      equipmentPrice('hmc-lhm-420').opCostPerHour + equipmentPrice('terminal-truck').opCostPerHour;
+      equipmentPrice(PRICES, 'hmc-lhm-420').opCostPerHour +
+      equipmentPrice(PRICES, 'terminal-truck').opCostPerHour;
     // Only the economy system: the other systems would send the units somewhere.
     const step = () => {
       economy(w, 1);
@@ -224,14 +222,14 @@ describe('operations', () => {
     step();
     expect(total(w, 'operations')).toBe(-perHour);
     expect(w.opCostDue).toBe(0);
-    expect(w.money).toBe(STARTING_MONEY - perHour);
+    expect(w.money).toBe(PRICES.startingMoney - perHour);
   });
 
   it('keeps the part of a rupiah that is not paid yet', () => {
     const w = world();
     w.units = [unit(1, 'hmc-lhm-420', 'working')];
     for (let i = 0; i < 1800; i++) economy(w, 1);
-    expect(w.opCostDue).toBe(equipmentPrice('hmc-lhm-420').opCostPerHour * 1800);
+    expect(w.opCostDue).toBe(equipmentPrice(PRICES, 'hmc-lhm-420').opCostPerHour * 1800);
   });
 });
 
@@ -245,7 +243,7 @@ describe('costs', () => {
       count: 2,
     });
     expect(result.ok).toBe(true);
-    const cost = 2 * equipmentPrice('reach-stacker-45').price;
+    const cost = 2 * equipmentPrice(PRICES, 'reach-stacker-45').price;
     expect(total(w, 'equipment')).toBe(-cost);
     expect(w.money).toBe(money - cost);
   });
@@ -283,7 +281,7 @@ describe('costs', () => {
       },
     });
     expect(result.ok).toBe(true);
-    expect(total(w, 'build')).toBe(-200 * BUILD_COST.testBoxPerM2);
-    expect(w.money).toBe(money - 200 * BUILD_COST.testBoxPerM2);
+    expect(total(w, 'build')).toBe(-200 * PRICES.buildCost.testBoxPerM2);
+    expect(w.money).toBe(money - 200 * PRICES.buildCost.testBoxPerM2);
   });
 });

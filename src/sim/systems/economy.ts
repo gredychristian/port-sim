@@ -2,7 +2,7 @@
 //
 // All money goes through post(): it changes world.money and adds the amount
 // to the ledger (world.ledger, saved): one total per game day and kind, kept
-// for the last LEDGER_DAYS days. Prices and tariffs are in shared/prices.ts.
+// for the last LEDGER_DAYS days. Prices and tariffs are in src/data/prices.json.
 //
 // Income (MVP):
 // - stevedoring: per container a crane takes off or puts on board, by size
@@ -18,10 +18,11 @@
 // Maintenance and fixed monthly costs come with later tasks.
 // No random numbers here.
 import type { FinanceView } from '../../shared/protocol';
-import { TARIFFS, equipmentPrice } from '../../shared/prices';
+import { equipmentPrice } from '../../shared/prices';
 import { SECONDS_PER_DAY, SECONDS_PER_HOUR } from '../../shared/time';
 import type { Container, LedgerKind, Ship, UnitState } from '../../shared/types';
 import { teu } from '../../shared/units';
+import { PRICES } from '../prices';
 import type { World } from '../world';
 import { shipClassOf } from './ships';
 
@@ -40,6 +41,8 @@ export const LEDGER_KINDS: readonly LedgerKind[] = [
 
 /** Units in these states run their engines: they pay their running cost. */
 const RUNNING: readonly UnitState[] = ['working', 'traveling'];
+
+const TARIFFS = PRICES.tariffs;
 
 /** Today: whole game days since the start. */
 export function gameDay(gameTime: number): number {
@@ -115,7 +118,8 @@ export function pay(w: World, kind: 'build' | 'equipment', cost: number): void {
  */
 export function economy(w: World, dt: number): void {
   for (const u of w.units) {
-    if (RUNNING.includes(u.state)) w.opCostDue += equipmentPrice(u.equipmentId).opCostPerHour * dt;
+    if (RUNNING.includes(u.state))
+      w.opCostDue += equipmentPrice(PRICES, u.equipmentId).opCostPerHour * dt;
   }
   const next = w.gameTime + dt;
   if (next % SECONDS_PER_DAY === 0) w.financeChanged = true; // a new day: "today" starts at 0

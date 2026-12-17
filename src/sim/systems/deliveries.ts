@@ -32,6 +32,7 @@ import type {
 import { formatMoney, knotsToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
 import { equipmentItem } from '../equipment';
+import { PRICES } from '../prices';
 import type { World } from '../world';
 import { pay } from './economy';
 import { CARRIER_CLASS, laneOutside, spawnShip } from './ships';
@@ -91,7 +92,7 @@ export function buyEquipment(w: World, equipmentId: string, count: number): Comm
   if (!Number.isInteger(count) || count < 1 || count > max) {
     return { ok: false, reason: `Jumlah harus 1 sampai ${max} unit.` };
   }
-  const cost = equipmentPrice(equipmentId).price * count;
+  const cost = equipmentPrice(PRICES, equipmentId).price * count;
   if (cost > w.money) {
     return {
       ok: false,

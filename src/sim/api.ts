@@ -10,8 +10,10 @@ import linesJson from '../data/shipping-lines.json';
 import rulesJson from '../data/rules.json';
 import shipsJson from '../data/ships.json';
 import { SimLoop, stepWorld } from './clock';
+import { BUILD_RULES } from './build';
 import { applyCommand } from './commands';
 import { perfShuffle, setupPerf } from './perf';
+import { PRICES } from './prices';
 import { loadWorld, saveWorld } from './save/serialize';
 import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
@@ -94,13 +96,7 @@ export function createSimApi(): SimApi {
         money: w.money,
         reputation: w.reputation,
         shippingLines: lines.lines,
-        buildRules: {
-          build: rules.build,
-          berth: rules.berth,
-          yard: rules.yard,
-          road: rules.road,
-          gate: rules.gate,
-        },
+        buildRules: BUILD_RULES,
         shipClasses: ships.classes,
         carrierClass: ships.carrier,
         equipment: [...EQUIPMENT],
@@ -110,6 +106,7 @@ export function createSimApi(): SimApi {
         containers: [...w.containers.values()],
         ships: shipViews(w, shipWork(w)),
         fleet: fleetView(w),
+        prices: PRICES,
         finance: financeView(w),
       };
     },

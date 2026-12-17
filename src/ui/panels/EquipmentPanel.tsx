@@ -23,7 +23,8 @@ function BuyRow({ item }: { item: EquipmentItem }) {
   const [count, setCount] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const price = equipmentPrice(item.id);
+  const prices = useGameStore((s) => s.prices);
+  const price = prices ? equipmentPrice(prices, item.id) : null;
 
   const buy = async () => {
     if (busy) return;
@@ -47,8 +48,10 @@ function BuyRow({ item }: { item: EquipmentItem }) {
         <div className="equipment-muted">{deliveryText(item)}</div>
       </td>
       <td className="equipment-number">
-        {formatMoney(price.price)}
-        <div className="equipment-muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>
+        {price ? formatMoney(price.price) : '…'}
+        {price && (
+          <div className="equipment-muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>
+        )}
       </td>
       <td>
         <div className="equipment-buy">

@@ -413,7 +413,7 @@ export interface TrafficRules {
   routeCacheS: number;
 }
 
-/** Build prices in rupiah per m² of area (shared/prices.ts BUILD_COST). */
+/** Build prices in rupiah per m² of area (prices.json buildCost). */
 export interface BuildCosts {
   testBoxPerM2: number; // test object of the design mode (Task 10)
   quayPerM2: number;
@@ -423,8 +423,47 @@ export interface BuildCosts {
   gatePerM2: number; // a gate has one fixed size (rules.json gate), so in effect one price
 }
 
-/** The parts of rules.json the design mode needs (sent to the UI in FullState). */
-export type BuildRules = Pick<RulesData, 'build' | 'berth' | 'yard' | 'road' | 'gate'>;
+/** Price of one unit of equipment, and what it costs per hour while running (fuel, power). */
+export interface EquipmentPrice {
+  price: number;
+  opCostPerHour: number;
+}
+
+/** What the terminal charges its customers (GDD 5.1, income in the MVP), in rupiah. */
+export interface Tariffs {
+  /** Stevedoring: per container taken off or put on board, by size. */
+  stevedoringPerBox: Record<ContainerSize, number>;
+  /** Storage: per TEU per started day in the yard, after the free days. */
+  storagePerTeuDay: number;
+  /** The first days in the yard are free. */
+  storageFreeDays: number;
+  /** Berth fee (dockage): per meter of ship length per started hour at the quay. */
+  berthPerMeterHour: number;
+}
+
+/**
+ * src/data/prices.json: every price and tariff of the game (Task 20). The
+ * currency is the rupiah; amounts are whole rupiah, close to real prices
+ * in Indonesia but not exact, balanced after playtest.
+ */
+export interface PricesData {
+  version: number;
+  startingMoney: number; // money at the start of a new game (GDD 5.2)
+  buildCost: BuildCosts;
+  /**
+   * By item id in equipment.json. Running cost is fuel and power only
+   * (wages are not in the MVP, GDD 10.3), paid while working or on its way.
+   */
+  equipment: Record<string, EquipmentPrice>;
+  tariffs: Tariffs;
+}
+
+/**
+ * The parts of rules.json and prices.json the design mode needs (sent to
+ * the UI in FullState).
+ */
+export type BuildRules = Pick<RulesData, 'build' | 'berth' | 'yard' | 'road' | 'gate'> &
+  Pick<PricesData, 'buildCost'>;
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -489,7 +528,7 @@ export interface EquipmentItem {
   brand: string;
   model: string;
   refModel: string;
-  lifeYears: number; // price and running cost: shared/prices.ts
+  lifeYears: number; // price and running cost: prices.json
   delivery: EquipmentDelivery;
   specs: {
     teuCapacity?: number; // terminal truck

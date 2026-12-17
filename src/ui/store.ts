@@ -18,6 +18,7 @@ import type {
   BuildRules,
   EquipmentItem,
   MapPreset,
+  PricesData,
   ShipClass,
   ShippingLine,
   Structure,
@@ -52,6 +53,7 @@ export interface GameState {
   equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
   fleet: FleetView; // the player's units and the orders on their way
   equipmentOpen: boolean; // the equipment screen is shown
+  prices: PricesData | null; // prices.json (from the sim); null until the sim has started
 
   // ---- Finance (GDD 5.1 and 5.2) ----
   finance: FinanceView | null; // the ledger summed up (from the sim); null until the sim has started
@@ -97,6 +99,7 @@ export const useGameStore = create<GameState>()(() => ({
   equipment: [],
   fleet: { units: [], orders: [] },
   equipmentOpen: false,
+  prices: null,
   finance: null,
   financeOpen: false,
   map: null,
@@ -145,6 +148,7 @@ onFullState((full) => {
     shippingLines: full.shippingLines,
     equipment: full.equipment,
     fleet: full.fleet,
+    prices: full.prices,
     finance: full.finance,
     map: full.map,
     buildRules: full.buildRules,
