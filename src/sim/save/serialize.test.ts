@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { stepWorld } from '../clock';
 import { yardBlocksOf } from '../build';
+import { acceptContract, makeOffer } from '../systems/contracts';
 import { createWorld, type World } from '../world';
 import { SAVE_FORMAT, SAVE_VERSION, loadWorld, parseSave, saveWorld } from './serialize';
 
@@ -526,5 +527,74 @@ describe('equipment in the save (version 7)', () => {
     expect(bad((d) => (d.ships[carrier].cargo.count = -1))).toThrow(
       `"ships[${carrier}].cargo.count"`,
     );
+  });
+});
+
+describe('contracts in the save (version 11)', () => {
+  /** playedWorld with an offer, an accepted contract (exports booked), and a closed one. */
+  function contractWorld(): World {
+    const w = playedWorld();
+    makeOffer(w);
+    const accepted = makeOffer(w, 7200);
+    const result = acceptContract(w, accepted.id);
+    if (!result.ok) throw new Error(result.reason);
+    w.contracts.history.push({
+      id: 9,
+      lineId: 'arunika',
+      shipName: 'MV Lama',
+      shipId: 10,
+      outcome: 'late',
+      waitedS: 30_000,
+      berthS: 50_000,
+      waitOverS: 1_200,
+      berthOverS: 0,
+      penalty: 15_000_000,
+      closedAt: 400,
+    });
+    w.contracts.nextOfferAt = 99_000;
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with offers, contracts, and history', () => {
+    const original = contractWorld();
+    const first = saveWorld(original, SAVED_AT);
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.contracts).toEqual(original.contracts);
+    expect(loaded.contracts.offers).toHaveLength(1);
+    expect(loaded.contracts.active).toHaveLength(1);
+  });
+
+  it('loads a version 10 save (before contracts) with none, the first offer an hour on', () => {
+    const v10 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v10.contracts;
+    v10.version = 10;
+    const loaded = loadWorld(JSON.stringify(v10));
+    expect(loaded.contracts).toEqual({
+      offers: [],
+      active: [],
+      history: [],
+      nextOfferAt: 500 + 3600,
+    });
+  });
+
+  it('names a wrong offer, contract, or record', () => {
+    const data = JSON.parse(saveWorld(contractWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.contracts = null))).toThrow('"contracts"');
+    expect(bad((d) => (d.contracts.offers[0].sla.maxWaitS = -1))).toThrow(
+      '"contracts.offers[0].sla.maxWaitS"',
+    );
+    expect(bad((d) => (d.contracts.active[0].arrived = 'yes'))).toThrow(
+      '"contracts.active[0].arrived"',
+    );
+    expect(bad((d) => (d.contracts.history[0].outcome = 'lost'))).toThrow(
+      '"contracts.history[0].outcome"',
+    );
+    expect(bad((d) => delete d.contracts.nextOfferAt)).toThrow('"contracts.nextOfferAt"');
   });
 });

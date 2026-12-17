@@ -6,6 +6,7 @@
 // A carrier bringing bought equipment needs no tugboat: the panel shows
 // what it still has on board instead. From berthing on, the panel shows
 // the KPI of the visit (GDD 5.4): berth time, moves, moves per hour per crane.
+// A ship of a contract shows its SLA limits (GDD 5.3) and how close it is to them.
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
@@ -66,6 +67,10 @@ export function ShipPanel() {
   if (!ship) return null;
 
   const left = ship.leaveAt !== null ? ship.leaveAt - gameTime : null;
+  // SLA: wait so far (at anchor, or the whole wait once fetched), berth time so far.
+  const waitSoFar =
+    ship.anchoredSince !== null ? gameTime - ship.anchoredSince : (ship.waitedS ?? null);
+  const berthSoFar = ship.kpi?.berthS ?? null;
   const canDispatch = ship.state === 'anchored' && !ship.tugComing && !ship.cargo;
   const dispatch = async () => {
     if (busy) return;
@@ -128,6 +133,32 @@ export function ShipPanel() {
           <>
             <dt>Waktu tunggu</dt>
             <dd>{formatDuration(ship.waitedS)} (dihitung ke SLA)</dd>
+          </>
+        )}
+        {ship.sla && (
+          <>
+            <dt>SLA tunggu</dt>
+            <dd
+              className={
+                waitSoFar !== null && waitSoFar > ship.sla.maxWaitS
+                  ? 'ship-panel-warning'
+                  : undefined
+              }
+            >
+              maks {formatDuration(ship.sla.maxWaitS)}
+              {waitSoFar !== null && waitSoFar > ship.sla.maxWaitS && ' (lewat, kena denda)'}
+            </dd>
+            <dt>SLA sandar</dt>
+            <dd
+              className={
+                berthSoFar !== null && berthSoFar > ship.sla.maxBerthS
+                  ? 'ship-panel-warning'
+                  : undefined
+              }
+            >
+              maks {formatDuration(ship.sla.maxBerthS)}
+              {berthSoFar !== null && berthSoFar > ship.sla.maxBerthS && ' (lewat, kena denda)'}
+            </dd>
           </>
         )}
         {ship.berthId !== null && (

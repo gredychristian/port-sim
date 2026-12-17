@@ -2,6 +2,7 @@
 import { type FleetView, type Snapshot } from '../shared/protocol';
 import { equipmentItem } from './equipment';
 import { perfMovers } from './perf';
+import { contractsView } from './systems/contracts';
 import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
 import { financeView } from './systems/economy';
@@ -65,6 +66,11 @@ export function buildSnapshot(w: World): Snapshot {
   const fleetKey = JSON.stringify(fleet);
   const fleetChanged = fleetKey !== w.fleetKey;
   w.fleetKey = fleetKey;
+  // The contracts the same way: they change a few times a game day.
+  const contracts = contractsView(w);
+  const contractsKey = JSON.stringify(contracts);
+  const contractsChanged = contractsKey !== w.contractsKey;
+  w.contractsKey = contractsKey;
   return {
     step: w.step,
     gameTime: w.gameTime,
@@ -79,6 +85,7 @@ export function buildSnapshot(w: World): Snapshot {
     pathWarnings,
     fleet: fleetChanged ? fleet : null,
     finance,
+    contracts: contractsChanged ? contracts : null,
     events,
   };
 }

@@ -2,28 +2,37 @@
 // For now it holds the clock, money, structures, the road graph and the
 // vehicles on it, containers, yard blocks, ships, units (the equipment the
 // player owns), equipment orders, the job queue, the KPI of the finished
-// ship visits, and the ledger; later tasks add contracts and so on.
+// ship visits, the ledger, and the contracts; later tasks add weather and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
+import { SECONDS_PER_HOUR } from '../shared/time';
 import type {
   Container,
+  ContractsState,
   EquipmentOrder,
   GameMode,
   Job,
   LedgerEntry,
   MapPreset,
+  RulesData,
   Ship,
   ShipVisit,
   Structure,
   Unit,
   YardBlock,
 } from '../shared/types';
+import rulesJson from '../data/rules.json';
 import type { DebugTrucks } from './debugTrucks';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import { PRICES } from './prices';
 import { Rng } from './rng';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
+
+const rules: RulesData = rulesJson;
+
+/** gameTime of the first contract offer of a new game (rules.json contracts.firstOfferH). */
+export const FIRST_OFFER_AT = Math.round(rules.contracts.firstOfferH * SECONDS_PER_HOUR);
 
 export interface World {
   mapId: string;
@@ -55,6 +64,8 @@ export interface World {
   orders: EquipmentOrder[]; // bought equipment still to be sent (systems/deliveries.ts)
   jobs: Job[]; // the job queue: container moves, in id order (systems/jobs.ts)
   visits: ShipVisit[]; // KPI of the finished ship visits, oldest first (sim/kpi.ts)
+  contracts: ContractsState; // offers, accepted contracts, closed ones (systems/contracts.ts)
+  contractsKey: string; // the contracts sent in the last snapshot (JSON), to send them only when they changed
   fleetKey: string; // the fleet sent in the last snapshot (JSON), to send it only when it changed
   containerChanges: ContainerChange[]; // since the last snapshot
   events: SimEvent[]; // since the last snapshot
@@ -93,6 +104,8 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     orders: [],
     jobs: [],
     visits: [],
+    contracts: { offers: [], active: [], history: [], nextOfferAt: FIRST_OFFER_AT },
+    contractsKey: '',
     fleetKey: '',
     containerChanges: [],
     events: [],

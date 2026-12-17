@@ -1,9 +1,8 @@
 // Import containers on board a ship (GDD 3.3 and 3.7, Task 18), and
 // export containers booked on it (Task 19).
 //
-// A ship coming in brings import containers. Until contracts set the
-// numbers (Task 21), a dev ship gets rules.json imports.debugShipTeu TEU.
-// The sizes follow rules.json containerMix: teuShare40ft of the TEU in
+// A ship coming in brings import containers: as many TEU as its contract
+// says (systems/contracts.ts). The sizes follow rules.json containerMix: teuShare40ft of the TEU in
 // 40 ft containers, the rest in 20 ft.
 //
 // On board they stand in the ship's grid (ships.json bays, rows, tiers):
@@ -14,8 +13,8 @@
 // same ship.
 //
 // Export containers (Task 19): a ship is booked with about teu TEU of them
-// (rules.json exports.debugShipTeu for a dev ship, until contracts set the
-// numbers in Task 21), sizes, weights, and codes picked the same way. Each
+// (its contract's exportTeu, booked when the contract is accepted, before
+// the ship exists), sizes, weights, and codes picked the same way. Each
 // waits at its shipper (loc outside) with a receive job: its truck comes in
 // through the gate at a random time in a window before the ship comes
 // (systems/gate.ts). Once in the yard, a load job takes it on board.
@@ -27,7 +26,6 @@
 //
 // Also here: moving containers (the change goes to the main thread), and
 // the discharge jobs of a ship that just berthed.
-import { SECONDS_PER_HOUR } from '../shared/time';
 import { CONTAINER_LENGTH_M, YARD_GAP_M } from '../shared/geometry';
 import type {
   Container,
@@ -148,7 +146,7 @@ function pickSizes(w: World, teu: number): ContainerSize[] {
  */
 function newContainer(
   w: World,
-  ship: Ship,
+  ship: BookedShip,
   size: ContainerSize,
   flow: ContainerFlow,
   loc: ContainerLoc,
@@ -218,6 +216,9 @@ export function loadImports(w: World, ship: Ship, teu: number): Container[] {
   return out;
 }
 
+/** What booking containers needs of a ship: it may not have come yet (its id is kept by its contract). */
+export type BookedShip = Pick<Ship, 'id' | 'lineId' | 'contractId'>;
+
 /**
  * Books about teu TEU of export containers on a ship, and returns them.
  * They wait at their shippers (loc outside); each gets a receive job whose
@@ -225,7 +226,7 @@ export function loadImports(w: World, ship: Ship, teu: number): Container[] {
  */
 export function bookExports(
   w: World,
-  ship: Ship,
+  ship: BookedShip,
   teu: number,
   fromS: number,
   untilS: number,
@@ -244,11 +245,6 @@ export function bookExports(
     out.push(c);
   }
   return out;
-}
-
-/** Game seconds of a window in hours from now (a dev ship's exports: rules.json exports.debugArriveH). */
-export function windowFromNow(w: World, r: NumberRange): [number, number] {
-  return [w.gameTime + r.min * SECONDS_PER_HOUR, w.gameTime + r.max * SECONDS_PER_HOUR];
 }
 
 // ---- Stowage plan for loading ----

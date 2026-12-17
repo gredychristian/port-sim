@@ -17,6 +17,7 @@ import { PRICES } from './prices';
 import { loadWorld, saveWorld } from './save/serialize';
 import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
+import { contractsView } from './systems/contracts';
 import { financeView } from './systems/economy';
 import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
@@ -108,6 +109,7 @@ export function createSimApi(): SimApi {
         fleet: fleetView(w),
         prices: PRICES,
         finance: financeView(w),
+        contracts: contractsView(w),
       };
     },
 

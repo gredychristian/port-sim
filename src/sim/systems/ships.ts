@@ -1,8 +1,8 @@
 // System: ships sailing in, waiting at the anchorage, and leaving when
 // they wait too long (GDD 3.4, docs/architecture.md section 8 point 10).
 //
-// A new ship appears at the start of the map's shipping lane (the map
-// edge) and sails along it at its service speed to a free anchor spot in
+// A new ship (brought by an accepted contract, systems/contracts.ts)
+// appears at the start of the map's shipping lane (the map edge) and sails along it at its service speed to a free anchor spot in
 // the anchorage. There it waits (anchored) until a tugboat fetches it
 // (systems/tugs.ts). A ship that waits longer than rules.json
 // ships.maxAnchorWaitH, with no tugboat on its way, leaves for another
@@ -46,6 +46,9 @@ export const CARRIER_CLASS: ShipClass = shipsData.carrier;
 export function shipClassOf(classId: string): ShipClass | undefined {
   return CLASSES.get(classId);
 }
+
+/** Most ships in the game at once (the snapshot carries them as plain objects). */
+export const MAX_SHIPS = 20;
 
 /** Longest a ship waits at anchor before it leaves, game seconds. */
 export const MAX_ANCHOR_WAIT_S = rules.ships.maxAnchorWaitH * SECONDS_PER_HOUR;
@@ -120,6 +123,8 @@ export function laneOutside(map: MapPreset): Vec2[] {
 }
 
 export interface NewShip {
+  /** The id kept for it (a contract's ship); none = a new id from world.nextId. */
+  id?: number;
   classId: string;
   lineId: string;
   name: string;
@@ -141,7 +146,7 @@ export function spawnShip(w: World, opts: NewShip): Ship | string {
   const start = lane[0]!;
   const route = [...lane.slice(1), spot];
   const ship: Ship = {
-    id: w.nextId++,
+    id: opts.id ?? w.nextId++,
     classId: opts.classId,
     lineId: opts.lineId,
     contractId: opts.contractId,
@@ -191,6 +196,8 @@ export function sail(
 function leaveAngry(w: World, ship: Ship): void {
   ship.state = 'departing';
   ship.leftAngry = true;
+  // How long it waited before it gave up (its contract's SLA record).
+  ship.waitedS = w.gameTime - (ship.anchoredSince ?? w.gameTime);
   delete ship.anchorSpot;
   delete ship.anchoredSince;
   ship.route = w.map ? laneOutside(w.map).reverse() : [];
@@ -268,31 +275,38 @@ function visitKpi(w: World, s: Ship): ShipView['kpi'] {
 /** Ships for the snapshot and FullState. */
 export function shipViews(w: World, work: ShipWork): ShipView[] {
   const { onBoard, exports } = work;
-  return w.ships.map((s) => ({
-    id: s.id,
-    classId: s.classId,
-    lineId: s.lineId,
-    name: s.name,
-    state: s.state,
-    pos: { ...s.pos },
-    heading: s.heading,
-    anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
-    // A ship a tugboat is coming for does not leave; a carrier never does.
-    leaveAt:
-      s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined && !s.cargo
-        ? s.anchoredSince + MAX_ANCHOR_WAIT_S
-        : null,
-    leftAngry: s.leftAngry ?? false,
-    tugComing: s.tugId !== undefined,
-    waitedS: s.waitedS ?? null,
-    berthId: s.berthId ?? null,
-    imports: onBoard.get(s.id) ?? 0,
-    exports: exports.get(s.id) ?? 0,
-    workHeld:
-      s.state === 'berthed' && (onBoard.get(s.id) ?? 0) + (exports.get(s.id) ?? 0) > 0
-        ? work.held(s)
-        : null,
-    cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
-    kpi: visitKpi(w, s),
-  }));
+  return w.ships.map((s) => {
+    const contract = s.contractId
+      ? w.contracts.active.find((c) => c.id === s.contractId)
+      : undefined;
+    return {
+      id: s.id,
+      classId: s.classId,
+      lineId: s.lineId,
+      name: s.name,
+      state: s.state,
+      pos: { ...s.pos },
+      heading: s.heading,
+      anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
+      // A ship a tugboat is coming for does not leave; a carrier never does.
+      leaveAt:
+        s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined && !s.cargo
+          ? s.anchoredSince + MAX_ANCHOR_WAIT_S
+          : null,
+      leftAngry: s.leftAngry ?? false,
+      tugComing: s.tugId !== undefined,
+      waitedS: s.waitedS ?? null,
+      berthId: s.berthId ?? null,
+      imports: onBoard.get(s.id) ?? 0,
+      exports: exports.get(s.id) ?? 0,
+      workHeld:
+        s.state === 'berthed' && (onBoard.get(s.id) ?? 0) + (exports.get(s.id) ?? 0) > 0
+          ? work.held(s)
+          : null,
+      cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
+      kpi: visitKpi(w, s),
+      contractId: s.contractId,
+      sla: contract ? { ...contract.sla } : null,
+    };
+  });
 }

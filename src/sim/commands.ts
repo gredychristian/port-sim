@@ -10,11 +10,13 @@
 //   time, so it still lands between two sim steps, never inside one.
 // - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
 //   the ship panel can show the reason at once. buyEquipment and
-//   assignUnit answer at once too (the equipment screen, the unit panel).
+//   assignUnit answer at once too (the equipment screen, the unit panel),
+//   and so do acceptContract and rejectContract (the contract screen).
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
-import { addDebugShip, addDebugTug } from './debugShips';
+import { addDebugOffer, addDebugTug } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
+import { acceptContract, rejectContract } from './systems/contracts';
 import { buyEquipment } from './systems/deliveries';
 import { dispatchTug } from './systems/tugs';
 import { assignUnit } from './systems/units';
@@ -54,9 +56,13 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       const result = addDebugTug(w);
       return typeof result === 'string' ? { ok: false, reason: result } : { ok: true, id: result };
     }
-    case 'devSpawnShip': {
+    case 'acceptContract':
+      return acceptContract(w, cmd.offerId);
+    case 'rejectContract':
+      return rejectContract(w, cmd.offerId);
+    case 'devOfferContract': {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
-      const result = addDebugShip(w);
+      const result = addDebugOffer(w);
       return typeof result === 'string' ? { ok: false, reason: result } : { ok: true, id: result };
     }
     default:

@@ -12,7 +12,14 @@ import { isDesignMode, onDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type { FinanceView, FleetView, PathWarning, ShipView, Speed } from '../shared/protocol';
+import type {
+  ContractsView,
+  FinanceView,
+  FleetView,
+  PathWarning,
+  ShipView,
+  Speed,
+} from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
@@ -59,6 +66,10 @@ export interface GameState {
   finance: FinanceView | null; // the ledger summed up (from the sim); null until the sim has started
   financeOpen: boolean; // the finance screen is shown
 
+  // ---- Contracts (GDD 5.3) ----
+  contracts: ContractsView; // offers, accepted contracts, the last closed ones (from the sim)
+  contractsOpen: boolean; // the contract screen is shown
+
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
   buildRules: BuildRules | null; // null until the sim has started
@@ -102,6 +113,8 @@ export const useGameStore = create<GameState>()(() => ({
   prices: null,
   finance: null,
   financeOpen: false,
+  contracts: { offers: [], active: [], history: [] },
+  contractsOpen: false,
   map: null,
   buildRules: null,
   shipClasses: [],
@@ -150,6 +163,7 @@ onFullState((full) => {
     fleet: full.fleet,
     prices: full.prices,
     finance: full.finance,
+    contracts: full.contracts,
     map: full.map,
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
@@ -166,9 +180,10 @@ onFullState((full) => {
 onSnapshot((s) => {
   const now = performance.now();
   const speedChanged = s.speed !== useGameStore.getState().speed;
-  // Structures, path warnings, and the fleet come only in the snapshot
-  // right after a change: never skip it.
-  const changed = s.structures !== null || s.pathWarnings !== null || s.fleet !== null;
+  // Structures, path warnings, the fleet, and the contracts come only in
+  // the snapshot right after a change: never skip it.
+  const changed =
+    s.structures !== null || s.pathWarnings !== null || s.fleet !== null || s.contracts !== null;
   if (s.finance) pendingFinance = s.finance;
   if (!speedChanged && !changed && now - lastUpdate < UI_UPDATE_MS) return;
   lastUpdate = now;
@@ -184,6 +199,7 @@ onSnapshot((s) => {
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
     ...(s.fleet && { fleet: s.fleet }),
+    ...(s.contracts && { contracts: s.contracts }),
     ...(finance && { finance }),
   });
 });

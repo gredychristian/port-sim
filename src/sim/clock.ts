@@ -12,6 +12,7 @@ import type { Speed } from '../shared/protocol';
 import { SIM_DT, TIME_SCALE } from '../shared/time';
 import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
+import { contracts } from './systems/contracts';
 import { cranes } from './systems/cranes';
 import { deliveries } from './systems/deliveries';
 import { economy } from './systems/economy';
@@ -108,6 +109,7 @@ export function stepWorld(w: World): void {
   yard(w, SIM_DT);
   gate(w);
   deliveries(w, SIM_DT);
+  contracts(w); // offers, contract ships coming in, SLA check of the ships done or gone
   economy(w, SIM_DT); // after every system that pays or earns
   w.gameTime += SIM_DT;
   w.step++;

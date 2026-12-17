@@ -392,7 +392,7 @@ function startLoad(
 
 /**
  * Exports of ships that will not take them (the ship left angry, or is
- * gone): those still at their shippers are dropped, those in the yard go
+ * gone; not the ship of an accepted contract still to come): those still at their shippers are dropped, those in the yard go
  * back out to their owners (a pickup, due now).
  */
 function dropExports(w: World): void {
@@ -402,6 +402,8 @@ function dropExports(w: World): void {
     if (j.stage !== 'waiting' || (j.kind !== 'receive' && j.kind !== 'load')) continue;
     const ship = w.ships.find((s) => s.id === j.shipId);
     if (ship && !ship.leftAngry) continue;
+    // The ship of an accepted contract that has not come yet: its exports wait for it.
+    if (!ship && w.contracts.active.some((c) => c.shipId === j.shipId)) continue;
     if (j.kind === 'receive') {
       const c = w.containers.get(j.containerId);
       if (c) removeContainer(w, c);

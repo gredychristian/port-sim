@@ -44,6 +44,14 @@ export const migrations: Record<number, Migration> = {
     version: 10,
     economy: { ...(s.economy as Record<string, unknown>), ledger: [], opCostDue: 0 },
   }),
+  // Version 11 (Task 21, contracts): offers, accepted contracts, closed
+  // ones, and when the next offer comes. Older saves had none: the first
+  // offer comes one game hour after loading.
+  10: (s) => ({
+    ...s,
+    version: 11,
+    contracts: { offers: [], active: [], history: [], nextOfferAt: (s.gameTime as number) + 3600 },
+  }),
 };
 
 /** Runs the migrations from the save's version up to target. */

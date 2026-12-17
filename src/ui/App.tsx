@@ -4,6 +4,7 @@ import { Attribution } from './hud/Attribution';
 import { DevPanel } from './hud/DevPanel';
 import { PerfPanel } from './hud/PerfPanel';
 import { TopBar } from './hud/TopBar';
+import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
 import { EquipmentPanel } from './panels/EquipmentPanel';
 import { FinancePanel } from './panels/FinancePanel';
@@ -20,6 +21,7 @@ export function App() {
     <>
       <TopBar />
       {designMode && <DesignPanel />}
+      <ContractPanel />
       <EquipmentPanel />
       <FinancePanel />
       <Attribution />

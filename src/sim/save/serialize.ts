@@ -6,9 +6,10 @@
 // For now the save holds what World already has: clock, seed, RNG state,
 // speed, ID counter, money, reputation, structures, ships, units (the
 // equipment the player owns), equipment orders, containers, the job
-// queue, the KPI of the finished ship visits, and the ledger with the
-// running cost not paid yet. Later tasks add contracts and so on (raise SAVE_VERSION and add a
-// migration when they do). Vehicles are not saved: a land unit on its way,
+// queue, the KPI of the finished ship visits, the ledger with the
+// running cost not paid yet, and the contracts (offers, accepted, closed,
+// and when the next offer comes). Later tasks add weather and so on (raise
+// SAVE_VERSION and add a migration when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
@@ -17,6 +18,12 @@ import type {
   Container,
   ContainerFlow,
   ContainerLoc,
+  Contract,
+  ContractOffer,
+  ContractOutcome,
+  ContractRecord,
+  ContractsState,
+  ContractTerms,
   CraneTally,
   EquipmentOrder,
   GameMode,
@@ -47,7 +54,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -72,6 +79,7 @@ export interface SaveData {
   containers: Container[]; // since version 8
   jobs: Job[]; // since version 8
   visits: ShipVisit[]; // since version 9
+  contracts: ContractsState; // since version 11
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -105,6 +113,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     containers: [...w.containers.values()].map((c, i) => checkContainer(c, `containers[${i}]`)),
     jobs: w.jobs.map((j, i) => checkJob(j, `jobs[${i}]`)),
     visits: w.visits.map((v, i) => checkVisit(v, `visits[${i}]`)),
+    contracts: checkContracts(w.contracts),
   };
 }
 
@@ -133,6 +142,7 @@ export function loadWorld(json: string): World {
   w.containers = new Map(data.containers.map((c) => [c.id, c]));
   w.jobs = data.jobs;
   w.visits = data.visits;
+  w.contracts = data.contracts;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -231,6 +241,108 @@ function check(s: RawSave): SaveData {
     visits: Array.isArray(s.visits)
       ? s.visits.map((v, i) => checkVisit(v, `visits[${i}]`))
       : bad('visits'),
+    contracts: checkContracts(s.contracts),
+  };
+}
+
+const OUTCOMES: readonly ContractOutcome[] = ['met', 'late', 'missed'];
+
+/** Checks the saved contracts and copies their known fields. */
+function checkContracts(v: unknown): ContractsState {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "contracts${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const list = <T>(x: unknown, name: string, each: (e: unknown, field: string) => T): T[] =>
+    Array.isArray(x) ? x.map((e, i) => each(e, `contracts.${name}[${i}]`)) : bad(`.${name}`);
+  return {
+    offers: list(v.offers, 'offers', checkOffer),
+    active: list(v.active, 'active', checkContract),
+    history: list(v.history, 'history', checkContractRecord),
+    nextOfferAt:
+      isWholeNumber(v.nextOfferAt) && v.nextOfferAt >= 0 ? v.nextOfferAt : bad('.nextOfferAt'),
+  };
+}
+
+/** Field checks for one saved object: throw with the field's name when invalid. */
+function fieldChecks(field: string) {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const text = (n: unknown, name: string): string => (typeof n === 'string' ? n : bad(name));
+  return { bad, whole, text };
+}
+
+/** Checks the terms of a saved offer or contract, in the order of the ContractTerms type. */
+function checkTerms(v: RawSave, field: string): ContractTerms {
+  const { bad, whole, text } = fieldChecks(field);
+  const perBox = isObject(v.stevedoringPerBox) ? v.stevedoringPerBox : bad('.stevedoringPerBox');
+  const sla = isObject(v.sla) ? v.sla : bad('.sla');
+  return {
+    lineId: text(v.lineId, '.lineId'),
+    classId: text(v.classId, '.classId'),
+    shipName: text(v.shipName, '.shipName'),
+    arriveAt: whole(v.arriveAt, '.arriveAt', 0),
+    importTeu: whole(v.importTeu, '.importTeu', 0),
+    exportTeu: whole(v.exportTeu, '.exportTeu', 0),
+    stevedoringPerBox: {
+      20: whole(perBox[20], '.stevedoringPerBox.20', 0),
+      40: whole(perBox[40], '.stevedoringPerBox.40', 0),
+    },
+    sla: {
+      maxWaitS: whole(sla.maxWaitS, '.sla.maxWaitS', 0),
+      maxBerthS: whole(sla.maxBerthS, '.sla.maxBerthS', 0),
+    },
+    latePenaltyPerHour: whole(v.latePenaltyPerHour, '.latePenaltyPerHour', 0),
+    missPenalty: whole(v.missPenalty, '.missPenalty', 0),
+  };
+}
+
+/** Checks one saved contract offer and copies its known fields. */
+function checkOffer(v: unknown, field: string): ContractOffer {
+  const { bad, whole } = fieldChecks(field);
+  if (!isObject(v)) return bad('');
+  return {
+    ...checkTerms(v, field),
+    id: whole(v.id, '.id', 1),
+    offeredAt: whole(v.offeredAt, '.offeredAt', 0),
+    expiresAt: whole(v.expiresAt, '.expiresAt', 0),
+  };
+}
+
+/** Checks one saved accepted contract and copies its known fields. */
+function checkContract(v: unknown, field: string): Contract {
+  const { bad, whole } = fieldChecks(field);
+  if (!isObject(v)) return bad('');
+  return {
+    ...checkTerms(v, field),
+    id: whole(v.id, '.id', 1),
+    acceptedAt: whole(v.acceptedAt, '.acceptedAt', 0),
+    shipId: whole(v.shipId, '.shipId', 1),
+    arrived: typeof v.arrived === 'boolean' ? v.arrived : bad('.arrived'),
+  };
+}
+
+/** Checks one saved closed contract and copies its known fields. */
+function checkContractRecord(v: unknown, field: string): ContractRecord {
+  const { bad, whole, text } = fieldChecks(field);
+  if (!isObject(v)) return bad('');
+  return {
+    id: whole(v.id, '.id', 1),
+    lineId: text(v.lineId, '.lineId'),
+    shipName: text(v.shipName, '.shipName'),
+    shipId: whole(v.shipId, '.shipId', 1),
+    outcome: OUTCOMES.includes(v.outcome as ContractOutcome)
+      ? (v.outcome as ContractOutcome)
+      : bad('.outcome'),
+    waitedS: whole(v.waitedS, '.waitedS', 0),
+    berthS: whole(v.berthS, '.berthS', 0),
+    waitOverS: whole(v.waitOverS, '.waitOverS', 0),
+    berthOverS: whole(v.berthOverS, '.berthOverS', 0),
+    penalty: whole(v.penalty, '.penalty', 0),
+    closedAt: whole(v.closedAt, '.closedAt', 0),
   };
 }
 

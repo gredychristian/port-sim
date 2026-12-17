@@ -195,6 +195,20 @@ body {
   color: #fff;
 }
 
+/* Number of contract offers waiting for an answer (ui/hud/TopBar.tsx). */
+.topbar-badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: #c8644f;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
 /* ---- Design mode plan panel (ui/panels/DesignPanel.tsx) ---- */
 .design-panel {
   position: fixed;

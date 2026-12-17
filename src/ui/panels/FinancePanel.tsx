@@ -13,6 +13,7 @@ const KIND_TEXT: Record<LedgerKind, { label: string; hint: string }> = {
   build: { label: 'Pembangunan', hint: 'Dermaga, yard, jalan, gate' },
   equipment: { label: 'Pembelian alat', hint: 'Harga alat yang dipesan' },
   operations: { label: 'Operasional', hint: 'BBM dan listrik alat yang sedang jalan' },
+  penalty: { label: 'Denda', hint: 'Pelanggaran SLA kontrak dan kapal yang pergi' },
 };
 
 const INCOME: readonly LedgerKind[] = ['stevedoring', 'storage', 'berth'];

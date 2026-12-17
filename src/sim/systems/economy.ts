@@ -5,8 +5,9 @@
 // for the last LEDGER_DAYS days. Prices and tariffs are in src/data/prices.json.
 //
 // Income (MVP):
-// - stevedoring: per container a crane takes off or puts on board, by size
-//   (paid by systems/cranes.ts when the move is done);
+// - stevedoring: per container a crane takes off or puts on board, by size,
+//   at the tariff of its contract (systems/contracts.ts), or the usual
+//   tariff without one (paid by systems/cranes.ts when the move is done);
 // - storage: per TEU per started day in the yard, after the free days
 //   (paid by systems/yard.ts when the container leaves its stack);
 // - berth fee: per meter of ship length per started hour at the quay
@@ -14,13 +15,14 @@
 // Costs:
 // - build (sim/build.ts) and equipment (systems/deliveries.ts), at once;
 // - operations: fuel and power of every unit that is working or on its
-//   way, added up each step and paid every whole game hour (this system).
+//   way, added up each step and paid every whole game hour (this system);
+// - penalty: contract SLA missed (systems/contracts.ts).
 // Maintenance and fixed monthly costs come with later tasks.
 // No random numbers here.
 import type { FinanceView } from '../../shared/protocol';
 import { equipmentPrice } from '../../shared/prices';
 import { SECONDS_PER_DAY, SECONDS_PER_HOUR } from '../../shared/time';
-import type { Container, LedgerKind, Ship, UnitState } from '../../shared/types';
+import type { Container, ContainerSize, LedgerKind, Ship, UnitState } from '../../shared/types';
 import { teu } from '../../shared/units';
 import { PRICES } from '../prices';
 import type { World } from '../world';
@@ -37,6 +39,7 @@ export const LEDGER_KINDS: readonly LedgerKind[] = [
   'build',
   'equipment',
   'operations',
+  'penalty',
 ];
 
 /** Units in these states run their engines: they pay their running cost. */
@@ -69,9 +72,15 @@ export function post(w: World, kind: LedgerKind, amount: number): void {
   w.financeChanged = true;
 }
 
-/** Stevedoring fee of one container taken off or put on board. */
-export function stevedoringFee(c: Pick<Container, 'size'>): number {
-  return TARIFFS.stevedoringPerBox[c.size];
+/**
+ * Stevedoring fee of one container taken off or put on board: the tariff
+ * of its contract (perBox), or the usual one (prices.json tariffs).
+ */
+export function stevedoringFee(
+  c: Pick<Container, 'size'>,
+  perBox: Record<ContainerSize, number> = TARIFFS.stevedoringPerBox,
+): number {
+  return perBox[c.size];
 }
 
 /** Storage fee of a container that stayed dwellS game seconds in the yard. */
@@ -89,7 +98,8 @@ export function berthFee(lengthM: number, berthS: number): number {
 
 /** A crane took the container off a ship or put it on board. */
 export function earnStevedoring(w: World, c: Container): void {
-  post(w, 'stevedoring', stevedoringFee(c));
+  const contract = c.contractId ? w.contracts.active.find((k) => k.id === c.contractId) : undefined;
+  post(w, 'stevedoring', stevedoringFee(c, contract?.stevedoringPerBox));
 }
 
 /** The container leaves its yard stack (to its owner's truck, or to its ship). */

@@ -8,6 +8,10 @@
 import type {
   BuildRules,
   Container,
+  Contract,
+  ContractOffer,
+  ContractRecord,
+  ContractSla,
   ContainerLoc,
   EquipmentItem,
   GameMode,
@@ -50,6 +54,7 @@ export type Command =
   | { type: 'buyEquipment'; equipmentId: string; count: number }
   | { type: 'assignUnit'; unitId: number; post: UnitPost }
   | { type: 'dispatchTug'; shipId: number }
+  // Contracts (GDD 5.3): accept or reject an offer of a shipping line.
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
   | { type: 'scheduleService'; unitId: number }
@@ -58,8 +63,8 @@ export type Command =
   // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
   | { type: 'devSpawnTrucks'; count: number }
   | { type: 'devClearTrucks' }
-  // Dev mode only: a feeder sails in to the anchorage, without a contract (Task 15).
-  | { type: 'devSpawnShip' }
+  // Dev mode only: a contract offer at once, its ship coming soon (Task 21: ships come only from contracts).
+  | { type: 'devOfferContract' }
   // Dev mode only: a free tugboat at once at the base, without waiting for a delivery (Task 16).
   | { type: 'devAddTug' };
 
@@ -127,6 +132,9 @@ export interface ShipView {
   cargo: { equipmentId: string; count: number } | null;
   /** KPI of this visit (GDD 5.4, sim/kpi.ts), from berthing on. null = not berthed yet. */
   kpi: ShipVisitKpi | null;
+  /** The contract it comes for (0 = none), and the SLA limits of that contract. */
+  contractId: number;
+  sla: ContractSla | null;
 }
 
 /** KPI of one ship visit so far: berth time, moves, and moves per hour per crane. */
@@ -169,6 +177,13 @@ export interface FinanceView {
   day: number; // today: whole game days since the start
   periodDays: number;
   rows: FinanceRow[]; // every LedgerKind, income first
+}
+
+/** The contracts for the contract screen (sim/systems/contracts.ts). */
+export interface ContractsView {
+  offers: ContractOffer[]; // waiting for an answer, in id order
+  active: Contract[]; // accepted, ship still to come or in port, in id order
+  history: ContractRecord[]; // the last closed ones, newest first
 }
 
 /** The player's equipment and orders. */
@@ -227,6 +242,8 @@ export interface Snapshot {
   fleet: FleetView | null;
   // The ledger summed up (finance screen), but only when it changed. null = no change.
   finance: FinanceView | null;
+  // The contracts (contract screen), but only when they changed. null = no change.
+  contracts: ContractsView | null;
   events: SimEvent[];
 }
 
@@ -254,6 +271,7 @@ export interface FullState {
   fleet: FleetView;
   prices: PricesData; // prices.json: equipment prices on the equipment screen
   finance: FinanceView;
+  contracts: ContractsView;
 }
 
 /** Details for the inspector panel. Basic shape for now. */

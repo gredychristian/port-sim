@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -29,15 +29,24 @@
   "tugs": { "baseSpacingM": 50, "towGapM": 5 },
   "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 2 },
   "imports": {
-    "debugShipTeu": 60,
     "highCubeShare": 0.3,
     "weight20T": { "min": 4, "max": 24 },
     "weight40T": { "min": 6, "max": 28 },
     "dwellH": { "min": 6, "max": 48 }
   },
-  "exports": {
-    "debugShipTeu": 40,
-    "debugArriveH": { "min": 0, "max": 2 }
+  "contracts": {
+    "shipClassId": "feeder-1700",
+    "firstOfferH": 1,
+    "offerGapH": { "min": 8, "max": 36 },
+    "offerGapJitter": 0.25,
+    "maxOpenOffers": 3,
+    "offerValidH": 12,
+    "arriveAfterH": { "min": 18, "max": 48 },
+    "devArriveAfterH": 1,
+    "exportsBeforeH": { "min": 0, "max": 24 },
+    "slaWaitH": { "min": 4, "max": 8 },
+    "slaBerthBaseH": 6,
+    "slaBerthPerTeuH": 0.1
   },
   "jobs": { "unitGapM": 4, "retryS": 30, "loadsPerCrane": 2 },
   "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 }

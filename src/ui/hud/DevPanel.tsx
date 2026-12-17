@@ -1,6 +1,7 @@
 // Dev tools panel (dev server only): debug trucks that drive between gates
-// and yard blocks, debug ships that sail in to the anchorage, and free
-// tugboats at once at the base (bought ones sail in after their lead time).
+// and yard blocks, a contract offer at once whose ship comes soon (ships
+// come only from contracts), and free tugboats at once at the base (bought
+// ones sail in after their lead time).
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Command } from '../../shared/protocol';
@@ -25,12 +26,17 @@ export function DevPanel() {
       <button type="button" onClick={() => void send({ type: 'devClearTrucks' }, 'Truk dihapus.')}>
         Hapus truk debug
       </button>
-      <div>Alat dev: kapal debug</div>
+      <div>Alat dev: kontrak dan tugboat</div>
       <button
         type="button"
-        onClick={() => void send({ type: 'devSpawnShip' }, 'Kapal feeder menuju anchorage.')}
+        onClick={() =>
+          void send(
+            { type: 'devOfferContract' },
+            'Tawaran baru di layar Kontrak (kapal datang 1 jam setelahnya).',
+          )
+        }
       >
-        +1 kapal
+        +1 tawaran kontrak
       </button>
       <button
         type="button"

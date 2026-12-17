@@ -59,7 +59,7 @@ export interface Ship {
   id: number;
   classId: string; // ship class in ships.json
   lineId: string; // shipping line
-  contractId: number; // 0 = no contract (a debug ship, Task 15)
+  contractId: number; // 0 = no contract (a ship from an old save, a test); else its contract (Task 21)
   name: string; // e.g. "MV Lembayung"
   state: ShipState;
   pos: Vec2;
@@ -69,7 +69,7 @@ export interface Ship {
   anchorSpot?: Vec2; // its place in the anchorage, held from arrival until it leaves
   anchoredSince?: number; // gameTime; used for the 24 hour wait limit
   leftAngry?: boolean; // waited too long and sails off to another port
-  /** Game seconds it waited at anchor, from anchoring until a tugboat took it (SLA, Task 21). */
+  /** Game seconds it waited at anchor, from anchoring until a tugboat took it (contract SLA). */
   waitedS?: number;
   berthId?: number; // the quay it is towed to, lies at, or leaves (until let go)
   berthAtM?: number; // where its middle is along that quay's front, meters from the front's start
@@ -118,9 +118,88 @@ export interface ShipVisit {
 
 /**
  * What money came in or went out for (GDD 5.1 and 5.2, sim/systems/economy.ts):
- * income = stevedoring, storage, berth; costs = build, equipment, operations.
+ * income = stevedoring, storage, berth; costs = build, equipment, operations,
+ * penalty (contract SLA missed, Task 21).
  */
-export type LedgerKind = 'stevedoring' | 'storage' | 'berth' | 'build' | 'equipment' | 'operations';
+export type LedgerKind =
+  'stevedoring' | 'storage' | 'berth' | 'build' | 'equipment' | 'operations' | 'penalty';
+
+/** The service level of a contract (GDD 5.3.4): limits the terminal promises to keep. */
+export interface ContractSla {
+  /** Longest wait at the anchorage, from anchoring until a tugboat takes the ship (game seconds). */
+  maxWaitS: number;
+  /** Longest berth time, from tying up until the tugboat pulls it off (game seconds). */
+  maxBerthS: number;
+}
+
+/**
+ * What a shipping line asks for one ship call (GDD 5.3, single call):
+ * the schedule, the containers, the tariff, the SLA, and the penalties.
+ */
+export interface ContractTerms {
+  lineId: string; // shipping-lines.json
+  classId: string; // ships.json (MVP: the feeder)
+  shipName: string;
+  /** gameTime the ship enters the map; it sails in to the anchorage from there. */
+  arriveAt: number;
+  importTeu: number; // on board when it comes, to discharge
+  exportTeu: number; // booked on it, to load: the trucks bring them before it comes
+  /** The contract's stevedoring tariff per container, by size (rupiah). */
+  stevedoringPerBox: Record<ContainerSize, number>;
+  sla: ContractSla;
+  /** Rupiah per started hour over each SLA limit. */
+  latePenaltyPerHour: number;
+  /** Rupiah when the ship leaves for another port, tired of waiting. */
+  missPenalty: number;
+}
+
+/** An offer the player may accept or reject until it expires (systems/contracts.ts). */
+export interface ContractOffer extends ContractTerms {
+  id: number; // also the id of the contract once accepted
+  offeredAt: number; // gameTime
+  expiresAt: number; // gameTime: gone, without penalty, if not answered by then
+}
+
+/** An accepted contract whose ship is still to come or still in port. */
+export interface Contract extends ContractTerms {
+  id: number;
+  acceptedAt: number; // gameTime
+  /** The ship's id, kept from acceptance on, so its export containers can be booked on it. */
+  shipId: number;
+  arrived: boolean; // the ship has entered the map
+}
+
+/**
+ * How a contract ended: met = every SLA limit kept; late = served, but over
+ * a limit (penalty per hour); missed = the ship left for another port (penalty).
+ */
+export type ContractOutcome = 'met' | 'late' | 'missed';
+
+/**
+ * A closed contract (saved in contracts.history). The SLA data for the
+ * reputation (Task 23): closedAt says when, the rest how well.
+ */
+export interface ContractRecord {
+  id: number;
+  lineId: string;
+  shipName: string;
+  shipId: number;
+  outcome: ContractOutcome;
+  waitedS: number; // at anchor until a tugboat took it, or until it left
+  berthS: number; // 0 when missed
+  waitOverS: number; // waitedS over the SLA limit
+  berthOverS: number; // berthS over the SLA limit
+  penalty: number; // rupiah
+  closedAt: number; // gameTime
+}
+
+/** Every contract of the game (runtime state, saved as `contracts`). */
+export interface ContractsState {
+  offers: ContractOffer[]; // in id order
+  active: Contract[]; // in id order
+  history: ContractRecord[]; // oldest first, at most MAX_HISTORY (systems/contracts.ts)
+  nextOfferAt: number; // gameTime the next offer comes
+}
 
 /**
  * The ledger: the total of one kind on one game day (runtime state, saved
@@ -285,6 +364,8 @@ export interface ShippingLine {
   name: string;
   color: string; // CSS hex color, used for its containers
   kodePrefix: string; // 3 letters, start of the container code
+  importTeu: NumberRange; // TEU to discharge per ship call (its offers, GDD 5.3.1)
+  exportTeu: NumberRange; // TEU to load per ship call
 }
 
 export interface ShippingLinesData {
@@ -309,7 +390,7 @@ export interface RulesData {
   tugs: TugRules;
   deliveries: DeliveryRules;
   imports: ImportRules;
-  exports: ExportRules;
+  contracts: ContractRules;
   jobs: JobRules;
   gateTrucks: GateTruckRules;
 }
@@ -322,8 +403,6 @@ export interface NumberRange {
 
 /** Import containers (GDD 3.3, rules.json imports). */
 export interface ImportRules {
-  /** TEU on board a dev ship (devSpawnShip), until contracts set the numbers (Task 21). */
-  debugShipTeu: number;
   /** Part of the containers that are high cube, 0..1. */
   highCubeShare: number;
   /** Gross weight of a 20 ft container, tons. */
@@ -334,12 +413,31 @@ export interface ImportRules {
   dwellH: NumberRange;
 }
 
-/** Export containers (GDD 3.3, rules.json exports). Size, weight, high cube as for imports. */
-export interface ExportRules {
-  /** TEU booked on a dev ship (devSpawnShip), until contracts set the numbers (Task 21). */
-  debugShipTeu: number;
-  /** Game hours after a dev ship is spawned that each shipper's truck comes in (random). */
-  debugArriveH: NumberRange;
+/** Single-call contracts (GDD 5.3, rules.json contracts, systems/contracts.ts). */
+export interface ContractRules {
+  /** The ship class of every contract (the MVP has one size, GDD 10.2). */
+  shipClassId: string;
+  /** Game hours from the start of a new game to the first offer. */
+  firstOfferH: number;
+  /** Game hours between two offers: max at reputation 0 (rare), min at 100 (often). */
+  offerGapH: NumberRange;
+  /** The gap is made up to this part longer or shorter at random (0.25 = ±25 %). */
+  offerGapJitter: number;
+  /** Most offers waiting for an answer at once: no new one comes while this many wait. */
+  maxOpenOffers: number;
+  /** Game hours an offer waits for an answer (never past the ship's arrival). */
+  offerValidH: number;
+  /** Game hours from the offer to the ship's arrival (random). */
+  arriveAfterH: NumberRange;
+  /** Dev tool (devOfferContract): the ship arrives this many game hours after the offer. */
+  devArriveAfterH: number;
+  /** Game hours before the ship's arrival that the shippers' export trucks come in (random). */
+  exportsBeforeH: NumberRange;
+  /** SLA: longest wait at the anchorage, game hours (random, whole hours). */
+  slaWaitH: NumberRange;
+  /** SLA: longest berth time = this + slaBerthPerTeuH x the TEU to move, rounded up to whole hours. */
+  slaBerthBaseH: number;
+  slaBerthPerTeuH: number;
 }
 
 /** The job queue (GDD 3.6.3, rules.json jobs). */
@@ -456,6 +554,17 @@ export interface PricesData {
    */
   equipment: Record<string, EquipmentPrice>;
   tariffs: Tariffs;
+  contracts: ContractPrices;
+}
+
+/** Money of the contracts (prices.json contracts, Task 21). */
+export interface ContractPrices {
+  /** An offer's stevedoring tariff = tariffs.stevedoringPerBox x a factor in this range (random). */
+  rateFactor: NumberRange;
+  /** Penalty per started game hour over each SLA limit (rupiah). */
+  latePenaltyPerHour: number;
+  /** Penalty per TEU of the contract when its ship leaves for another port (rupiah). */
+  missPenaltyPerTeu: number;
 }
 
 /**
