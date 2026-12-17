@@ -20,6 +20,7 @@ import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { ContainerFlow } from '../shared/types';
 import { createCameraControls } from './camera';
 import { createDesignView } from './designView';
+import { createEdgeFog, setEdgeFogOn } from './edgeFog';
 import { createFpsCounter, type FpsCounter } from './fps';
 import { createBuildPreviewLayer } from './layers/buildPreview';
 import { createContainerLayer } from './layers/containers';
@@ -48,6 +49,9 @@ export function createRenderer(container: HTMLElement): Renderer {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(SKY_COLOR);
+  // The map fades into the sky near its edges (edgeFog.ts), so its end is not a hard line.
+  const fog = createEdgeFog(SKY_COLOR);
+  scene.fog = fog;
 
   const camera = new THREE.PerspectiveCamera(50, 1, 1, 60000);
 
@@ -170,6 +174,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.setEnabled(true);
     }
     preview.object.visible = on;
+    setEdgeFogOn(fog, !on); // the masterplan stays sharp up to the map edge
     terrain.setDesignMode(on);
     structures.setDesignMode(on);
     pathMarks.setDesignMode(on);

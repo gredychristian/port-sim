@@ -158,6 +158,7 @@ port-sim/
 │  │  ├─ renderer.ts          ← scene, kamera, lampu, loop requestAnimationFrame
 │  │  ├─ camera.ts            ← kontrol mouse/keyboard
 │  │  ├─ assets.ts            ← muat .glb dari assets/models
+│  │  ├─ edgeFog.ts           ← kabut di tepi peta: peta memudar ke warna langit (shader fog diganti)
 │  │  └─ layers/              ← satu file per jenis objek yang digambar
 │  │     ├─ terrain.ts        ← daratan dan laut dari preset peta
 │  │     ├─ containers.ts     ← InstancedMesh container
