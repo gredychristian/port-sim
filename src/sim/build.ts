@@ -10,11 +10,16 @@
 // Yard structures also have a YardBlock in world.yardBlocks (same id),
 // which the yard systems work with. It is kept in step here, and rebuilt
 // from the structures after load (yardBlocksOf).
+//
+// After an applied plan the road graph is rebuilt when road pieces
+// (roads, gates, trestles) came or went, and the path warnings are found
+// again (nav/roadGraph.ts).
 import { checkPlan, type Plan } from '../shared/plan';
 import type { CommandResult } from '../shared/protocol';
 import type { RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
+import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -40,6 +45,9 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
   for (const item of plan.items) {
     if (item.action === 'demolish') demolish.add(item.structureId);
   }
+  const roadsChanged =
+    w.structures.some((s) => demolish.has(s.id) && isRoadPiece(s)) ||
+    plan.items.some((i) => i.action === 'build' && isRoadPiece(i.shape));
   w.structures = w.structures.filter((s) => !demolish.has(s.id));
   w.yardBlocks = w.yardBlocks.filter((b) => !demolish.has(b.id));
   for (const item of plan.items) {
@@ -58,6 +66,7 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     if (structure.type === 'yardBlock') w.yardBlocks.push(yardBlockOfStructure(structure));
   }
   w.structuresChanged = true;
+  afterStructuresChanged(w, roadsChanged);
   return { ok: true };
 }
 
@@ -81,7 +90,12 @@ function toStructure(id: number, shape: StructureShape): Structure {
     lengthM: shape.lengthM,
     widthM: shape.widthM,
   };
-  return shape.type === 'yardBlock'
-    ? { id, type: shape.type, ...rect, use: shape.use }
-    : { id, type: shape.type, ...rect };
+  switch (shape.type) {
+    case 'yardBlock':
+      return { id, type: shape.type, ...rect, use: shape.use };
+    case 'road':
+      return { id, type: shape.type, ...rect, oneWay: shape.oneWay };
+    default:
+      return { id, type: shape.type, ...rect };
+  }
 }

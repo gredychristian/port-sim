@@ -12,6 +12,11 @@
 // A yard block gets the use chosen for new blocks (yardUse); a block's use
 // can be changed later (setSelectedUse), for a built one by a setYardUse
 // plan item.
+//
+// Roads are drawn end to end with two clicks each, and gates placed with
+// one click (drawRoad.ts). The road or gate under the cursor is the draft
+// too. Places no road reaches after the plan are warned about (path
+// warnings, shared/roadGraph.ts): they do not stop the plan.
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -31,6 +36,13 @@ import {
   type PlanCheck,
   type PlanItem,
 } from '../shared/plan';
+import {
+  buildRoadNetwork,
+  mapHasCityRoads,
+  pathProblems,
+  type PathProblem,
+  type PathProblemReason,
+} from '../shared/roadGraph';
 import type {
   ContainerFlow,
   RectShape,
@@ -39,7 +51,15 @@ import type {
   Vec2,
 } from '../shared/types';
 import { yardLayout, type YardLayout } from '../shared/yard';
-import { MIN_SIDE_M, rectFromPoints, snapEnd, snapPoint, type AngleSnap } from './drawRect';
+import {
+  MIN_SIDE_M,
+  normalizeAngle,
+  rectFromPoints,
+  snapEnd,
+  snapPoint,
+  type AngleSnap,
+} from './drawRect';
+import { gateAt, roadEndsOf, roadFromPoints, snapRadiusM, snapRoadPoint } from './drawRoad';
 import { useGameStore, type AngleMode, type GameState, type PlanTool } from './store';
 
 /** Size of the test box placed with one click. A UI default, not a game rule. */
@@ -53,7 +73,23 @@ const LABELS: Record<StructureType, string> = {
   quay: 'Dermaga',
   trestle: 'Trestle',
   yardBlock: 'Blok yard',
+  road: 'Jalan',
+  gate: 'Gate',
 };
+
+const PATH_TEXT: Record<PathProblemReason, string> = {
+  noRoad: 'Belum ada jalan yang menyentuhnya.',
+  noGate: 'Belum tersambung jalan ke gate (pergi dan kembali).',
+  noCity: 'Belum tersambung jalan ke jalan kota (masuk dan keluar).',
+};
+
+/** Why trucks cannot use a place, for the player. */
+export function pathProblemText(reason: PathProblemReason): string {
+  return PATH_TEXT[reason];
+}
+
+/** Rotation step of the gate (key R), degrees. */
+export const GATE_TURN_DEG = 15;
 
 const FLOW_LABELS: Record<ContainerFlow, string> = { import: 'Impor', export: 'Ekspor' };
 
@@ -76,6 +112,38 @@ export function isDrawTool(tool: PlanTool): tool is DrawTool {
 
 function shapeOf(tool: DrawTool, rect: RectShape, yardUse: ContainerFlow): StructureShape {
   return tool === 'yardBlock' ? { type: tool, ...rect, use: yardUse } : { type: tool, ...rect };
+}
+
+/** Tools that follow the cursor with a draft. */
+function hasDraft(tool: PlanTool): boolean {
+  return isDrawTool(tool) || tool === 'road' || tool === 'gate';
+}
+
+/** The structures that stand after the plan: built ones not demolished. */
+function keptStructures(s: GameState) {
+  return s.structures.filter((x) => !isMarkedForDemolish(s, x.id));
+}
+
+/** Ends that a road or gate may snap to: of the kept roads and gates, and those on the plan. */
+function snapEnds(s: GameState) {
+  const planned = s.plan.items.flatMap((i) => (i.action === 'build' ? [i.shape] : []));
+  return roadEndsOf([...keptStructures(s), ...planned]);
+}
+
+/**
+ * Where a road end goes for a cursor at `at`: snapped to a road end or a
+ * city road, or else whole meters (and, for end B, the angle snap from A).
+ */
+function roadPoint(s: GameState, at: Vec2, from?: Vec2): { at: Vec2; snapped: boolean } {
+  const snap = snapRoadPoint(at, snapEnds(s), s.map?.roads ?? [], snapRadiusM(s.hoverMpp));
+  if (snap) return { at: snap.at, snapped: true };
+  return { at: from ? snapEnd(from, at, angleSnapOf(s)) : snapPoint(at), snapped: false };
+}
+
+function gateShapeAt(s: GameState, at: Vec2) {
+  if (!s.buildRules) return null;
+  const angle = (s.gateAngleDeg * Math.PI) / 180;
+  return gateAt(at, angle, s.buildRules.gate, snapEnds(s), snapRadiusM(s.hoverMpp));
 }
 
 function angleSnapOf(s: GameState): AngleSnap {
@@ -120,25 +188,53 @@ export function usePlanCheck(): PlanCheck | null {
   return useGameStore(planCheckOf);
 }
 
-/** What is being drawn: the rectangle (once two corners are set) or the first side as a line. */
+/**
+ * What is being drawn: the rectangle (once two corners are set) or the
+ * first side as a line; the road from its first end to the cursor; the
+ * gate under the cursor. snap = where a road end snapped to.
+ */
 export interface Draft {
   shape: StructureShape | null;
   guide: [Vec2, Vec2] | null;
+  snap: Vec2 | null;
 }
 
-const NO_DRAFT: Draft = { shape: null, guide: null };
+const NO_DRAFT: Draft = { shape: null, guide: null, snap: null };
 
 export const draftOf = memo(
-  (s) => [s.planTool, s.draftPoints, s.hover, s.angleMode, s.fixedAngleDeg, s.yardUse],
+  (s) => [
+    s.planTool,
+    s.draftPoints,
+    s.hover,
+    s.hoverMpp,
+    s.angleMode,
+    s.fixedAngleDeg,
+    s.yardUse,
+    s.roadWidthM,
+    s.roadOneWay,
+    s.gateAngleDeg,
+    s.plan,
+    s.structures,
+    s.map,
+    s.buildRules,
+  ],
   (s): Draft => {
     const tool = s.planTool;
     const [a, b] = s.draftPoints;
-    if (!isDrawTool(tool) || !a || !s.hover) return NO_DRAFT;
-    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, angleSnapOf(s))] };
+    if (!s.hover) return NO_DRAFT;
+    if (tool === 'gate') return { shape: gateShapeAt(s, s.hover), guide: null, snap: null };
+    if (tool === 'road') {
+      const end = roadPoint(s, s.hover, a);
+      const snap = end.snapped ? end.at : null;
+      if (!a) return { shape: null, guide: null, snap };
+      return { shape: roadFromPoints(a, end.at, s.roadWidthM, s.roadOneWay), guide: null, snap };
+    }
+    if (!isDrawTool(tool) || !a) return NO_DRAFT;
+    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, angleSnapOf(s))], snap: null };
     const rect = rectFromPoints(a, b, s.hover);
     return rect
-      ? { shape: shapeOf(tool, rect, s.yardUse), guide: null }
-      : { shape: null, guide: [a, b] };
+      ? { shape: shapeOf(tool, rect, s.yardUse), guide: null, snap: null }
+      : { shape: null, guide: [a, b], snap: null };
   },
 );
 
@@ -152,12 +248,55 @@ export const previewCheckOf = memo(
   },
 );
 
+/** Names a path target: a built structure, or a plan object (or the draft, DRAFT_KEY). */
+export type PathTag = { kind: 'structure'; id: number } | { kind: 'item'; key: number };
+
+/**
+ * Places no road would reach after the plan, the draft included: the
+ * same check the sim makes after Setujui (shared/roadGraph.ts).
+ */
+export const previewPathProblemsOf = memo(
+  (s) => [s.structures, s.plan, draftOf(s), s.map, s.buildRules],
+  (s): PathProblem<PathTag>[] => {
+    const rules = s.buildRules;
+    if (!rules) return [];
+    const targets: { tag: PathTag; shape: StructureShape }[] = keptStructures(s).map((x) => ({
+      tag: { kind: 'structure', id: x.id },
+      shape: x,
+    }));
+    for (const item of s.plan.items) {
+      if (item.action === 'build') {
+        targets.push({ tag: { kind: 'item', key: item.key }, shape: item.shape });
+      }
+    }
+    const draft = draftOf(s).shape;
+    if (draft) targets.push({ tag: { kind: 'item', key: DRAFT_KEY }, shape: draft });
+    const graph = buildRoadNetwork(
+      targets.map((t) => t.shape),
+      s.map,
+      rules.road,
+    );
+    return pathProblems(graph, targets, mapHasCityRoads(s.map), rules.road.joinToleranceM);
+  },
+);
+
+/** The path problem of one target after the plan, if any. */
+function pathProblemOf(s: GameState, tag: PathTag): PathProblemReason | null {
+  const found = previewPathProblemsOf(s).find((p) =>
+    p.tag.kind === 'structure'
+      ? tag.kind === 'structure' && p.tag.id === tag.id
+      : tag.kind === 'item' && p.tag.key === tag.key,
+  );
+  return found?.reason ?? null;
+}
+
 /** What the panel tells about one object: the draft, or the selected one. */
 export interface FocusInfo {
   title: string;
   shape: StructureShape;
   cost: number;
   problem: string | null;
+  pathProblem: string | null; // no road reaches it after the plan (a warning)
   quay: QuayInfo | null; // depth and largest ship, for a quay on a built map
   yard: YardInfo | null;
 }
@@ -171,33 +310,46 @@ export interface YardInfo {
 }
 
 export const focusInfoOf = memo(
-  (s) => [draftOf(s), previewCheckOf(s), s.planSelection, s.plan, s.structures, s.shipClasses],
+  (s) => [
+    draftOf(s),
+    previewCheckOf(s),
+    previewPathProblemsOf(s),
+    s.planSelection,
+    s.plan,
+    s.structures,
+    s.shipClasses,
+  ],
   (s): FocusInfo | null => {
     const draft = draftOf(s).shape;
     const sel = s.planSelection;
     let title: string;
     let shape: StructureShape | undefined;
     let key: number | null = null;
+    let tag: PathTag;
     let use: ContainerFlow | null = null; // a built yard block's use after the plan
     if (draft) {
       title = `${shapeLabel(draft)} (sedang digambar)`;
       shape = draft;
       key = DRAFT_KEY;
+      tag = { kind: 'item', key };
     } else if (sel?.kind === 'item') {
       const item = s.plan.items.find((i) => i.key === sel.key);
       if (item?.action !== 'build') return null;
       title = `${shapeLabel(item.shape)} (rencana)`;
       shape = item.shape;
       key = item.key;
+      tag = sel;
     } else if (sel?.kind === 'structure') {
       shape = s.structures.find((x) => x.id === sel.id);
       if (!shape) return null;
       title = `${shapeLabel(shape)} #${sel.id} (sudah dibangun)`;
       use = yardUseChangeOf(s, sel.id)?.use ?? null;
+      tag = sel;
     } else {
       return null;
     }
     const rules = s.buildRules;
+    const path = pathProblemOf(s, tag);
     return {
       title,
       shape,
@@ -206,6 +358,7 @@ export const focusInfoOf = memo(
         key === null
           ? null
           : (previewCheckOf(s)?.issues.find((i) => i.key === key)?.reason ?? null),
+      pathProblem: path ? pathProblemText(path) : null,
       quay:
         shape.type === 'quay' && s.map && rules
           ? quayInfo(shape, s.map, rules.berth, s.shipClasses)
@@ -257,6 +410,27 @@ export function setFixedAngleDeg(fixedAngleDeg: number): void {
 /** Use of the next yard block drawn. */
 export function setYardUse(yardUse: ContainerFlow): void {
   set({ yardUse });
+}
+
+/** Width of the next road drawn (whole meters). */
+export function setRoadWidth(widthM: number): void {
+  if (Number.isFinite(widthM)) set({ roadWidthM: Math.round(widthM) });
+}
+
+export function setRoadOneWay(roadOneWay: boolean): void {
+  set({ roadOneWay });
+}
+
+/** Turn of the next gate placed, in degrees. */
+export function setGateAngleDeg(deg: number): void {
+  if (!Number.isFinite(deg)) return;
+  const turned = (normalizeAngle((deg * Math.PI) / 180) * 180) / Math.PI;
+  set({ gateAngleDeg: Math.round(turned * 1000) / 1000 });
+}
+
+/** R: turns the next gate by GATE_TURN_DEG. */
+export function turnGate(): void {
+  setGateAngleDeg(get().gateAngleDeg + GATE_TURN_DEG);
 }
 
 /**
@@ -341,6 +515,34 @@ function drawClick(tool: DrawTool, at: Vec2): void {
   }
 }
 
+/**
+ * One click of the road tool: sets end A, or ends the road at B and puts
+ * it on the plan. The next road starts at B (right click stops).
+ */
+function roadClick(at: Vec2): void {
+  const s = get();
+  const [a] = s.draftPoints;
+  const end = roadPoint(s, at, a);
+  if (!a) {
+    set({ draftPoints: [end.at] });
+    return;
+  }
+  const shape = roadFromPoints(a, end.at, s.roadWidthM, s.roadOneWay);
+  if (!shape) return;
+  const key = nextKey++;
+  addItem({ key, action: 'build', shape });
+  set({ draftPoints: [end.at], planSelection: { kind: 'item', key } });
+}
+
+/** One click of the gate tool: puts a gate on the plan. */
+function gateClick(at: Vec2): void {
+  const shape = gateShapeAt(get(), at);
+  if (!shape) return;
+  const key = nextKey++;
+  addItem({ key, action: 'build', shape });
+  set({ planSelection: { kind: 'item', key } });
+}
+
 /** Selects the topmost thing under a ground point: a plan object first, then a structure. */
 function selectAt(at: Vec2): void {
   const { plan, structures } = get();
@@ -364,6 +566,11 @@ function selectedItem(s: GameState): PlanItem | undefined {
   return s.plan.items.find((i) =>
     sel.kind === 'item' ? i.key === sel.key : i.action !== 'build' && i.structureId === sel.id,
   );
+}
+
+/** Selects a built structure (from the path warning list). */
+export function selectStructure(id: number): void {
+  set({ planSelection: { kind: 'structure', id }, planTool: 'select', draftPoints: [] });
 }
 
 /** True when the plan demolishes this structure. */
@@ -434,7 +641,7 @@ function onPointer(e: DesignPointer): void {
   const { planTool, planSelection, draftPoints } = get();
   switch (e.type) {
     case 'move':
-      if (isDrawTool(planTool)) set({ hover: e.at });
+      if (hasDraft(planTool)) set({ hover: e.at, hoverMpp: e.mpp });
       return;
     case 'cancel':
       // Right click: drop the rectangle being drawn, then back to the
@@ -444,7 +651,10 @@ function onPointer(e: DesignPointer): void {
       else if (planSelection) set({ planSelection: null });
       return;
     case 'click':
+      set({ hoverMpp: e.mpp });
       if (isDrawTool(planTool)) drawClick(planTool, e.at);
+      else if (planTool === 'road') roadClick(e.at);
+      else if (planTool === 'gate') gateClick(e.at);
       else if (planTool === 'testBox') placeTestBox(e.at);
       else selectAt(e.at);
   }
@@ -467,7 +677,8 @@ useGameStore.subscribe((s) => {
   }
   const draft = draftOf(s);
   const checked = previewCheckOf(s);
-  const inputs = [s.plan, sel, draft, checked];
+  const paths = previewPathProblemsOf(s);
+  const inputs = [s.plan, sel, draft, checked, paths];
   if (inputs.every((v, i) => v === shown[i])) return;
   shown = inputs;
   setPlanPreview({
@@ -478,6 +689,8 @@ useGameStore.subscribe((s) => {
     selectedKey: sel?.kind === 'item' ? sel.key : null,
     selectedStructureId: sel?.kind === 'structure' ? sel.id : null,
     guide: draft.guide,
+    snap: draft.snap,
+    pathWarnings: paths.map((p) => p.at),
   });
 });
 
@@ -485,7 +698,7 @@ useGameStore.subscribe((s) => {
 
 /**
  * Design mode keys: B = switch between the 3D view and the design mode,
- * Escape = like a right click, Delete = Hapus objek.
+ * Escape = like a right click, Delete = Hapus objek, R = turn the gate.
  */
 export function useDesignKeys(): void {
   useEffect(() => {
@@ -497,6 +710,7 @@ export function useDesignKeys(): void {
       else if (!isDesignMode()) return;
       else if (e.code === 'Escape') onPointer({ type: 'cancel' });
       else if (e.code === 'Delete' || e.code === 'Backspace') removeSelected();
+      else if (e.code === 'KeyR') turnGate();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

@@ -8,9 +8,11 @@ export function buildSnapshot(w: World): Snapshot {
   const events = w.events;
   const containerChanges = w.containerChanges;
   const structures = w.structuresChanged ? w.structures : null;
+  const pathWarnings = w.pathWarningsChanged ? w.pathWarnings : null;
   w.events = [];
   w.containerChanges = [];
   w.structuresChanged = false;
+  w.pathWarningsChanged = false;
   return {
     step: w.step,
     gameTime: w.gameTime,
@@ -21,6 +23,7 @@ export function buildSnapshot(w: World): Snapshot {
     ships: [],
     containerChanges,
     structures,
+    pathWarnings,
     events,
   };
 }

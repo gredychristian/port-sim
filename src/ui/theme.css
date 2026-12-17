@@ -160,6 +160,12 @@ body {
   cursor: pointer;
 }
 
+.topbar-warning {
+  color: #b35c00;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .topbar-design.active {
   background: var(--accent);
   border-color: var(--accent);
@@ -286,6 +292,11 @@ body {
 .design-negative,
 .design-problem {
   color: #c0392b;
+}
+
+/* Path warnings: no road reaches a place (a warning, not a rule broken). */
+.design-warning {
+  color: #b35c00;
 }
 
 /* ---- Scale bar of the design view (render/designView.ts) ---- */

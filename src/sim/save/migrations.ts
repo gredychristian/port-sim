@@ -17,6 +17,9 @@ export const migrations: Record<number, Migration> = {
   // Version 3 (Task 12): structures may be yard blocks, which also have a
   // use. Older saves had none, so their data stays as it is.
   2: (s) => ({ ...s, version: 3 }),
+  // Version 4 (Task 13): structures may be roads (with oneWay) and gates.
+  // Older saves had none. The road graph is never saved.
+  3: (s) => ({ ...s, version: 4 }),
 };
 
 /** Runs the migrations from the save's version up to target. */

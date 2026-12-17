@@ -21,6 +21,7 @@ import type {
   YardBlock,
 } from './types';
 import type { Plan, PlanIssue } from './plan';
+import type { PathProblemReason } from './roadGraph';
 import type { GameStartDate } from './time';
 
 /** 0 = pause. 1x = 60 times real time (see time.ts). */
@@ -31,6 +32,9 @@ export type Command =
   | { type: 'setSpeed'; speed: Speed }
   // Design mode (GDD 4.5): build and demolish the whole plan at once, or nothing.
   | { type: 'applyPlan'; plan: Plan }
+  // Shapes of plan objects from before the design mode. From the UI only
+  // applyPlan is sent: quays, yard blocks, roads (RoadShape), and gates
+  // (GateShape) are build items of a plan.
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
   | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
@@ -66,6 +70,16 @@ export type SimEvent =
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number } // for sound
   | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
+
+/**
+ * A quay, yard block, or gate that trucks cannot use because no road
+ * reaches it (GDD 3.6.6, shared/roadGraph.ts). Shown as a warning mark.
+ */
+export interface PathWarning {
+  targetId: number; // the structure
+  at: Vec2; // where the mark goes
+  reason: PathProblemReason;
+}
 
 /** What the renderer needs to draw one ship. There are few ships (<= 20), so plain objects. */
 export interface ShipView {
@@ -108,6 +122,8 @@ export interface Snapshot {
   // All structures, but only when they changed since the previous snapshot
   // (there are few, and they change rarely). null = no change.
   structures: Structure[] | null;
+  // All path warnings, but only when they changed. null = no change.
+  pathWarnings: PathWarning[] | null;
   events: SimEvent[];
 }
 
@@ -126,6 +142,7 @@ export interface FullState {
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay
   structures: Structure[];
+  pathWarnings: PathWarning[];
   yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];

@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+import type { PlanItem } from '../../shared/plan';
+import { COAST_MAP } from '../../shared/testing/coastMap';
+import type {
+  GateShape,
+  MapPreset,
+  RoadShape,
+  StructureShape,
+  YardBlockShape,
+} from '../../shared/types';
+import rules from '../../data/rules.json';
+import { applyPlan } from '../build';
+import { loadWorld, saveWorld } from '../save/serialize';
+import { buildSnapshot } from '../snapshot';
+import { createWorld, type World } from '../world';
+
+// Land is x 0..2000, z -2000..0; a city road runs north-south at x = 100.
+const MAP: MapPreset = {
+  ...COAST_MAP,
+  roads: [
+    {
+      points: [
+        [100, -1900],
+        [100, -100],
+      ],
+      width: 8,
+    },
+  ],
+};
+
+const gate: GateShape = {
+  type: 'gate',
+  center: { x: 115, z: -1000 }, // on the city road
+  rotation: 0,
+  lengthM: rules.gate.lengthM,
+  widthM: rules.gate.widthM,
+};
+const access: RoadShape = {
+  type: 'road',
+  center: { x: 330, z: -1000 }, // x 130..530, from the gate east
+  rotation: 0,
+  lengthM: 400,
+  widthM: 10,
+  oneWay: false,
+};
+const yard: YardBlockShape = {
+  type: 'yardBlock',
+  center: { x: 330, z: -1025 }, // touches the road's south edge
+  rotation: 0,
+  lengthM: 200,
+  widthM: 40,
+  use: 'import',
+};
+
+function world(): World {
+  const w = createWorld({ mapId: 'test', mode: 'sandbox', seed: 1 });
+  w.map = MAP;
+  w.money = 1e12;
+  w.nextId = 100;
+  return w;
+}
+
+let key = 0;
+const build = (...shapes: StructureShape[]) =>
+  shapes.map((shape): PlanItem => ({ key: ++key, action: 'build', shape }));
+
+describe('road graph in the world', () => {
+  it('warns about a yard block no road reaches, once, with an event', () => {
+    const w = world();
+    expect(applyPlan(w, { items: build(yard) }).ok).toBe(true);
+    expect(w.pathWarnings).toEqual([{ targetId: 100, at: yard.center, reason: 'noRoad' }]);
+    const snap = buildSnapshot(w);
+    expect(snap.events).toEqual([{ type: 'pathInvalid', targetId: 100, at: yard.center }]);
+    expect(snap.pathWarnings).toEqual(w.pathWarnings);
+    expect(buildSnapshot(w).pathWarnings).toBeNull(); // only sent when it changes
+  });
+
+  it('a road and a gate clear the warning; no new event for a place already warned', () => {
+    const w = world();
+    applyPlan(w, { items: build(yard) });
+    buildSnapshot(w);
+    applyPlan(w, { items: build(access) });
+    expect(w.pathWarnings.map((x) => x.reason)).toEqual(['noGate']);
+    expect(buildSnapshot(w).events).toEqual([]);
+    applyPlan(w, { items: build(gate) });
+    expect(w.pathWarnings).toEqual([]);
+    expect(buildSnapshot(w).pathWarnings).toEqual([]);
+  });
+
+  it('demolishing the road brings the warning back, with a new event', () => {
+    const w = world();
+    applyPlan(w, { items: build(gate, access, yard) });
+    expect(w.pathWarnings).toEqual([]);
+    buildSnapshot(w);
+    applyPlan(w, { items: [{ key: ++key, action: 'demolish', structureId: 101 }] });
+    expect(w.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[102, 'noRoad']]);
+    expect(buildSnapshot(w).events).toEqual([
+      { type: 'pathInvalid', targetId: 102, at: yard.center },
+    ]);
+  });
+
+  it('rebuilds the graph only when road pieces change', () => {
+    const w = world();
+    const empty = w.roadGraph;
+    applyPlan(w, { items: build(yard) });
+    expect(w.roadGraph).toBe(empty);
+    applyPlan(w, { items: build(access) });
+    const withRoad = w.roadGraph;
+    expect(withRoad).not.toBe(empty);
+    expect(withRoad.nodes).toHaveLength(2);
+    applyPlan(w, {
+      items: [{ key: ++key, action: 'setYardUse', structureId: 100, use: 'export' }],
+    });
+    expect(w.roadGraph).toBe(withRoad);
+    applyPlan(w, { items: [{ key: ++key, action: 'demolish', structureId: 101 }] });
+    expect(w.roadGraph).not.toBe(withRoad);
+    expect(w.roadGraph.nodes).toHaveLength(0);
+  });
+
+  it('a rejected plan changes neither the graph nor the warnings', () => {
+    const w = world();
+    applyPlan(w, { items: build(yard) });
+    const before = { graph: w.roadGraph, warnings: w.pathWarnings };
+    const result = applyPlan(w, { items: build({ ...access, widthM: 1 }) });
+    expect(result.ok).toBe(false);
+    expect(w.roadGraph).toBe(before.graph);
+    expect(w.pathWarnings).toBe(before.warnings);
+  });
+
+  it('rebuilds the graph and the warnings after load (they are not saved)', () => {
+    const w = createWorld({ mapId: 'surabaya', mode: 'sandbox', seed: 1 });
+    w.nextId = 10;
+    w.structures = [
+      { id: 1, ...yard },
+      { id: 2, ...access },
+      {
+        id: 3,
+        type: 'road',
+        center: { x: 0, z: 0 },
+        rotation: 1,
+        lengthM: 50,
+        widthM: 8,
+        oneWay: true,
+      },
+    ];
+    // As applyPlan would leave it.
+    const json = saveWorld(w, '2026-12-20T10:00:00.000Z');
+    expect(JSON.parse(json).roadGraph).toBeUndefined();
+    expect(JSON.parse(json).pathWarnings).toBeUndefined();
+    const loaded = loadWorld(json);
+    expect(loaded.roadGraph.nodes).toHaveLength(4);
+    expect(loaded.roadGraph.edges).toHaveLength(3);
+    expect(loaded.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[1, 'noGate']]);
+    expect(loaded.events).toEqual([]); // nothing is new after a load
+  });
+});

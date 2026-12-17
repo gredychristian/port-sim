@@ -2,7 +2,8 @@
 // design view. Each object to build is a see-through blue area with an
 // outline; red when it has a problem; orange outline when selected.
 // A planned quay also shows its berthing front as a dark blue line; a
-// planned yard block its drive lane, use-colored edge, and slot grid.
+// planned yard block its drive lane, use-colored edge, and slot grid; a
+// planned road its center line or one-way arrows.
 // Structures to demolish are marked by the structures layer instead.
 //
 // The plan comes from ui/ through bridge/design.ts (setPlanPreview). The
@@ -13,10 +14,12 @@ import { shapePolygon } from '../../shared/plan';
 import type { BuildRules, MapPreset } from '../../shared/types';
 import {
   QUAY_FRONT_COLOR,
+  createRoadMarkMaterial,
   createYardMaterials,
   disposeYardMaterials,
   flatPolygon,
   quayFrontLine,
+  roadMarkings,
   yardParts,
 } from './structures';
 import { LAND_HEIGHT_M } from './terrain';
@@ -54,6 +57,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const selectedLine = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
   const frontLine = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
   const yardMats = createYardMaterials({ seeThrough: true });
+  const roadMarkMat = createRoadMarkMaterial();
 
   let parts: THREE.Object3D[] = [];
   let map: MapPreset | null = null;
@@ -130,6 +134,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
           group.add(yard);
           parts.push(yard);
         }
+        if (item.shape.type === 'road') {
+          const marks = roadMarkings(item.shape, PREVIEW_Y_M + 0.08, roadMarkMat);
+          marks.renderOrder = 2;
+          group.add(marks);
+          parts.push(marks);
+        }
       }
     },
     dispose() {
@@ -140,6 +150,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
       problemLine.dispose();
       selectedLine.dispose();
       frontLine.dispose();
+      roadMarkMat.dispose();
       disposeYardMaterials(yardMats);
     },
   };

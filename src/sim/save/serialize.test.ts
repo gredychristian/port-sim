@@ -49,6 +49,23 @@ function playedWorld(): World {
       widthM: 45,
       use: 'export',
     },
+    {
+      id: 38,
+      type: 'road',
+      center: { x: 1500, z: -760 },
+      rotation: 0.25,
+      lengthM: 120.5,
+      widthM: 10,
+      oneWay: true,
+    },
+    {
+      id: 37,
+      type: 'gate',
+      center: { x: 1400, z: -700 },
+      rotation: 3,
+      lengthM: 30,
+      widthM: 36,
+    },
   ];
   w.yardBlocks = yardBlocksOf(w.structures);
   return w;
@@ -84,6 +101,8 @@ describe('save', () => {
         { id: 41, type: 'trestle' },
         { id: 42, type: 'quay' },
         { id: 39, type: 'yardBlock', use: 'export' },
+        { id: 38, type: 'road', oneWay: true },
+        { id: 37, type: 'gate' },
       ],
     });
     expect(typeof data.gameVersion).toBe('string');
@@ -111,9 +130,30 @@ describe('save', () => {
     expect(loaded.yardBlocks[0]).toMatchObject({ id: 39, use: 'export' });
   });
 
+  it('loads a version 3 save (before roads and gates) as it is', () => {
+    const v3 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    v3.structures = v3.structures.filter(
+      (s: { type: string }) => !['road', 'gate'].includes(s.type),
+    );
+    v3.version = 3;
+    const loaded = loadWorld(JSON.stringify(v3));
+    expect(loaded.structures.map((s) => s.id)).toEqual([40, 41, 42, 39]);
+    expect(loaded.roadGraph.links).toHaveLength(1); // the trestle
+  });
+
+  it('rejects a road without a known direction', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete data.structures[4].oneWay;
+    expect(() => loadWorld(JSON.stringify(data))).toThrow(
+      'File save rusak: isi "structures[4].oneWay" tidak valid.',
+    );
+  });
+
   it('loads a version 2 save (before yard blocks) as it is', () => {
     const v2 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
-    v2.structures = v2.structures.filter((s: { type: string }) => s.type !== 'yardBlock');
+    v2.structures = v2.structures.filter((s: { type: string }) =>
+      ['testBox', 'quay', 'trestle'].includes(s.type),
+    );
     v2.version = 2;
     const loaded = loadWorld(JSON.stringify(v2));
     expect(loaded.structures.map((s) => s.id)).toEqual([40, 41, 42]);

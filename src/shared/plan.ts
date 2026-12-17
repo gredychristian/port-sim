@@ -19,7 +19,13 @@
 //   water. A plan may not leave a quay cut off from land;
 // - yard block: wholly on land, big enough for one row and one slot lane
 //   after the drive lane (shared/yard.ts). Its use (import or export) can
-//   be changed later by a setYardUse item, for free.
+//   be changed later by a setYardUse item, for free;
+// - road: wholly on land, width within rules road.minWidthM..maxWidthM.
+//   Roads may overlap roads (crossroads), gates and trestles (where they
+//   join them);
+// - gate: wholly on land, exactly the size of rules gate.
+// Places that no road reaches are warnings, not problems: they do not stop
+// a plan (shared/roadGraph.ts).
 import { quayFront } from './berth';
 import { convexPolygonsOverlap, convexPolygonsTouch, isInsideMap, rectCorners } from './geometry';
 import { isPolygonOnLand, polygonTouchesLand } from './map';
@@ -83,6 +89,8 @@ const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
   quay: 'quayPerM2',
   trestle: 'trestlePerM2',
   yardBlock: 'yardPerM2',
+  road: 'roadPerM2',
+  gate: 'gatePerM2',
 };
 
 const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
@@ -103,10 +111,22 @@ export function planCost(plan: Plan, costs: BuildCosts): number {
   return total;
 }
 
-/** Two shapes may overlap only when one is a quay and the other a trestle. */
+/**
+ * Shapes that may overlap: a quay and its trestle, and a road with a road,
+ * a gate, or a trestle (where they join).
+ */
 function mayOverlap(a: StructureType, b: StructureType): boolean {
-  return (a === 'quay' && b === 'trestle') || (a === 'trestle' && b === 'quay');
+  const pair = (x: StructureType, y: StructureType) => (a === x && b === y) || (a === y && b === x);
+  return (
+    pair('quay', 'trestle') ||
+    pair('road', 'road') ||
+    pair('road', 'gate') ||
+    pair('road', 'trestle')
+  );
 }
+
+/** Gate sizes this close (meters) to rules gate count as equal. */
+const SIZE_EPS_M = 1e-6;
 
 interface Placed {
   key: number | null; // null = an existing structure
@@ -273,6 +293,26 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
         return 'Blok terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.';
       }
       if (map && !isPolygonOnLand(map, poly)) return 'Blok yard harus seluruhnya di atas daratan.';
+      return null;
+    }
+    case 'road': {
+      if (typeof shape.oneWay !== 'boolean') return 'Arah jalan tidak dikenal.';
+      const { minWidthM, maxWidthM } = ctx.rules.road;
+      if (shape.widthM < minWidthM || shape.widthM > maxWidthM) {
+        return `Lebar jalan harus ${minWidthM} sampai ${maxWidthM} m.`;
+      }
+      if (map && !isPolygonOnLand(map, poly)) return 'Jalan harus seluruhnya di atas daratan.';
+      return null;
+    }
+    case 'gate': {
+      const { lengthM, widthM } = ctx.rules.gate;
+      if (
+        Math.abs(shape.lengthM - lengthM) > SIZE_EPS_M ||
+        Math.abs(shape.widthM - widthM) > SIZE_EPS_M
+      ) {
+        return `Ukuran gate harus ${lengthM} × ${widthM} m.`;
+      }
+      if (map && !isPolygonOnLand(map, poly)) return 'Gate harus seluruhnya di atas daratan.';
       return null;
     }
   }

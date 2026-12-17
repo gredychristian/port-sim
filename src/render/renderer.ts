@@ -24,6 +24,7 @@ import { createFpsCounter, type FpsCounter } from './fps';
 import { createBuildPreviewLayer } from './layers/buildPreview';
 import { createContainerLayer } from './layers/containers';
 import { createMoverLayer } from './layers/movers';
+import { createPathMarkLayer } from './layers/pathMarks';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
 
@@ -63,7 +64,8 @@ export function createRenderer(container: HTMLElement): Renderer {
   const structures = createStructureLayer();
   const preview = createBuildPreviewLayer();
   preview.object.visible = false;
-  scene.add(containers.object, movers.object, structures.object, preview.object);
+  const pathMarks = createPathMarkLayer();
+  scene.add(containers.object, movers.object, structures.object, preview.object, pathMarks.object);
   const stopFullState = onFullState((full) => {
     if (!full.map) {
       console.warn(
@@ -75,17 +77,20 @@ export function createRenderer(container: HTMLElement): Renderer {
     structures.setWorld(full.map, full.buildRules);
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
+    pathMarks.setWarnings(full.pathWarnings.map((w) => w.at));
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
   const stopSnapshot = onSnapshot((s) => {
     containers.applyChanges(s.containerChanges);
     if (s.structures) structures.setStructures(s.structures);
+    if (s.pathWarnings) pathMarks.setWarnings(s.pathWarnings.map((w) => w.at));
     movers.push(s.movers, performance.now());
   });
 
   // Plan of the design mode (from ui/ through bridge/).
   const showPlan = (p: PlanPreview) => {
     preview.setPreview(p);
+    pathMarks.setPreview(p.pathWarnings, p.snap);
     const demolish = new Set<number>();
     const newUses = new Map<number, ContainerFlow>();
     for (const item of p.items) {
@@ -120,8 +125,8 @@ export function createRenderer(container: HTMLElement): Renderer {
   // 2D design view. Entering starts where the 3D camera looks, at about
   // the same scale; leaving moves the 3D camera to where the 2D view was.
   const design = createDesignView(renderer.domElement, container, {
-    onClick: (at) => emitDesignPointer({ type: 'click', at }),
-    onMove: (at) => emitDesignPointer({ type: 'move', at }),
+    onClick: (at, mpp) => emitDesignPointer({ type: 'click', at, mpp }),
+    onMove: (at, mpp) => emitDesignPointer({ type: 'move', at, mpp }),
     onCancel: () => emitDesignPointer({ type: 'cancel' }),
   });
   scene.add(design.object);
@@ -141,6 +146,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     preview.object.visible = on;
     terrain.setDesignMode(on);
     structures.setDesignMode(on);
+    pathMarks.setDesignMode(on);
   };
   setDesign(isDesignMode());
   const stopDesignMode = onDesignMode(setDesign);
@@ -164,8 +170,12 @@ export function createRenderer(container: HTMLElement): Renderer {
   const frame = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1); // cap after a tab switch
     last = now;
-    if (designOn) design.update(dt);
-    else controls.update(dt);
+    if (designOn) {
+      design.update(dt);
+      pathMarks.update(design.getMetersPerPixel());
+    } else {
+      controls.update(dt);
+    }
     movers.update(now);
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
@@ -186,6 +196,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.dispose();
       structures.dispose();
       preview.dispose();
+      pathMarks.dispose();
       terrain.dispose();
       fps?.dispose();
       renderer.dispose();

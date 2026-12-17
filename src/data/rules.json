@@ -1,10 +1,19 @@
 {
-  "version": 6,
+  "version": 7,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "startingMoney": 50000000,
-  "buildCost": { "testBoxPerM2": 150, "quayPerM2": 2500, "trestlePerM2": 1800, "yardPerM2": 400 },
+  "buildCost": {
+    "testBoxPerM2": 150,
+    "quayPerM2": 2500,
+    "trestlePerM2": 1800,
+    "yardPerM2": 400,
+    "roadPerM2": 120,
+    "gatePerM2": 2500
+  },
   "build": { "trestleMaxLengthM": 1500 },
   "berth": { "safetyLengthM": 30, "depthMarginM": 1, "depthSampleOffsetM": 20 },
-  "yard": { "equipmentLaneM": 15, "capacityTiers": 5 }
+  "yard": { "equipmentLaneM": 15, "capacityTiers": 5 },
+  "road": { "minWidthM": 4, "maxWidthM": 30, "joinToleranceM": 1 },
+  "gate": { "lengthM": 30, "widthM": 36 }
 }

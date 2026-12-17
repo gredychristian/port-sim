@@ -141,6 +141,69 @@ export function segmentsCross(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2): boolean {
   return d1 * d2 < 0 && d3 * d4 < 0;
 }
 
+/**
+ * Where segment a1-a2 crosses segment b1-b2 (see segmentsCross), as the
+ * fraction along each: the point is a1 + ta * (a2 - a1). null when they
+ * do not cross.
+ */
+export function segmentCrossing(
+  a1: Vec2,
+  a2: Vec2,
+  b1: Vec2,
+  b2: Vec2,
+): { ta: number; tb: number } | null {
+  if (!segmentsCross(a1, a2, b1, b2)) return null;
+  const rx = a2.x - a1.x;
+  const rz = a2.z - a1.z;
+  const sx = b2.x - b1.x;
+  const sz = b2.z - b1.z;
+  const denom = rx * sz - rz * sx;
+  const qx = b1.x - a1.x;
+  const qz = b1.z - a1.z;
+  return { ta: (qx * sz - qz * sx) / denom, tb: (qx * rz - qz * rx) / denom };
+}
+
+/**
+ * The point of segment a-b closest to p: t is the fraction along it
+ * (0 = a, 1 = b), dist the distance from p in meters.
+ */
+export function closestOnSegment(
+  p: Vec2,
+  a: Vec2,
+  b: Vec2,
+): { t: number; point: Vec2; dist: number } {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const len2 = dx * dx + dz * dz;
+  const raw = len2 === 0 ? 0 : ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2;
+  const t = Math.min(1, Math.max(0, raw));
+  const point = { x: a.x + dx * t, z: a.z + dz * t };
+  return { t, point, dist: Math.hypot(p.x - point.x, p.z - point.z) };
+}
+
+/**
+ * Shortest distance between segment a1-a2 and segment b1-b2, and the
+ * fraction along a1-a2 where it is (ta). 0 when they cross.
+ */
+export function segmentDistance(
+  a1: Vec2,
+  a2: Vec2,
+  b1: Vec2,
+  b2: Vec2,
+): { dist: number; ta: number } {
+  const crossing = segmentCrossing(a1, a2, b1, b2);
+  if (crossing) return { dist: 0, ta: crossing.ta };
+  const fromA1 = closestOnSegment(a1, b1, b2);
+  const fromA2 = closestOnSegment(a2, b1, b2);
+  const fromB1 = closestOnSegment(b1, a1, a2);
+  const fromB2 = closestOnSegment(b2, a1, a2);
+  let best = { dist: fromA1.dist, ta: 0 };
+  if (fromA2.dist < best.dist) best = { dist: fromA2.dist, ta: 1 };
+  if (fromB1.dist < best.dist) best = { dist: fromB1.dist, ta: fromB1.t };
+  if (fromB2.dist < best.dist) best = { dist: fromB2.dist, ta: fromB2.t };
+  return best;
+}
+
 /** Which side of line o -> p the point q is on (sign of the 2D cross product). */
 function cross(o: Vec2, p: Vec2, q: Vec2): number {
   return (p.x - o.x) * (q.z - o.z) - (p.z - o.z) * (q.x - o.x);

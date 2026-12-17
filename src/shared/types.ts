@@ -131,6 +131,8 @@ export interface RulesData {
   build: BuildLimits;
   berth: BerthRules;
   yard: YardRules;
+  road: RoadRules;
+  gate: GateRules;
 }
 
 /**
@@ -142,10 +144,15 @@ export interface BuildCosts {
   quayPerM2: number;
   trestlePerM2: number;
   yardPerM2: number; // yard block: paved ground with the slot grid painted on
+  roadPerM2: number;
+  gatePerM2: number; // a gate has one fixed size (rules.json gate), so in effect one price
 }
 
 /** The parts of rules.json the design mode needs (sent to the UI in FullState). */
-export type BuildRules = Pick<RulesData, 'buildCost' | 'build' | 'berth' | 'yard'>;
+export type BuildRules = Pick<
+  RulesData,
+  'buildCost' | 'build' | 'berth' | 'yard' | 'road' | 'gate'
+>;
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -166,6 +173,24 @@ export interface YardRules {
   equipmentLaneM: number;
   /** Stack height used for the capacity shown in the design mode. */
   capacityTiers: number;
+}
+
+/** Roads drawn by the player (GDD 3.6 and 4.3, rules.json road). */
+export interface RoadRules {
+  minWidthM: number;
+  maxWidthM: number;
+  /**
+   * Road pieces closer than this (meters, past the edge of the other
+   * piece) count as joined in the road graph, and so does a road and the
+   * structure it touches (shared/roadGraph.ts).
+   */
+  joinToleranceM: number;
+}
+
+/** The gate (rules.json gate): one fixed size, trucks drive through it along lengthM. */
+export interface GateRules {
+  lengthM: number;
+  widthM: number;
 }
 
 /** One ship size class (src/data/ships.json). More fields come with the ship system (Task 15). */
@@ -230,10 +255,26 @@ export interface YardBlockShape extends RectShape {
 }
 
 /**
- * The shape of something that can be built. Roads and gates join this
- * union with their build tools (Task 13).
+ * A straight road (GDD 4.3.4). Its center line runs along lengthM, from
+ * end A to end B in the direction of rotation; widthM is the paved width.
+ * A one-way road may only be driven from A to B (shared/roadGraph.ts).
  */
-export type StructureShape = TestBoxShape | QuayShape | TrestleShape | YardBlockShape;
+export interface RoadShape extends RectShape {
+  type: 'road';
+  oneWay: boolean;
+}
+
+/**
+ * The terminal gate: where outside trucks enter and leave. Fixed size
+ * (rules.json gate); trucks drive through it along lengthM, both ways.
+ */
+export interface GateShape extends RectShape {
+  type: 'gate';
+}
+
+/** The shape of something that can be built. */
+export type StructureShape =
+  TestBoxShape | QuayShape | TrestleShape | YardBlockShape | RoadShape | GateShape;
 
 export type StructureType = StructureShape['type'];
 

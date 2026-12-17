@@ -49,6 +49,9 @@ export interface PlanPreview {
   selectedKey: number | null; // selected plan item
   selectedStructureId: number | null; // selected built structure
   guide: readonly [Vec2, Vec2] | null; // line being drawn (first side of a rectangle)
+  snap: Vec2 | null; // point the road being drawn snapped to (road end, city road)
+  /** Places no road would reach after the plan (shared/roadGraph.ts): warning marks. */
+  pathWarnings: readonly Vec2[];
 }
 
 const EMPTY_PREVIEW: PlanPreview = {
@@ -57,6 +60,8 @@ const EMPTY_PREVIEW: PlanPreview = {
   selectedKey: null,
   selectedStructureId: null,
   guide: null,
+  snap: null,
+  pathWarnings: [],
 };
 
 const preview = watchable<PlanPreview>(EMPTY_PREVIEW);
@@ -69,10 +74,14 @@ export const onPlanPreview = preview.on;
 
 /**
  * Left click on the map (ground point in meters), the cursor moving over
- * the map (at most once per frame), or right click (cancel).
+ * the map (at most once per frame), or right click (cancel). mpp is the
+ * zoom (meters per CSS pixel), so snapping can reach a fixed distance on
+ * screen.
  */
 export type DesignPointer =
-  { type: 'click'; at: Vec2 } | { type: 'move'; at: Vec2 } | { type: 'cancel' };
+  | { type: 'click'; at: Vec2; mpp: number }
+  | { type: 'move'; at: Vec2; mpp: number }
+  | { type: 'cancel' };
 
 const pointerListeners = new Set<Listener<DesignPointer>>();
 

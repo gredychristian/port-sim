@@ -1,7 +1,9 @@
 // Plan panel of the design mode (GDD 4.5): tools and their options (angle
-// snap, use of new yard blocks), the numbers of the object being drawn or
-// selected (size, angle, water depth, largest ship, yard slots), the plan's
-// objects, total cost against the money, and Setujui / Batal / Hapus objek.
+// snap, use of new yard blocks, road width and direction, gate angle), the
+// numbers of the object being drawn or selected (size, angle, water depth,
+// largest ship, yard slots), the plan's objects, places no road reaches
+// after the plan (warnings), total cost against the money, and Setujui /
+// Batal / Hapus objek.
 import { useState } from 'react';
 import { shapeCost, type PlanItem } from '../../shared/plan';
 import type { BerthRules, ContainerFlow, RectShape, ShipClass, Vec2 } from '../../shared/types';
@@ -13,18 +15,27 @@ import {
   cancelPlan,
   demolishSelected,
   draftOf,
+  DRAFT_KEY,
   focusInfoOf,
+  GATE_TURN_DEG,
   isDrawTool,
   isMarkedForDemolish,
+  pathProblemText,
+  previewPathProblemsOf,
   removeSelected,
   selectPlanItem,
+  selectStructure,
   setAngleMode,
   setFixedAngleDeg,
+  setGateAngleDeg,
   setPlanTool,
+  setRoadOneWay,
+  setRoadWidth,
   setSelectedUse,
   setYardUse,
   shapeLabel,
   flowLabel,
+  turnGate,
   usePlanCheck,
   type FocusInfo,
 } from '../design';
@@ -36,6 +47,8 @@ const TOOLS: { tool: PlanTool; label: string }[] = [
   { tool: 'quay', label: 'Dermaga' },
   { tool: 'trestle', label: 'Trestle' },
   { tool: 'yardBlock', label: 'Blok yard' },
+  { tool: 'road', label: 'Jalan' },
+  { tool: 'gate', label: 'Gate' },
   { tool: 'testBox', label: 'Kotak uji' },
 ];
 
@@ -46,6 +59,14 @@ function hintFor(tool: PlanTool, clicked: number): string {
   if (tool === 'select') return 'Klik objek untuk memilihnya.';
   if (tool === 'testBox') {
     return `Klik daratan untuk menaruh kotak uji ${TEST_BOX_SIZE.lengthM} × ${TEST_BOX_SIZE.widthM} m.`;
+  }
+  if (tool === 'road') {
+    return clicked === 0
+      ? 'Klik titik awal jalan. Titik menempel ke ujung jalan, ujung gate, atau jalan kota di dekatnya.'
+      : 'Klik titik akhir jalan. Jalan berikutnya mulai dari sini; klik kanan untuk berhenti.';
+  }
+  if (tool === 'gate') {
+    return 'Klik daratan untuk menaruh gate. Di dekat ujung jalan, gate menyambung ke jalan itu. R memutar gate.';
   }
   const start = {
     quay: 'Klik titik awal sisi panjang dermaga, sebaiknya di garis pantai atau di ujung trestle.',
@@ -91,8 +112,13 @@ function itemLabel(item: PlanItem): string {
   switch (item.action) {
     case 'build': {
       const s = item.shape;
-      const use = s.type === 'yardBlock' ? ` (${flowLabel(s.use)})` : '';
-      return `${shapeLabel(s)}${use} ${meters(s.lengthM)} × ${meters(s.widthM)}`;
+      const extra =
+        s.type === 'yardBlock'
+          ? ` (${flowLabel(s.use)})`
+          : s.type === 'road' && s.oneWay
+            ? ' (satu arah)'
+            : '';
+      return `${shapeLabel(s)}${extra} ${meters(s.lengthM)} × ${meters(s.widthM)}`;
     }
     case 'demolish':
       return `Bongkar bangunan #${item.structureId}`;
@@ -144,8 +170,10 @@ export function DesignPanel() {
         ))}
       </div>
       <p className="design-hint">{hintFor(tool, clicked)}</p>
-      {isDrawTool(tool) && <AngleOptions />}
+      {(isDrawTool(tool) || tool === 'road') && <AngleOptions />}
       {tool === 'yardBlock' && <NewYardUse />}
+      {tool === 'road' && <RoadOptions />}
+      {tool === 'gate' && <GateOptions />}
       {guide && (
         <p className="design-hint">
           Sisi pertama: {meters(Math.hypot(guide[1].x - guide[0].x, guide[1].z - guide[0].z))},
@@ -193,6 +221,8 @@ export function DesignPanel() {
           })}
         </ul>
       </div>
+
+      <PathWarnings />
 
       <dl className="design-totals">
         <dt>Total biaya</dt>
@@ -282,6 +312,133 @@ function AngleOptions() {
   );
 }
 
+/** Width and direction of the next road drawn. */
+function RoadOptions() {
+  const width = useGameStore((s) => s.roadWidthM);
+  const oneWay = useGameStore((s) => s.roadOneWay);
+  const limits = useGameStore((s) => s.buildRules?.road);
+  const [text, setText] = useState(String(width));
+  return (
+    <div className="design-options">
+      <label>
+        Lebar
+        <input
+          type="number"
+          className="design-angle"
+          min={limits?.minWidthM}
+          max={limits?.maxWidthM}
+          step={1}
+          value={text}
+          aria-label="Lebar jalan dalam meter"
+          onChange={(e) => {
+            setText(e.target.value);
+            setRoadWidth(Number.parseFloat(e.target.value.replace(',', '.')));
+          }}
+        />
+        m
+      </label>
+      <span className="design-use" role="group" aria-label="Arah jalan">
+        <button type="button" aria-pressed={!oneWay} onClick={() => setRoadOneWay(false)}>
+          Dua arah
+        </button>
+        <button
+          type="button"
+          aria-pressed={oneWay}
+          title="Kendaraan hanya boleh lewat dari titik awal ke titik akhir"
+          onClick={() => setRoadOneWay(true)}
+        >
+          Satu arah
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** Turn of the next gate placed. */
+function GateOptions() {
+  const deg = useGameStore((s) => s.gateAngleDeg);
+  const size = useGameStore((s) => s.buildRules?.gate);
+  // The text as typed; it follows the store when R turns the gate.
+  const [text, setText] = useState(String(deg));
+  const [shown, setShown] = useState(deg);
+  if (deg !== shown) {
+    setShown(deg);
+    setText(String(deg));
+  }
+  return (
+    <div className="design-options">
+      {size && (
+        <span>
+          Ukuran {meters(size.lengthM)} × {meters(size.widthM)}
+        </span>
+      )}
+      <label>
+        Sudut
+        <input
+          type="number"
+          className="design-angle"
+          step="any"
+          value={text}
+          aria-label="Sudut gate dalam derajat"
+          title="Arah truk lewat. 0° = timur, 90° = utara"
+          onChange={(e) => {
+            setText(e.target.value);
+            setGateAngleDeg(Number.parseFloat(e.target.value.replace(',', '.')));
+          }}
+        />
+        °
+      </label>
+      <button type="button" onClick={turnGate} title="Tombol R">
+        Putar {GATE_TURN_DEG}°
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Places no road reaches after the plan. Warnings only: the plan can still
+ * be approved, but trucks cannot get there yet.
+ */
+function PathWarnings() {
+  const problems = useGameStore(previewPathProblemsOf);
+  const structures = useGameStore((s) => s.structures);
+  const items = useGameStore((s) => s.plan.items);
+  const listed = problems.filter((p) => p.tag.kind === 'structure' || p.tag.key !== DRAFT_KEY);
+  if (listed.length === 0) return null;
+  return (
+    <div className="design-section">
+      <div className="design-section-title">Peringatan jalan ({listed.length})</div>
+      <p className="design-hint">Rencana tetap bisa disetujui, tetapi truk belum bisa ke sana.</p>
+      <ul className="design-items">
+        {listed.map((p) => {
+          const tag = p.tag;
+          const name = (() => {
+            if (tag.kind === 'structure') {
+              const s = structures.find((x) => x.id === tag.id);
+              return s ? `${shapeLabel(s)} #${tag.id}` : `#${tag.id}`;
+            }
+            const item = items.find((i) => i.key === tag.key);
+            return item?.action === 'build' ? `${shapeLabel(item.shape)} (rencana)` : '';
+          })();
+          return (
+            <li key={tag.kind === 'structure' ? `s${tag.id}` : `i${tag.key}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  tag.kind === 'structure' ? selectStructure(tag.id) : selectPlanItem(tag.key)
+                }
+              >
+                <span>{name}</span>
+              </button>
+              <div className="design-warning">{pathProblemText(p.reason)}</div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /** Use of the next yard block drawn. */
 function NewYardUse() {
   const use = useGameStore((s) => s.yardUse);
@@ -334,6 +491,12 @@ function FocusBlock(props: {
         <dd>{meters(focus.shape.widthM)}</dd>
         <dt>Sudut</dt>
         <dd>{lineDegrees(shape.rotation)}</dd>
+        {focus.shape.type === 'road' && (
+          <>
+            <dt>Arah</dt>
+            <dd>{focus.shape.oneWay ? 'Satu arah' : 'Dua arah'}</dd>
+          </>
+        )}
         {focus.cost > 0 && (
           <>
             <dt>Biaya</dt>
@@ -389,6 +552,7 @@ function FocusBlock(props: {
         </div>
       )}
       {focus.problem && <div className="design-problem">{focus.problem}</div>}
+      {focus.pathProblem && <div className="design-warning">{focus.pathProblem}</div>}
       {canDemolish && (
         <button type="button" onClick={demolishSelected}>
           Bongkar

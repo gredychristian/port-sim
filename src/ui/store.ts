@@ -12,7 +12,7 @@ import { isDesignMode, onDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type { Speed } from '../shared/protocol';
+import type { PathWarning, Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
@@ -24,7 +24,7 @@ import type {
 } from '../shared/types';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
-export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'testBox';
+export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'road' | 'gate' | 'testBox';
 
 /** How the direction of a drawn side snaps: 15 degree steps, or the typed angle. */
 export type AngleMode = 'step' | 'fixed';
@@ -50,6 +50,7 @@ export interface GameState {
   buildRules: BuildRules | null; // null until the sim has started
   shipClasses: ShipClass[];
   structures: Structure[];
+  pathWarnings: PathWarning[]; // built places no road reaches (from the sim)
 
   // ---- Design mode ----
   designMode: boolean; // mirror of bridge/design.ts
@@ -58,9 +59,13 @@ export interface GameState {
   planSelection: PlanSelection;
   draftPoints: Vec2[]; // corners clicked so far for the rectangle being drawn (0 to 2)
   hover: Vec2 | null; // ground point under the cursor in the design view
+  hoverMpp: number; // zoom of the design view at the last pointer event (meters per CSS pixel)
   angleMode: AngleMode;
   fixedAngleDeg: number; // typed angle of the drawn side, degrees, 0 = east, counter-clockwise
   yardUse: ContainerFlow; // use of the next yard block drawn
+  roadWidthM: number; // width of the next road drawn
+  roadOneWay: boolean; // the next road drawn is one-way (from its first click to its second)
+  gateAngleDeg: number; // turn of the next gate placed, degrees, 0 = east, counter-clockwise
   planBusy: boolean; // waiting for the sim's answer to Setujui
   planMessage: string | null; // why the sim rejected the last Setujui
 }
@@ -80,15 +85,20 @@ export const useGameStore = create<GameState>()(() => ({
   buildRules: null,
   shipClasses: [],
   structures: [],
+  pathWarnings: [],
   designMode: isDesignMode(),
   plan: { items: [] },
   planTool: 'select',
   planSelection: null,
   draftPoints: [],
   hover: null,
+  hoverMpp: 1,
   angleMode: 'step',
   fixedAngleDeg: 0,
   yardUse: 'import',
+  roadWidthM: 10, // a UI default: two lanes of a terminal road
+  roadOneWay: false,
+  gateAngleDeg: 0,
   planBusy: false,
   planMessage: null,
 }));
@@ -114,6 +124,7 @@ onFullState((full) => {
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
     structures: full.structures,
+    pathWarnings: full.pathWarnings,
     // A new world (start or load): the old plan means nothing there.
     plan: { items: [] },
     planSelection: null,
@@ -125,8 +136,10 @@ onFullState((full) => {
 onSnapshot((s) => {
   const now = performance.now();
   const speedChanged = s.speed !== useGameStore.getState().speed;
-  // Structures come only in the snapshot right after a change: never skip it.
-  if (!speedChanged && !s.structures && now - lastUpdate < UI_UPDATE_MS) return;
+  // Structures and path warnings come only in the snapshot right after a
+  // change: never skip it.
+  const changed = s.structures !== null || s.pathWarnings !== null;
+  if (!speedChanged && !changed && now - lastUpdate < UI_UPDATE_MS) return;
   lastUpdate = now;
   useGameStore.setState({
     gameTime: s.gameTime,
@@ -135,5 +148,6 @@ onSnapshot((s) => {
     money: s.money,
     reputation: s.reputation,
     ...(s.structures && { structures: s.structures }),
+    ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
   });
 });

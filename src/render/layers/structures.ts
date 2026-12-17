@@ -1,12 +1,13 @@
 // Render layer: built structures (GDD 4.2): the test box of the design
-// mode, quays, trestles, and yard blocks. Roads and gates are added with
-// their build tools.
+// mode, quays, trestles, yard blocks, roads, and gates.
 //
 // 3D view: plain low-poly concrete. A quay is a solid block from the sea
 // floor to just above the land; a trestle is a deck on rows of piles. A
 // yard block is a flat paved slab with its slot grid painted on, a darker
 // drive lane along one side, and an edge colored by its use (import teal,
-// export orange).
+// export orange). A road is a thin asphalt strip with a dashed white
+// center line (two-way) or white arrows (one-way, pointing the way to
+// drive). A gate is a slab under a flat canopy roof on rows of posts.
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
 // the plan will demolish are red, the selected one has an orange outline,
@@ -26,12 +27,14 @@ import type {
   BuildRules,
   ContainerFlow,
   MapPreset,
+  RoadShape,
   Structure,
   StructureShape,
   Vec2,
   YardBlockShape,
   YardRules,
 } from '../../shared/types';
+import { centerLine } from '../../shared/roadGraph';
 import { yardLayout } from '../../shared/yard';
 import { LAND_HEIGHT_M } from './terrain';
 
@@ -49,13 +52,27 @@ const PILE_INSET_M = 1.5; // piles stand this far in from the deck edge
 const YARD_TOP_M = LAND_HEIGHT_M + 0.4;
 const YARD_SLAB_M = 0.6;
 const YARD_EDGE_M = 2; // width of the use-colored edge strip
+// Roads: just above the city roads of the map (0.3 m), just below yard slabs.
+const ROAD_TOP_M = LAND_HEIGHT_M + 0.35;
+const ROAD_SLAB_M = 0.3;
+const ROAD_DASH_M = 3; // center line: 3 m dash, 6 m gap
+const ROAD_DASH_GAP_M = 6;
+const ROAD_ARROW_SPACING_M = 25; // one-way arrows
+const GATE_ROOF_BOTTOM_M = LAND_HEIGHT_M + 6.5; // room for a truck with a high-cube container
+const GATE_ROOF_M = 0.8;
+const GATE_POST_M = 0.6;
+const GATE_POST_SPACING_M = 6; // across the gate, between the lanes
+const GATE_POST_INSET_M = 2; // posts stand this far in from the roof edge
 
 const COLORS: Record<StructureShape['type'], number> = {
   testBox: 0xc9c6bf,
   quay: 0xb9b5ac,
   trestle: 0xc4c0b8,
   yardBlock: 0x8f9398,
+  road: 0x4a4e53,
+  gate: 0x5b7fa6,
 };
+const ROAD_MARK_COLOR = 0xf5f5f0;
 /** Edge of a yard block, by its use. */
 export const YARD_USE_COLORS: Record<ContainerFlow, number> = {
   import: 0x1e8c7e,
@@ -81,6 +98,10 @@ export function structureTopY(shape: StructureShape): number {
       return TRESTLE_TOP_M;
     case 'yardBlock':
       return YARD_TOP_M;
+    case 'road':
+      return ROAD_TOP_M;
+    case 'gate':
+      return GATE_ROOF_BOTTOM_M + GATE_ROOF_M;
   }
 }
 
@@ -111,6 +132,7 @@ interface Drawn {
   lines: THREE.LineSegments; // outline
   front: THREE.Line | null; // quay front (design view only)
   yard: YardParts | null;
+  marks: THREE.LineSegments | null; // road markings
 }
 
 export function createStructureLayer(): StructureLayer {
@@ -126,6 +148,7 @@ export function createStructureLayer(): StructureLayer {
   const selectedOutlineMat = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
   const frontMat = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
   const yardMats = createYardMaterials();
+  const roadMarkMat = createRoadMarkMaterial();
 
   let drawn: Drawn[] = [];
   let designMode = false;
@@ -147,6 +170,10 @@ export function createStructureLayer(): StructureLayer {
       if (d.yard) {
         group.remove(d.yard.object);
         disposeYardParts(d.yard);
+      }
+      if (d.marks) {
+        group.remove(d.marks);
+        d.marks.geometry.dispose();
       }
     }
     drawn = [];
@@ -190,8 +217,13 @@ export function createStructureLayer(): StructureLayer {
           yard = yardParts(s, rules.yard, YARD_TOP_M, yardMats);
           group.add(yard.object);
         }
+        let marks: THREE.LineSegments | null = null;
+        if (s.type === 'road') {
+          marks = roadMarkings(s, ROAD_TOP_M + 0.05, roadMarkMat);
+          group.add(marks);
+        }
         group.add(mesh, lines);
-        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard });
+        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard, marks });
       }
       applyLook();
     },
@@ -213,6 +245,7 @@ export function createStructureLayer(): StructureLayer {
       demolishOutlineMat.dispose();
       selectedOutlineMat.dispose();
       frontMat.dispose();
+      roadMarkMat.dispose();
       disposeYardMaterials(yardMats);
     },
   };
@@ -239,7 +272,92 @@ function structureGeometry(s: StructureShape): THREE.BufferGeometry {
         s,
         YARD_TOP_M - YARD_SLAB_M,
       );
+    case 'road':
+      return placed(
+        new THREE.BoxGeometry(s.lengthM, ROAD_SLAB_M, s.widthM),
+        s,
+        ROAD_TOP_M - ROAD_SLAB_M,
+      );
+    case 'gate':
+      return gateGeometry(s);
   }
+}
+
+/**
+ * A gate: a flat slab, a canopy roof over the whole footprint, and two
+ * rows of posts (at both ends, across the driving direction).
+ */
+function gateGeometry(s: StructureShape): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const slab = new THREE.BoxGeometry(s.lengthM, ROAD_SLAB_M, s.widthM);
+  slab.translate(0, ROAD_TOP_M - ROAD_SLAB_M / 2, 0);
+  const roof = new THREE.BoxGeometry(s.lengthM, GATE_ROOF_M, s.widthM);
+  roof.translate(0, GATE_ROOF_BOTTOM_M + GATE_ROOF_M / 2, 0);
+  parts.push(slab, roof);
+  const postH = GATE_ROOF_BOTTOM_M - ROAD_TOP_M;
+  const along = Math.max(0, s.lengthM / 2 - GATE_POST_INSET_M);
+  const across = Math.max(0, s.widthM / 2 - GATE_POST_INSET_M);
+  const count = Math.max(2, Math.round((2 * across) / GATE_POST_SPACING_M) + 1);
+  for (let i = 0; i < count; i++) {
+    const z = -across + (2 * across * i) / (count - 1);
+    for (const x of [-along, along]) {
+      const post = new THREE.BoxGeometry(GATE_POST_M, postH, GATE_POST_M);
+      post.translate(x, ROAD_TOP_M + postH / 2, z);
+      parts.push(post);
+    }
+  }
+  const geo = mergeGeometries(parts) ?? slab;
+  for (const p of parts) if (p !== geo) p.dispose();
+  geo.rotateY(s.rotation);
+  geo.translate(s.center.x, 0, s.center.z);
+  return geo;
+}
+
+// ---- Road markings (also used by the plan preview) ----
+
+export function createRoadMarkMaterial(): THREE.LineBasicMaterial {
+  return new THREE.LineBasicMaterial({ color: ROAD_MARK_COLOR });
+}
+
+/**
+ * White lines painted on a road at height y: a dashed center line on a
+ * two-way road, arrows pointing from end A to end B on a one-way road.
+ */
+export function roadMarkings(
+  s: RoadShape,
+  y: number,
+  material: THREE.LineBasicMaterial,
+): THREE.LineSegments {
+  const [a] = centerLine(s);
+  const along = angleToDir(s.rotation);
+  const left = angleToDir(s.rotation + Math.PI / 2);
+  // A point t meters along the center line from A and u meters to the left.
+  const at = (t: number, u: number): [number, number, number] => [
+    a.x + along.x * t + left.x * u,
+    y,
+    a.z + along.z * t + left.z * u,
+  ];
+  const pts: number[] = [];
+  if (s.oneWay) {
+    const arm = Math.min(s.widthM * 0.3, 3); // half the arrow width
+    const count = Math.max(1, Math.floor(s.lengthM / ROAD_ARROW_SPACING_M));
+    const step = s.lengthM / count;
+    for (let i = 0; i < count; i++) {
+      const tip = step * (i + 0.5) + arm / 2;
+      if (tip > s.lengthM) continue;
+      pts.push(...at(tip, 0), ...at(tip - arm, arm));
+      pts.push(...at(tip, 0), ...at(tip - arm, -arm));
+      pts.push(...at(tip, 0), ...at(Math.max(0, tip - 3 * arm), 0));
+    }
+  } else {
+    const period = ROAD_DASH_M + ROAD_DASH_GAP_M;
+    for (let t = ROAD_DASH_GAP_M / 2; t < s.lengthM; t += period) {
+      pts.push(...at(t, 0), ...at(Math.min(t + ROAD_DASH_M, s.lengthM), 0));
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  return new THREE.LineSegments(geo, material);
 }
 
 /**

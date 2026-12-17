@@ -1,7 +1,8 @@
 // World object: the whole game state. Lives only in the worker.
-// For now it holds the clock, money, structures, containers, and yard
-// blocks; later tasks add units, ships, and so on.
-import type { ContainerChange, SimEvent, Speed } from '../shared/protocol';
+// For now it holds the clock, money, structures, the road graph,
+// containers, and yard blocks; later tasks add units, ships, and so on.
+import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
+import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
   Container,
   GameMode,
@@ -31,6 +32,9 @@ export interface World {
   nextId: number; // single counter for every object ID
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot
+  roadGraph: RoadGraph; // built from the structures (nav/roadGraph.ts), never saved
+  pathWarnings: PathWarning[]; // quays, yard blocks, gates no road reaches
+  pathWarningsChanged: boolean; // send all path warnings in the next snapshot
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
   containerChanges: ContainerChange[]; // since the last snapshot
@@ -53,6 +57,9 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     nextId: 1,
     structures: [],
     structuresChanged: false,
+    roadGraph: buildRoadGraph([], [], 0),
+    pathWarnings: [],
+    pathWarningsChanged: false,
     yardBlocks: [],
     containers: new Map(),
     containerChanges: [],

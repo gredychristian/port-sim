@@ -103,6 +103,7 @@ port-sim/
 │  │  ├─ protocol.ts          ← SimApi, Command, Snapshot, SimEvent
 │  │  ├─ units.ts             ← konversi knot↔m/s, km/jam↔m/s, TEU
 │  │  ├─ time.ts              ← konstanta waktu, format tanggal game
+│  │  ├─ roadGraph.ts         ← graph jalan dan cek path (dipakai sim dan preview UI)
 │  │  └─ geometry.ts          ← cek poligon, tumpang tindih (dipakai sim untuk validasi
 │  │                             dan render untuk preview bangunan)
 │  ├─ data/                   ← data game dalam JSON (lihat bagian 9)
@@ -154,6 +155,7 @@ port-sim/
 │  │     ├─ movers.ts         ← kendaraan, crane, tugboat
 │  │     ├─ ships.ts
 │  │     ├─ structures.ts     ← dermaga, trestle, blok yard, jalan, gate
+│  │     ├─ pathMarks.ts      ← tanda peringatan tempat tanpa jalan, titik snap
 │  │     └─ buildPreview.ts   ← bayangan objek saat pemain menggambar
 │  ├─ ui/                     ← React. HUD dan panel.
 │  │  ├─ store.ts             ← Zustand store
@@ -254,6 +256,7 @@ Letak kodenya:
 - Menggambar persegi panjang (dermaga, trestle, blok yard): 3 klik di `ui/drawRect.ts` (titik awal A, titik akhir B, lalu lebar). Titik, panjang, dan lebar selalu dibulatkan ke meter. Arah sisi A–B bisa snap per 15° atau dikunci ke sudut yang diketik pemain (pilihan di panel). Sisi A–B selalu menjadi sisi kanan persegi panjang (dilihat searah `rotation`); bila kursor di kanan A–B, `rotation` diputar 180°.
 - Dermaga dan trestle (Tugas 11): Aturannya di `checkPlan`: trestle berpangkal di darat dan menjorok ke laut, paling panjang `rules.build.trestleMaxLengthM`; dermaga menempel darat atau tumpang tindih dengan trestle (hanya pasangan dermaga dan trestle yang boleh tumpang tindih). `shared/berth.ts` mencari sisi depan dermaga (sisi panjang yang lebih dalam), membaca kedalaman tiap 5 m di depannya, dan memilih kapal terbesar dari `ships.json` menurut GDD 3.4.7 (`rules.berth`). Test yang memakai data asli ada di `tests/berth.test.ts` dan `tests/quayRules.test.ts`, dengan peta uji `shared/testing/coastMap.ts`.
 - Blok yard (Tugas 12): struktur `yardBlock` (`YardBlockShape`: persegi panjang plus `use`, impor atau ekspor). `shared/yard.ts` membagi blok menjadi grid slot (GDD 4.3): jalur alat selebar `rules.yard.equipmentLaneM` di sepanjang sisi A–B, lalu row dan lajur slot utuh sebanyak yang muat, di tengah sisa lahan. Kapasitas TEU yang ditampilkan = slot × 2 TEU × `rules.yard.capacityTiers`. Blok harus seluruhnya di daratan dan muat minimal 1 row dan 1 lajur slot. Peruntukan blok yang sudah jadi diubah lewat objek rencana `{ action: 'setYardUse', structureId, use }` (gratis, ikut Setujui). Di sim, tiap struktur `yardBlock` punya `YardBlock` di `world.yardBlocks` dengan id yang sama (`yardBlockOf`): dibuat, diubah, dan dihapus oleh `applyPlan`, dan dibangun ulang dari struktur saat load (tidak disimpan). Ukuran lajur slot blok baru mengikuti `containerMix.teuShare40ft`, tanpa angka acak. Render: lantai blok, jalur alat lebih gelap, garis slot putih, dan tepi berwarna sesuai peruntukan (impor hijau tosca, ekspor oranye). Test: `shared/yard.test.ts` (hitung slot), `tests/yardRules.test.ts` (aturan rencana).
+- Jalan dan gate (Tugas 13): struktur `road` (`RoadShape`: persegi panjang dengan garis tengah dari ujung A ke B searah `rotation`, plus `oneWay`; jalan satu arah hanya boleh dilalui dari A ke B) dan `gate` (`GateShape`, ukuran tetap `rules.gate`, truk lewat searah panjangnya). Jalan harus seluruhnya di daratan, lebar `rules.road.minWidthM` sampai `maxWidthM`. Jalan boleh tumpang tindih dengan jalan, gate, dan trestle (tempat menyambung). Gambar jalan: `ui/drawRoad.ts`, klik A lalu klik B, dan jalan berikutnya langsung mulai dari B (klik kanan berhenti). Tiap ujung menempel ke ujung jalan atau gate terdekat, atau ke garis tengah jalan kota, dalam jangkauan 14 px di layar (`DesignPointer` membawa `mpp`, meter per pixel). Ujung yang tidak menempel dibulatkan ke meter, dan arahnya ikut snap sudut. Gate ditaruh dengan satu klik, diputar dengan R (15°) atau sudut yang diketik. Di dekat ujung jalan, gate menyambung jalan itu. Peringatan path (bagian 8) tidak menghalangi Setujui. Panel menampilkannya sebagai daftar, dan peta menampilkan tanda segitiga. Di mode desain, peringatan dihitung untuk keadaan setelah rencana. Di 3D, yang tampil adalah peringatan dari sim. Render: jalan aspal dengan garis putus-putus di tengah (dua arah) atau panah (satu arah), dan gate berupa atap di atas tiang. Test: `shared/roadGraph.test.ts` (graph dan BFS), `sim/nav/roadGraph.test.ts` (world, event, dan load), `tests/roadRules.test.ts` (aturan rencana), `ui/drawRoad.test.ts` (snapping).
 
 ---
 
@@ -339,6 +342,7 @@ export interface Snapshot {
   ships: ShipView[];          // sedikit (≤ 20), cukup objek biasa
   containerChanges: ContainerChange[];  // hanya container yang berubah sejak snapshot lalu
   structures: Structure[] | null;       // semua struktur, hanya bila berubah; null = tidak berubah
+  pathWarnings: PathWarning[] | null;   // tempat tanpa jalan ({ targetId, at, reason }), hanya bila berubah
   events: SimEvent[];
 }
 
@@ -523,12 +527,12 @@ Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
 
 Bagian ini menjelaskan bentuk kode, bukan aturan game (aturannya di GDD 3.6).
 
-1. **Jalan → graph.** Setiap jalan yang digambar pemain dipecah menjadi segmen. Ujung segmen dan persimpangan menjadi *node*. Tiap segmen punya satu jalur (satu arah) atau dua jalur (dua arah). Graph dibangun ulang hanya saat ada jalan yang dibangun atau dihancurkan.
-2. **Titik layanan.** Dermaga (di bawah crane), slot blok yard, gate, dan bengkel punya titik sambung ke node jalan terdekat.
+1. **Jalan → graph.** Setiap jalan yang digambar pemain dipecah menjadi segmen. Ujung segmen dan persimpangan menjadi *node*. Tiap segmen punya satu jalur (satu arah) atau dua jalur (dua arah). Graph dibangun ulang hanya saat ada jalan yang dibangun atau dihancurkan. Fungsi murninya ada di `shared/roadGraph.ts`, supaya UI bisa memakai cek yang sama untuk preview rencana. `sim/nav/roadGraph.ts` menyimpan graph di `world.roadGraph` (tidak di-save, dibangun ulang saat load). Ruas jalan (*link*) adalah garis tengah jalan, gate, dan trestle (jembatan ke dermaga). Dua link tersambung bila garis tengahnya berpotongan, atau bila ujung satu link berada di atas link lain (dalam setengah lebarnya + `rules.road.joinToleranceM`). Link yang menyentuh jalan kota dari preset peta mendapat node *entry*: tempat truk luar masuk dari kota.
+2. **Titik layanan.** Dermaga (di bawah crane), slot blok yard, gate, dan bengkel punya titik sambung ke node jalan terdekat. MVP saat ini: dermaga, blok yard, dan gate tersambung ke node terdekat dari pusatnya, dipilih di antara link yang menyentuhnya. Titik yang lebih tepat (di bawah crane, di jalur alat blok) menyusul bersama A\*.
 3. **A\*.** Kendaraan meminta rute dari `nav/astar.ts` dengan biaya = panjang / kecepatan + penalti kepadatan. Rute disimpan di cache dan dihitung ulang bila graph berubah atau jalan di depan macet lama.
 4. **Gerak.** Tiap langkah, kendaraan maju sesuai kecepatannya di sepanjang rute. Kendaraan berhenti bila ada kendaraan lain di depannya dalam jarak aman. Antrean muncul dengan sendirinya.
 5. **Persimpangan.** Sebelum masuk persimpangan, kendaraan memesan slot di `nav/reservations.ts`. Bila slot dipakai, kendaraan menunggu. Ini mencegah tabrakan dan deadlock.
-6. **Path tidak valid.** Setiap graph berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Bila tidak, sim mengirim `SimEvent` `pathInvalid`, dan render menandai lokasinya.
+6. **Path tidak valid.** Setiap struktur berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Karena ada jalan satu arah, BFS dijalankan dua arah, maju dan mundur. Gate dianggap baik bila truk bisa masuk dari entry jalan kota dan keluar lagi. Dermaga dan blok yard dianggap baik bila truk bisa datang dari gate yang baik dan kembali ke sana. Alasan masalah: `noRoad` (tidak ada jalan yang menyentuh), `noCity` (gate belum tersambung ke jalan kota), dan `noGate`. Untuk tiap tempat yang baru bermasalah, sim mengirim `SimEvent` `pathInvalid`. Daftar lengkapnya dikirim di `Snapshot.pathWarnings` dan `FullState.pathWarnings`, lalu render menandai lokasinya di 2D dan 3D.
 7. **Kapal** tidak memakai A\*. Kapal mengikuti `shippingLane` dari preset peta, lalu jalur sandar sederhana dari anchorage ke dermaga yang dipilih.
 
 ---
@@ -716,7 +720,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), dan `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), dan `gate` (`lengthM`, `widthM`: ukuran tetap gate). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -773,7 +777,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12).
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13).
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

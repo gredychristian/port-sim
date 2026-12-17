@@ -40,9 +40,10 @@ const PAN_KEYS: Record<string, [number, number]> = {
   KeyD: [1, 0],
 };
 
+/** mpp = the zoom: meters per CSS pixel. */
 export interface DesignViewHandlers {
-  onClick(at: Vec2): void;
-  onMove(at: Vec2): void;
+  onClick(at: Vec2, mpp: number): void;
+  onMove(at: Vec2, mpp: number): void;
   onCancel(): void;
 }
 
@@ -55,6 +56,8 @@ export interface DesignView {
   exit(): void;
   /** The ground point in the middle of the view. */
   getCenter(): Vec2;
+  /** The zoom: meters per CSS pixel. */
+  getMetersPerPixel(): number;
   update(dtSec: number): void; // call once per frame while active
   dispose(): void;
 }
@@ -143,7 +146,7 @@ export function createDesignView(
     const p = local(e);
     const press = clicks.up(e.pointerId, p.x, p.y);
     lastDrag = null;
-    if (press?.result === 'click' && press.button === 0) handlers.onClick(ground(p.x, p.y));
+    if (press?.result === 'click' && press.button === 0) handlers.onClick(ground(p.x, p.y), mpp);
   };
   const onPointerCancel = () => {
     clicks.cancel();
@@ -224,10 +227,10 @@ export function createDesignView(
   const sendMove = () => {
     if (!cursor || lastDrag) return;
     const at = ground(cursor.x, cursor.y);
-    const key = `${at.x},${at.z}`;
+    const key = `${at.x},${at.z},${mpp}`;
     if (key === sentCursor) return;
     sentCursor = key;
-    handlers.onMove(at);
+    handlers.onMove(at, mpp);
   };
 
   const updateCamera = () => {
@@ -281,6 +284,7 @@ export function createDesignView(
       scaleEl.hidden = true;
     },
     getCenter: () => ({ x: center.x, z: center.z }),
+    getMetersPerPixel: () => mpp,
     update(dt) {
       if (!active) return;
       applyKeys(dt);

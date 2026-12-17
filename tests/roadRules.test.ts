@@ -1,0 +1,101 @@
+// Plan rules for roads and gates (GDD 4.3 and 4.5) on the small test map:
+// land is the square x 0..2000, z -2000..0, the sea is east of it.
+import { describe, expect, it } from 'vitest';
+import rules from '../src/data/rules.json';
+import { checkPlan, shapeCost, type PlanItem } from '../src/shared/plan';
+import { COAST_MAP } from '../src/shared/testing/coastMap';
+import type {
+  GateShape,
+  RoadShape,
+  Structure,
+  StructureShape,
+  YardBlockShape,
+} from '../src/shared/types';
+
+/** An east-west road. */
+const road = (x: number, z: number, lengthM = 200, widthM = 10, oneWay = false): RoadShape => ({
+  type: 'road',
+  center: { x, z },
+  rotation: 0,
+  lengthM,
+  widthM,
+  oneWay,
+});
+const gate = (x: number, z: number, rotation = 0): GateShape => ({
+  type: 'gate',
+  center: { x, z },
+  rotation,
+  lengthM: rules.gate.lengthM,
+  widthM: rules.gate.widthM,
+});
+const yard: YardBlockShape = {
+  type: 'yardBlock',
+  center: { x: 1000, z: -1000 },
+  rotation: 0,
+  lengthM: 200,
+  widthM: 40,
+  use: 'import',
+};
+
+let key = 0;
+const build = (shape: StructureShape): PlanItem => ({ key: ++key, action: 'build', shape });
+const reasons = (shapes: StructureShape[], structures: Structure[] = []) =>
+  checkPlan(
+    { items: shapes.map(build) },
+    { money: 1e12, structures, map: COAST_MAP, rules },
+  ).issues.map((i) => i.reason);
+
+describe('road rules', () => {
+  it('accepts a road on land and prices it by area', () => {
+    expect(reasons([road(500, -500)])).toEqual([]);
+    expect(shapeCost(road(500, -500), rules.buildCost)).toBe(200 * 10 * rules.buildCost.roadPerM2);
+  });
+
+  it('rejects a road too narrow or too wide', () => {
+    const msg = `Lebar jalan harus ${rules.road.minWidthM} sampai ${rules.road.maxWidthM} m.`;
+    expect(reasons([road(500, -500, 200, rules.road.minWidthM - 1)])).toEqual([msg]);
+    expect(reasons([road(500, -900, 200, rules.road.maxWidthM + 1)])).toEqual([msg]);
+  });
+
+  it('rejects a road that reaches over the sea', () => {
+    expect(reasons([road(1950, -500)])).toEqual(['Jalan harus seluruhnya di atas daratan.']);
+  });
+
+  it('rejects a road without a known direction', () => {
+    const odd = { ...road(500, -500), oneWay: 'yes' } as unknown as RoadShape;
+    expect(reasons([odd])).toEqual(['Arah jalan tidak dikenal.']);
+  });
+
+  it('lets roads cross and join each other and gates', () => {
+    const crossing: RoadShape = { ...road(500, -500), rotation: Math.PI / 2 };
+    expect(reasons([road(500, -500), crossing, gate(600, -500)])).toEqual([]);
+  });
+
+  it('rejects a road over a yard block, but a road along its edge is fine', () => {
+    const built: Structure = { id: 9, ...yard };
+    expect(reasons([road(1000, -1000)], [built])).toEqual([
+      'Tumpang tindih dengan bangunan yang sudah ada.',
+    ]);
+    expect(reasons([road(1000, -1025)], [built])).toEqual([]); // touches the south edge
+  });
+});
+
+describe('gate rules', () => {
+  it('accepts a gate of the size in rules.json, turned any way', () => {
+    expect(reasons([gate(500, -500, 0.7)])).toEqual([]);
+  });
+
+  it('rejects a gate of another size', () => {
+    const big = { ...gate(500, -500), lengthM: rules.gate.lengthM + 5 };
+    expect(reasons([big])).toEqual([
+      `Ukuran gate harus ${rules.gate.lengthM} × ${rules.gate.widthM} m.`,
+    ]);
+  });
+
+  it('rejects a gate over the sea or over another gate', () => {
+    expect(reasons([gate(1995, -500)])).toEqual(['Gate harus seluruhnya di atas daratan.']);
+    expect(reasons([gate(500, -500), gate(510, -500)])).toEqual([
+      'Tumpang tindih dengan objek lain di rencana ini.',
+    ]);
+  });
+});

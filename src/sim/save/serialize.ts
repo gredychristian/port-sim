@@ -1,7 +1,7 @@
 // Save and load the World as JSON (docs/architecture.md section 10).
 //
 // A save holds data only. Things that can be computed again (road graph,
-// route cache, meshes) are rebuilt after load.
+// path warnings, yard blocks, route cache, meshes) are rebuilt after load.
 //
 // For now the save holds what World already has: clock, seed, RNG state,
 // speed, ID counter, money, reputation, and structures. Later tasks add
@@ -11,6 +11,7 @@
 import type { Speed } from '../../shared/protocol';
 import type { ContainerFlow, GameMode, Structure, StructureType } from '../../shared/types';
 import { yardBlocksOf } from '../build';
+import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
 import { Rng } from '../rng';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
@@ -18,7 +19,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -36,7 +37,7 @@ export interface SaveData {
   nextId: number;
   economy: { money: number };
   reputation: { value: number };
-  structures: Structure[]; // since version 2; yard blocks since version 3
+  structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -78,6 +79,8 @@ export function loadWorld(json: string): World {
   w.reputation = data.reputation.value;
   w.structures = data.structures;
   w.yardBlocks = yardBlocksOf(w.structures);
+  rebuildRoadGraph(w);
+  updatePathWarnings(w, { events: false });
   return w;
 }
 
@@ -107,8 +110,15 @@ export function parseSave(json: string): SaveData {
 const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
 // Every structure is a rectangle with these fields; only the type differs,
-// and a yard block also has its use.
-const STRUCTURE_TYPES: readonly StructureType[] = ['testBox', 'quay', 'trestle', 'yardBlock'];
+// a yard block also has its use, and a road whether it is one-way.
+const STRUCTURE_TYPES: readonly StructureType[] = [
+  'testBox',
+  'quay',
+  'trestle',
+  'yardBlock',
+  'road',
+  'gate',
+];
 const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** Checks every field of a version SAVE_VERSION save. */
@@ -172,9 +182,20 @@ function checkStructure(v: unknown, field: string): Structure {
     lengthM: positive(v.lengthM, '.lengthM'),
     widthM: positive(v.widthM, '.widthM'),
   };
-  if (type !== 'yardBlock') return { id, type, ...rect };
-  const use = YARD_USES.includes(v.use as ContainerFlow) ? (v.use as ContainerFlow) : bad('.use');
-  return { id, type, ...rect, use };
+  switch (type) {
+    case 'yardBlock': {
+      const use = YARD_USES.includes(v.use as ContainerFlow)
+        ? (v.use as ContainerFlow)
+        : bad('.use');
+      return { id, type, ...rect, use };
+    }
+    case 'road': {
+      const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');
+      return { id, type, ...rect, oneWay };
+    }
+    default:
+      return { id, type, ...rect };
+  }
 }
 
 function isObject(v: unknown): v is RawSave {
