@@ -4,7 +4,8 @@
 // A ship waiting at the anchorage has the "Kirim tugboat" button
 // (dispatchTug, GDD 3.4.4); when the sim refuses, the reason is shown.
 // A carrier bringing bought equipment needs no tugboat: the panel shows
-// what it still has on board instead.
+// what it still has on board instead. From berthing on, the panel shows
+// the KPI of the visit (GDD 5.4): berth time, moves, moves per hour per crane.
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
@@ -42,7 +43,8 @@ function statusText(s: ShipView): string {
       return 'Ditarik tugboat ke dermaga';
     case 'berthed':
       if (s.tugComing) return 'Tugboat datang untuk mengantar keluar';
-      return s.imports > 0 ? 'Sandar, sedang dibongkar' : 'Sandar di dermaga';
+      if (s.imports > 0) return 'Sandar, sedang dibongkar';
+      return s.exports > 0 ? 'Sandar, sedang dimuat' : 'Sandar di dermaga';
     case 'departing':
       if (s.leftAngry) return 'Pergi ke pelabuhan lain (terlalu lama menunggu)';
       return s.tugComing ? 'Diantar tugboat keluar' : 'Berangkat';
@@ -138,14 +140,33 @@ export function ShipPanel() {
           <>
             <dt>Container bongkar</dt>
             <dd>{ship.imports > 0 ? `${ship.imports} di kapal` : 'Selesai'}</dd>
+            <dt>Container muat</dt>
+            <dd>{ship.exports > 0 ? `${ship.exports} belum dimuat` : 'Selesai'}</dd>
           </>
         )}
-        {ship.state === 'berthed' && ship.imports === 0 && !ship.cargo && !ship.tugComing && (
+        {ship.kpi && (
           <>
-            <dt>Keluar</dt>
-            <dd>menunggu tugboat</dd>
+            <dt>Berth time</dt>
+            <dd>{formatDuration(ship.kpi.berthS)}</dd>
+            <dt>Moves</dt>
+            <dd>
+              {ship.kpi.discharged + ship.kpi.loaded} ({ship.kpi.discharged} bongkar,{' '}
+              {ship.kpi.loaded} muat)
+            </dd>
+            <dt>Moves per jam per crane</dt>
+            <dd>{ship.kpi.craneRate === null ? '-' : ship.kpi.craneRate.toFixed(1)}</dd>
           </>
         )}
+        {ship.state === 'berthed' &&
+          ship.imports === 0 &&
+          ship.exports === 0 &&
+          !ship.cargo &&
+          !ship.tugComing && (
+            <>
+              <dt>Keluar</dt>
+              <dd>menunggu tugboat</dd>
+            </>
+          )}
       </dl>
       {ship.workHeld && <div className="ship-panel-warning">{ship.workHeld}</div>}
       {canDispatch && (

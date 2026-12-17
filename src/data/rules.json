@@ -1,5 +1,5 @@
 {
-  "version": 13,
+  "version": 14,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "startingMoney": 100000000,
@@ -44,6 +44,10 @@
     "weight40T": { "min": 6, "max": 28 },
     "dwellH": { "min": 6, "max": 48 }
   },
-  "jobs": { "unitGapM": 4, "retryS": 30 },
+  "exports": {
+    "debugShipTeu": 40,
+    "debugArriveH": { "min": 0, "max": 2 }
+  },
+  "jobs": { "unitGapM": 4, "retryS": 30, "loadsPerCrane": 2 },
   "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 }
 }

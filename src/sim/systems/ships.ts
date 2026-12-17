@@ -29,6 +29,7 @@ import type {
 import { knotsToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
 import shipsJson from '../../data/ships.json';
+import { craneRate } from '../kpi';
 import type { World } from '../world';
 
 const rules: RulesData = rulesJson;
@@ -242,17 +243,31 @@ export function ships(w: World, dt: number): void {
 }
 
 /**
- * The unloading of the ships (systems/jobs.ts shipWork): import containers
- * on board each ship, and why a berthed ship's unloading is held up.
+ * The work of the ships (systems/jobs.ts shipWork): import containers on
+ * board each ship, export containers still to go on board, and why a
+ * berthed ship's work is held up.
  */
 export interface ShipWork {
   onBoard: ReadonlyMap<number, number>;
+  exports: ReadonlyMap<number, number>;
   held(ship: Ship): string | null;
+}
+
+/** KPI of a ship's visit so far (GDD 5.4), or null before it berthed. */
+function visitKpi(w: World, s: Ship): ShipView['kpi'] {
+  if (!s.tally) return null;
+  const visit = s.berthedSince === undefined ? w.visits.find((v) => v.shipId === s.id) : undefined;
+  return {
+    berthS: visit ? visit.berthS : w.gameTime - (s.berthedSince ?? w.gameTime),
+    discharged: s.tally.discharged,
+    loaded: s.tally.loaded,
+    craneRate: craneRate(s.tally.cranes),
+  };
 }
 
 /** Ships for the snapshot and FullState. */
 export function shipViews(w: World, work: ShipWork): ShipView[] {
-  const onBoard = work.onBoard;
+  const { onBoard, exports } = work;
   return w.ships.map((s) => ({
     id: s.id,
     classId: s.classId,
@@ -272,7 +287,12 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
     waitedS: s.waitedS ?? null,
     berthId: s.berthId ?? null,
     imports: onBoard.get(s.id) ?? 0,
-    workHeld: s.state === 'berthed' && (onBoard.get(s.id) ?? 0) > 0 ? work.held(s) : null,
+    exports: exports.get(s.id) ?? 0,
+    workHeld:
+      s.state === 'berthed' && (onBoard.get(s.id) ?? 0) + (exports.get(s.id) ?? 0) > 0
+        ? work.held(s)
+        : null,
     cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
+    kpi: visitKpi(w, s),
   }));
 }

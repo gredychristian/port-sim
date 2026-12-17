@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import rules from '../../data/rules.json';
+import { bookExports } from '../cargo';
 import { applyCommand } from '../commands';
 import {
   GATE,
@@ -6,11 +8,14 @@ import {
   addUnit,
   berthedShip,
   equippedTerminal,
+  exportTerminal,
+  fetchShip,
+  incomingShip,
   runTo,
   runUntil,
   terminal,
 } from '../testing/terminal';
-import { dischargeHeld } from './jobs';
+import { workHeld } from './jobs';
 
 describe('job queue', () => {
   it('gives the job to the free truck nearest to the quay', () => {
@@ -62,18 +67,18 @@ describe('job queue', () => {
   it('holds the unloading, with the reason, until there is equipment', () => {
     const { w, quayId, yardId } = terminal();
     const ship = berthedShip(w, 4);
-    expect(dischargeHeld(w, ship)).toBe('Belum ada HMC yang ditugaskan di dermaga ini.');
+    expect(workHeld(w, ship)).toBe('Belum ada HMC yang ditugaskan di dermaga ini.');
     addUnit(w, 'hmc-lhm-420', QUAY.center, { at: 'quay', quayId });
-    expect(dischargeHeld(w, ship)).toBe('Belum ada truk terminal yang ditugaskan ke pool.');
+    expect(workHeld(w, ship)).toBe('Belum ada truk terminal yang ditugaskan ke pool.');
     const truck = addUnit(w, 'terminal-truck', GATE.center, { at: 'pool' });
-    expect(dischargeHeld(w, ship)).toContain('Belum ada container yard impor');
+    expect(workHeld(w, ship)).toContain('Belum ada container yard impor');
     runTo(w, w.gameTime + 600);
     expect(w.jobs.every((j) => j.craneId === undefined)).toBe(true);
     expect(truck.state).toBe('idle');
     expect(ship.state).toBe('berthed'); // it does not leave with containers on board
 
     addUnit(w, 'reach-stacker-45', { x: 1000, z: -1025 }, { at: 'yard', blockId: yardId });
-    expect(dischargeHeld(w, ship)).toBeNull();
+    expect(workHeld(w, ship)).toBeNull();
     runUntil(w, () => truck.state === 'working');
   });
 
@@ -86,5 +91,31 @@ describe('job queue', () => {
       ok: false,
       reason: 'Alat ini sedang bekerja. Tunggu sampai tugasnya selesai.',
     });
+  });
+
+  it('gives each crane at most loadsPerCrane loads, each with its own truck and place on board', () => {
+    const { w, hmc } = exportTerminal(6);
+    const ship = incomingShip(w, 0);
+    bookExports(w, ship, 12, w.gameTime, w.gameTime + 300);
+    // All in the yard first, so the cranes have plenty to choose from.
+    runUntil(w, () => !w.jobs.some((j) => j.kind === 'receive'), 100_000);
+    fetchShip(w, ship);
+    runUntil(w, () => w.jobs.some((j) => j.kind === 'load' && j.craneId !== undefined));
+    let most = 0;
+    runUntil(
+      w,
+      () => {
+        const started = w.jobs.filter((j) => j.kind === 'load' && j.craneId !== undefined);
+        most = Math.max(most, started.length);
+        expect(started.every((j) => j.craneId === hmc.id)).toBe(true);
+        const trucks = started.filter((j) => j.truckId !== undefined).map((j) => j.truckId);
+        expect(new Set(trucks).size).toBe(trucks.length);
+        const places = started.map((j) => `${j.toShip!.bay}:${j.toShip!.row}`);
+        expect(new Set(places).size).toBe(places.length);
+        return ship.tugId !== undefined;
+      },
+      400_000,
+    );
+    expect(most).toBe(rules.jobs.loadsPerCrane);
   });
 });

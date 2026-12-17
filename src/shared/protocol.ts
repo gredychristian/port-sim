@@ -113,13 +113,27 @@ export interface ShipView {
   berthId: number | null; // the quay it is towed to or lies at
   /** Import containers still on board (discharged when berthed, systems/jobs.ts). */
   imports: number;
+  /** Export containers still to go on board: at their shippers, in the yard, or on their way (Task 19). */
+  exports: number;
   /**
-   * Berthed with containers still on board: why the unloading cannot go on
-   * (no HMC at the quay, no truck, no yard room). null = nothing holds it.
+   * Berthed with containers still to take off or put on board: why the
+   * work cannot go on (no HMC at the quay, no truck, no yard room, exports
+   * not in yet). null = nothing holds it.
    */
   workHeld: string | null;
   /** A carrier bringing bought equipment: what is still on board. null = an ordinary ship. */
   cargo: { equipmentId: string; count: number } | null;
+  /** KPI of this visit (GDD 5.4, sim/kpi.ts), from berthing on. null = not berthed yet. */
+  kpi: ShipVisitKpi | null;
+}
+
+/** KPI of one ship visit so far: berth time, moves, and moves per hour per crane. */
+export interface ShipVisitKpi {
+  berthS: number; // at the quay so far (the whole berth time once it left)
+  discharged: number;
+  loaded: number;
+  /** All the cranes' moves for it / all their working hours. null = no crane worked yet. */
+  craneRate: number | null;
 }
 
 /** One unit of the player's equipment, for the equipment screen and the unit panel. */

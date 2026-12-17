@@ -27,6 +27,7 @@ export type ContainerLoc =
   | { at: 'yard'; blockId: number; bay: number; row: number; tier: number }
   | { at: 'unit'; unitId: number } // being lifted by a crane or carried by a truck
   | { at: 'gateTruck'; truckId: number } // external truck of the cargo owner
+  | { at: 'outside' } // export, still at its shipper: its truck has not come in yet (Task 19)
   | { at: 'gone' }; // has left the terminal (removed on cleanup)
 
 export interface Container {
@@ -80,6 +81,39 @@ export interface Ship {
    * needs no tugboat and has no wait limit (systems/deliveries.ts).
    */
   cargo?: ShipCargo;
+  /** The work at the quay so far (KPI, GDD 5.4): set when it berths (systems/tugs.ts). */
+  tally?: ShipTally;
+}
+
+/** Moves of one crane for one ship, and the time it worked for it (KPI, GDD 5.4.1). */
+export interface CraneTally {
+  unitId: number;
+  moves: number;
+  workS: number; // game seconds the crane had a job for this ship
+}
+
+/** The work for one ship at the quay (sim/kpi.ts). */
+export interface ShipTally {
+  discharged: number; // containers taken off
+  loaded: number; // containers put on board
+  cranes: CraneTally[]; // in the order they first worked for it
+}
+
+/**
+ * One finished ship visit, recorded when the tugboat pulls the ship off
+ * the quay (KPI, GDD 5.4, sim/kpi.ts). Saved as `visits`.
+ */
+export interface ShipVisit {
+  shipId: number;
+  name: string;
+  lineId: string;
+  contractId: number;
+  waitedS: number; // waiting time: at anchor until a tugboat took it
+  berthS: number; // berth time: from tying up until the tugboat pulled it off
+  discharged: number;
+  loaded: number;
+  cranes: CraneTally[];
+  leftBerthAt: number; // gameTime
 }
 
 /** Equipment on board a carrier. */
@@ -142,18 +176,24 @@ export interface EquipmentOrder {
 /**
  * What a job does with its container (GDD 3.6.3, systems/jobs.ts):
  * discharge = from a berthed ship to a stack in an import yard block;
- * pickup = from the yard onto the cargo owner's truck, out through the gate.
+ * pickup = from the yard onto the cargo owner's truck, out through the gate;
+ * receive = an export container comes in on its shipper's truck, through
+ *   the gate, to a stack in an export yard block (Task 19);
+ * load = from the yard onto the ship it is booked on (Task 19).
  */
-export type JobKind = 'discharge' | 'pickup';
+export type JobKind = 'discharge' | 'pickup' | 'receive' | 'load';
 
 /**
  * Where a job is:
- * quay = an HMC takes the container off the ship; a terminal truck comes under it;
+ * quay = an HMC takes the container off the ship; a terminal truck comes under it.
+ *   load: the truck brings it to the HMC, which puts it on board;
  * toYard = on the terminal truck, driving to the yard block;
  * yard = the truck stands in the block's drive lane; yard equipment lifts;
- * waiting = in the yard until the cargo owner's truck sets off (startAt);
- * toBlock = that truck drives in through the gate to the block;
- * out = on that truck, driving out through the gate.
+ * waiting = in the yard until the cargo owner's truck sets off (startAt).
+ *   receive: at its shipper until the truck sets off (startAt);
+ *   load: in the yard until its ship is berthed and unloaded;
+ * toBlock = that truck drives in through the gate to the block (load: a terminal truck);
+ * out = on that truck, driving out through the gate (receive: the empty truck).
  */
 export type JobStage = 'quay' | 'toYard' | 'yard' | 'waiting' | 'toBlock' | 'out';
 
@@ -164,26 +204,33 @@ export interface YardStack {
   row: number;
 }
 
+/** One stack on board a ship: a bay (20 ft bays from the bow) and a row. */
+export interface ShipStack {
+  bay: number;
+  row: number;
+}
+
 /** One container move in the job queue (runtime state, saved). */
 export interface Job {
   id: number;
   kind: JobKind;
   containerId: number;
   stage: JobStage;
-  shipId?: number; // discharge: the ship it comes off
-  craneId?: number; // discharge: the HMC
-  /** discharge: the terminal truck (a unit); pickup: the cargo owner's truck (a vehicle id). */
+  shipId?: number; // discharge: the ship it comes off; receive, load: the ship it goes on
+  craneId?: number; // discharge, load: the HMC
+  /** discharge, load: the terminal truck (a unit); pickup, receive: the cargo owner's truck (a vehicle id). */
   truckId?: number;
   /** The truck stands at its service spot (under the crane, in the block's drive lane). */
   truckParked?: boolean;
-  /** pickup: where the cargo owner's truck is (it is not a unit), and its heading. */
+  /** pickup, receive: where the cargo owner's truck is (it is not a unit), and its heading. */
   truckPos?: Vec2;
   truckHeading?: number;
-  passedGate?: boolean; // pickup: the cargo owner's truck went through the gate this way
+  passedGate?: boolean; // pickup, receive: the cargo owner's truck went through the gate this way
   yardUnitId?: number; // the RTG or reach stacker
-  to?: YardStack; // discharge: the stack it goes to, kept for it
-  rehandleTo?: YardStack; // pickup: a container on top of it is moved here first
-  startAt?: number; // pickup: gameTime the cargo owner's truck sets off
+  to?: YardStack; // discharge, receive: the stack it goes to, kept for it
+  rehandleTo?: YardStack; // pickup, load: a container on top of it is moved here first
+  toShip?: ShipStack; // load: where on board it goes, kept for it (the tier is the top then)
+  startAt?: number; // pickup, receive: gameTime the cargo owner's truck sets off
   liftUntil?: number; // gameTime the crane or yard machine finishes its lift
 }
 
@@ -248,6 +295,7 @@ export interface RulesData {
   tugs: TugRules;
   deliveries: DeliveryRules;
   imports: ImportRules;
+  exports: ExportRules;
   jobs: JobRules;
   gateTrucks: GateTruckRules;
 }
@@ -272,6 +320,14 @@ export interface ImportRules {
   dwellH: NumberRange;
 }
 
+/** Export containers (GDD 3.3, rules.json exports). Size, weight, high cube as for imports. */
+export interface ExportRules {
+  /** TEU booked on a dev ship (devSpawnShip), until contracts set the numbers (Task 21). */
+  debugShipTeu: number;
+  /** Game hours after a dev ship is spawned that each shipper's truck comes in (random). */
+  debugArriveH: NumberRange;
+}
+
 /** The job queue (GDD 3.6.3, rules.json jobs). */
 export interface JobRules {
   /**
@@ -281,6 +337,11 @@ export interface JobRules {
   unitGapM: number;
   /** A vehicle with no route tries again this often (game seconds). */
   retryS: number;
+  /**
+   * Containers being brought to one crane for loading at once (each on
+   * its own terminal truck): one at the crane, the others on their way.
+   */
+  loadsPerCrane: number;
 }
 
 /** The cargo owners' trucks that come through the gate (rules.json gateTrucks). */

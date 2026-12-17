@@ -1,7 +1,6 @@
 // System: the container yard at work (GDD 4.3, docs/architecture.md
-// section 9.3, Task 18): RTGs and reach stackers stack containers in the
-// yard blocks they are posted to, and lift them onto the cargo owners'
-// trucks.
+// section 9.3, Tasks 18 and 19): RTGs and reach stackers stack containers
+// in the yard blocks they are posted to, and lift them onto trucks.
 //
 // Stacking rules (GDD 4.3), checked when a stack is chosen and again when
 // the container is put down:
@@ -24,8 +23,13 @@
 // - discharge: lifts the container off the terminal truck (the truck is
 //   free again) and puts it on the stack. The container now waits for
 //   its owner: a pickup job, due after rules.json imports.dwellH.
+// - receive (export): lifts the container off its shipper's truck and puts
+//   it on the stack; then the empty truck drives out (stage out). The
+//   container now waits for its ship: a load job.
 // - pickup: moves the containers above it away, lifts it, and puts it on
 //   the cargo owner's truck, which drives out (stage out).
+// - load: the same, onto a terminal truck, which drives to the crane at
+//   the quay (stage quay, systems/cranes.ts).
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import {
@@ -37,6 +41,7 @@ import {
 import { SECONDS_PER_HOUR } from '../../shared/time';
 import type {
   Container,
+  ContainerFlow,
   ContainerSize,
   Job,
   RulesData,
@@ -169,24 +174,30 @@ export function stackIn(
   return best?.stack ?? null;
 }
 
-/** Import blocks trucks can reach, with yard machines posted, nearest to p first. */
-export function importBlocks(w: World, p: Vec2): YardShape[] {
-  const warned = new Set(w.pathWarnings.map((x) => x.targetId));
+/** True when trucks can reach the block and a yard machine is posted there. */
+export function blockWorks(w: World, blockId: number): boolean {
+  return !w.pathWarnings.some((x) => x.targetId === blockId) && machinesIn(w, blockId).length > 0;
+}
+
+/** Blocks of a use (import or export) that work (blockWorks), nearest to p first. */
+export function blocksFor(w: World, use: ContainerFlow, p: Vec2): YardShape[] {
   const d = (s: YardShape) => Math.hypot(s.center.x - p.x, s.center.z - p.z);
   return w.structures
-    .filter(
-      (s): s is YardShape =>
-        s.type === 'yardBlock' &&
-        s.use === 'import' &&
-        !warned.has(s.id) &&
-        machinesIn(w, s.id).length > 0,
-    )
+    .filter((s): s is YardShape => s.type === 'yardBlock' && s.use === use && blockWorks(w, s.id))
     .sort((a, b) => d(a) - d(b) || a.id - b.id);
 }
 
-/** Where an import container coming from p goes: a stack in the nearest import block with room. */
-export function chooseStack(w: World, size: ContainerSize, p: Vec2): YardStack | null {
-  for (const s of importBlocks(w, p)) {
+/**
+ * Where a container coming from p goes: a stack in the nearest block of
+ * the use (import from a ship, export from the gate) with room.
+ */
+export function chooseStack(
+  w: World,
+  size: ContainerSize,
+  p: Vec2,
+  use: ContainerFlow = 'import',
+): YardStack | null {
+  for (const s of blocksFor(w, use, p)) {
     const stack = stackIn(w, s.id, size);
     if (stack) return stack;
   }
@@ -208,7 +219,7 @@ export function laneSpot(w: World, stack: YardStack, size: ContainerSize): Vec2 
 
 /** The stack a job's yard machine works at: where the container goes, or where it stands. */
 export function jobStack(w: World, job: Job): YardStack | null {
-  if (job.kind === 'discharge') return job.to ?? null;
+  if (job.kind === 'discharge' || job.kind === 'receive') return job.to ?? null;
   const c = w.containers.get(job.containerId);
   if (c?.loc.at !== 'yard') return null;
   return { blockId: c.loc.blockId, bay: c.loc.bay, row: c.loc.row };
@@ -260,7 +271,7 @@ function freeMachine(w: World, stack: YardStack, size: ContainerSize): Unit | un
 }
 
 /** The top container of a stack, if any. */
-function topOf(w: World, s: YardStack): Container | undefined {
+export function topOf(w: World, s: YardStack): Container | undefined {
   const list = stacksOf(w, s.blockId).get(key(s.bay, s.row));
   return list?.[list.length - 1];
 }
@@ -277,9 +288,27 @@ function dwellS(w: World): number {
   return Math.round((min + w.rng.next() * (max - min)) * SECONDS_PER_HOUR);
 }
 
-/** The discharge job is done: the container waits in the yard for its owner. */
+/**
+ * The container is on its stack. discharge: done; the container waits for
+ * its owner (a pickup job). receive: the empty truck drives out; the
+ * container waits for its ship (a load job).
+ */
 function stacked(w: World, job: Job, c: Container): void {
   c.arrivedAt = w.gameTime;
+  if (job.kind === 'receive') {
+    delete job.yardUnitId;
+    delete job.truckParked;
+    delete job.passedGate; // out through the gate again
+    job.stage = 'out';
+    w.jobs.push({
+      id: w.nextId++,
+      kind: 'load',
+      containerId: c.id,
+      stage: 'waiting',
+      shipId: job.shipId,
+    });
+    return;
+  }
   w.jobs = w.jobs.filter((j) => j !== job);
   w.jobs.push({
     id: w.nextId++,
@@ -297,14 +326,22 @@ function releaseTruck(w: World, job: Job): void {
   delete job.truckParked;
 }
 
+/** True when the container stands on the truck of its job (a terminal truck, or a cargo owner's). */
+function onJobTruck(job: Job, c: Container): boolean {
+  if (job.truckId === undefined) return false;
+  if (c.loc.at === 'unit') return c.loc.unitId === job.truckId;
+  return c.loc.at === 'gateTruck' && c.loc.truckId === job.truckId;
+}
+
 /** One step of the work at a stack, once the machine stands there. */
 function work(w: World, job: Job, u: Unit, c: Container): void {
   const half = liftS(u);
-  if (job.kind === 'discharge') {
-    if (c.loc.at === 'unit' && c.loc.unitId === job.truckId) {
+  if (job.kind === 'discharge' || job.kind === 'receive') {
+    if (onJobTruck(job, c)) {
       if (lift(w, job, u, half)) {
         moveContainer(w, c, { at: 'unit', unitId: u.id });
-        releaseTruck(w, job);
+        // A terminal truck is free at once; a shipper's truck drives out once it is stacked.
+        if (job.kind === 'discharge') releaseTruck(w, job);
       }
       return;
     }
@@ -328,7 +365,7 @@ function work(w: World, job: Job, u: Unit, c: Container): void {
     }
     return;
   }
-  // pickup
+  // pickup, load
   if (c.loc.at === 'yard') {
     const here: YardStack = { blockId: c.loc.blockId, bay: c.loc.bay, row: c.loc.row };
     if (job.liftUntil === undefined) {
@@ -358,10 +395,16 @@ function work(w: World, job: Job, u: Unit, c: Container): void {
   }
   if (c.loc.at === 'unit' && c.loc.unitId === u.id && job.truckId !== undefined) {
     if (lift(w, job, u, half)) {
-      moveContainer(w, c, { at: 'gateTruck', truckId: job.truckId });
       freeUnit(u);
       delete job.yardUnitId;
       delete job.truckParked;
+      if (job.kind === 'load') {
+        // On the terminal truck, to the crane at the quay.
+        moveContainer(w, c, { at: 'unit', unitId: job.truckId });
+        job.stage = 'quay';
+        return;
+      }
+      moveContainer(w, c, { at: 'gateTruck', truckId: job.truckId });
       delete job.passedGate; // out through the gate again
       job.stage = 'out';
     }

@@ -33,6 +33,10 @@ export const migrations: Record<number, Migration> = {
   // Version 8 (Task 18): containers (on ships, in the yard, on trucks)
   // and the job queue that moves them. Older saves had none.
   7: (s) => ({ ...s, version: 8, containers: [], jobs: [] }),
+  // Version 9 (Task 19): export containers (at their shippers: loc
+  // outside), receive and load jobs, ships' KPI tally, and the KPI of the
+  // finished ship visits. Older saves had none of them.
+  8: (s) => ({ ...s, version: 9, visits: [] }),
 };
 
 /** Runs the migrations from the save's version up to target. */

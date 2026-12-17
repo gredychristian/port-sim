@@ -14,16 +14,34 @@
 // A cargo owner's truck comes the same way, one per step at most, when its
 // pickup job is due (startAt) and no unit came in this step. It is a
 // vehicle only (EXTERNAL_TRUCK_ID), not a unit; the job drives it on.
+// A shipper's truck bringing an export container (a receive job, Task 19)
+// comes the same way, once a stack in an export block has room for it (the
+// stack is kept for it). Finding one costs a search, so receive trucks are
+// looked for every RECEIVE_EVERY_S only.
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import { mapHasCityRoads, reachable, targetNode } from '../../shared/roadGraph';
-import type { EquipmentOrder, GateShape, RulesData, Structure, Unit } from '../../shared/types';
+import type {
+  ContainerSize,
+  EquipmentOrder,
+  GateShape,
+  Job,
+  RulesData,
+  Structure,
+  Unit,
+  YardStack,
+} from '../../shared/types';
 import rulesJson from '../../data/rules.json';
+import { moveContainer } from '../cargo';
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import type { World } from '../world';
 import { dueUnits } from './deliveries';
 import { spawnVehicle } from './vehicles';
+import { chooseStack } from './yard';
+
+/** Shippers' trucks with export containers are looked for this often (game seconds). */
+export const RECEIVE_EVERY_S = 5;
 
 const rules: RulesData = rulesJson;
 
@@ -106,26 +124,51 @@ export function gate(w: World): void {
   order.sent++;
 }
 
-/** The cargo owner's truck of the first pickup that is due comes in from the city. */
+/**
+ * The cargo owner's truck of the first pickup or receive job that is due
+ * (and, for a receive, has a stack to go to) comes in from the city.
+ */
 function ownerTruck(w: World): void {
-  const job = w.jobs.find(
-    (j) => j.stage === 'waiting' && j.startAt !== undefined && j.startAt <= w.gameTime,
-  );
-  if (!job) return;
-  const entry = dealerEntry(w);
-  if (typeof entry === 'string') return;
+  const receiveNow = w.gameTime % RECEIVE_EVERY_S === 0;
+  let entry: DealerEntry | string | null = null;
+  const stacks = new Map<ContainerSize, YardStack | null>();
+  for (const job of w.jobs) {
+    if (job.stage !== 'waiting' || job.startAt === undefined || job.startAt > w.gameTime) continue;
+    if (job.kind !== 'pickup' && !(job.kind === 'receive' && receiveNow)) continue;
+    entry ??= dealerEntry(w);
+    if (typeof entry === 'string') return;
+    if (job.kind === 'pickup') {
+      if (spawnTruck(w, job, entry)) job.stage = 'toBlock';
+      return;
+    }
+    const c = w.containers.get(job.containerId);
+    if (!c) continue;
+    if (!stacks.has(c.size))
+      stacks.set(c.size, chooseStack(w, c.size, entry.gate.center, 'export'));
+    const to = stacks.get(c.size);
+    if (!to) continue; // no room for this size; maybe for the other
+    if (!spawnTruck(w, job, entry)) return;
+    job.to = to;
+    moveContainer(w, c, { at: 'gateTruck', truckId: job.truckId! });
+    job.stage = 'toBlock';
+    return;
+  }
+}
+
+/** Puts the job's truck on the road at the city entry (or in the gate). False when there is no room yet. */
+function spawnTruck(w: World, job: Job, entry: DealerEntry): boolean {
   if (entry.start === null) {
     // It appears right in the gate.
     job.truckId = w.nextId++;
     job.truckPos = { ...entry.gate.center };
     job.truckHeading = entry.gate.rotation;
     job.passedGate = true;
-  } else {
-    const v = spawnVehicle(w, EXTERNAL_TRUCK_ID, entry.start, entry.goal);
-    if (!v) return; // no room on the road yet
-    job.truckId = v.id;
-    job.truckPos = { ...v.pos };
-    job.truckHeading = v.heading;
+    return true;
   }
-  job.stage = 'toBlock';
+  const v = spawnVehicle(w, EXTERNAL_TRUCK_ID, entry.start, entry.goal);
+  if (!v) return false; // no room on the road yet
+  job.truckId = v.id;
+  job.truckPos = { ...v.pos };
+  job.truckHeading = v.heading;
+  return true;
 }

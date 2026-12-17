@@ -5,8 +5,8 @@
 //
 // For now the save holds what World already has: clock, seed, RNG state,
 // speed, ID counter, money, reputation, structures, ships, units (the
-// equipment the player owns), equipment orders, containers, and the job
-// queue. Later tasks add contracts and so on (raise SAVE_VERSION and add a
+// equipment the player owns), equipment orders, containers, the job
+// queue, and the KPI of the finished ship visits. Later tasks add contracts and so on (raise SAVE_VERSION and add a
 // migration when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
@@ -16,6 +16,7 @@ import type {
   Container,
   ContainerFlow,
   ContainerLoc,
+  CraneTally,
   EquipmentOrder,
   GameMode,
   Job,
@@ -23,6 +24,7 @@ import type {
   JobStage,
   Ship,
   ShipState,
+  ShipVisit,
   Structure,
   StructureType,
   TugTask,
@@ -41,7 +43,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -65,6 +67,7 @@ export interface SaveData {
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8
   jobs: Job[]; // since version 8
+  visits: ShipVisit[]; // since version 9
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -93,6 +96,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     orders: w.orders.map((o, i) => checkOrder(o, `orders[${i}]`)),
     containers: [...w.containers.values()].map((c, i) => checkContainer(c, `containers[${i}]`)),
     jobs: w.jobs.map((j, i) => checkJob(j, `jobs[${i}]`)),
+    visits: w.visits.map((v, i) => checkVisit(v, `visits[${i}]`)),
   };
 }
 
@@ -118,6 +122,7 @@ export function loadWorld(json: string): World {
   w.orders = data.orders;
   w.containers = new Map(data.containers.map((c) => [c.id, c]));
   w.jobs = data.jobs;
+  w.visits = data.visits;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -209,6 +214,47 @@ function check(s: RawSave): SaveData {
       ? s.containers.map((v, i) => checkContainer(v, `containers[${i}]`))
       : bad('containers'),
     jobs: Array.isArray(s.jobs) ? s.jobs.map((v, i) => checkJob(v, `jobs[${i}]`)) : bad('jobs'),
+    visits: Array.isArray(s.visits)
+      ? s.visits.map((v, i) => checkVisit(v, `visits[${i}]`))
+      : bad('visits'),
+  };
+}
+
+/** Checks the crane tallies of a ship or a visit. */
+function checkCranes(v: unknown, bad: (name: string) => never, name: string): CraneTally[] {
+  if (!Array.isArray(v)) return bad(name);
+  return v.map((c, i) => {
+    const t = isObject(c) ? c : bad(`${name}[${i}]`);
+    const n = (x: unknown, f: string, min: number): number =>
+      isWholeNumber(x) && x >= min ? x : bad(`${name}[${i}].${f}`);
+    return {
+      unitId: n(t.unitId, 'unitId', 1),
+      moves: n(t.moves, 'moves', 0),
+      workS: n(t.workS, 'workS', 0),
+    };
+  });
+}
+
+/** Checks one saved ship visit (KPI) and copies its known fields. */
+function checkVisit(v: unknown, field: string): ShipVisit {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const text = (n: unknown, name: string): string => (typeof n === 'string' ? n : bad(name));
+  return {
+    shipId: whole(v.shipId, '.shipId', 1),
+    name: text(v.name, '.name'),
+    lineId: text(v.lineId, '.lineId'),
+    contractId: whole(v.contractId, '.contractId', 0),
+    waitedS: whole(v.waitedS, '.waitedS', 0),
+    berthS: whole(v.berthS, '.berthS', 0),
+    discharged: whole(v.discharged, '.discharged', 0),
+    loaded: whole(v.loaded, '.loaded', 0),
+    cranes: checkCranes(v.cranes, bad, '.cranes'),
+    leftBerthAt: whole(v.leftBerthAt, '.leftBerthAt', 0),
   };
 }
 
@@ -265,6 +311,8 @@ function checkLoc(v: unknown, bad: (name: string) => never): ContainerLoc {
       return { at: 'unit', unitId: n(l.unitId, 'unitId', 1) };
     case 'gateTruck':
       return { at: 'gateTruck', truckId: n(l.truckId, 'truckId', 1) };
+    case 'outside':
+      return { at: 'outside' };
     case 'gone':
       return { at: 'gone' };
     default:
@@ -272,7 +320,7 @@ function checkLoc(v: unknown, bad: (name: string) => never): ContainerLoc {
   }
 }
 
-const JOB_KINDS: readonly JobKind[] = ['discharge', 'pickup'];
+const JOB_KINDS: readonly JobKind[] = ['discharge', 'pickup', 'receive', 'load'];
 const JOB_STAGES: readonly JobStage[] = ['quay', 'toYard', 'yard', 'waiting', 'toBlock', 'out'];
 
 /** Checks one saved job and copies its known fields. */
@@ -314,6 +362,10 @@ function checkJob(v: unknown, field: string): Job {
   if (v.yardUnitId !== undefined) job.yardUnitId = whole(v.yardUnitId, '.yardUnitId', 1);
   if (v.to !== undefined) job.to = stack(v.to, '.to');
   if (v.rehandleTo !== undefined) job.rehandleTo = stack(v.rehandleTo, '.rehandleTo');
+  if (v.toShip !== undefined) {
+    const t = isObject(v.toShip) ? v.toShip : bad('.toShip');
+    job.toShip = { bay: whole(t.bay, '.toShip.bay', 0), row: whole(t.row, '.toShip.row', 0) };
+  }
   if (v.startAt !== undefined) job.startAt = whole(v.startAt, '.startAt', 0);
   if (v.liftUntil !== undefined) job.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
   return job;
@@ -432,6 +484,14 @@ function checkShip(v: unknown, field: string): Ship {
       count: whole(c.count, '.cargo.count', 0),
       unloaded: whole(c.unloaded, '.cargo.unloaded', 0),
       boughtAt: whole(c.boughtAt, '.cargo.boughtAt', 0),
+    };
+  }
+  if (v.tally !== undefined) {
+    const t = isObject(v.tally) ? v.tally : bad('.tally');
+    ship.tally = {
+      discharged: whole(t.discharged, '.tally.discharged', 0),
+      loaded: whole(t.loaded, '.tally.loaded', 0),
+      cranes: checkCranes(t.cranes, bad, '.tally.cranes'),
     };
   }
   return ship;

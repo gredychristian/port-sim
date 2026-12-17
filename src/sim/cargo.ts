@@ -1,4 +1,5 @@
-// Import containers on board a ship (GDD 3.3 and 3.7, Task 18).
+// Import containers on board a ship (GDD 3.3 and 3.7, Task 18), and
+// export containers booked on it (Task 19).
 //
 // A ship coming in brings import containers. Until contracts set the
 // numbers (Task 21), a dev ship gets rules.json imports.debugShipTeu TEU.
@@ -12,17 +13,32 @@
 // weights, and codes are random through w.rng, so the same seed gives the
 // same ship.
 //
+// Export containers (Task 19): a ship is booked with about teu TEU of them
+// (rules.json exports.debugShipTeu for a dev ship, until contracts set the
+// numbers in Task 21), sizes, weights, and codes picked the same way. Each
+// waits at its shipper (loc outside) with a receive job: its truck comes in
+// through the gate at a random time in a window before the ship comes
+// (systems/gate.ts). Once in the yard, a load job takes it on board.
+//
+// Stowage plan for loading (simple and automatic, GDD 3.7.2): a container
+// goes on the lowest stack on board that takes its size (one size per
+// stack, as above; containers on their way there count), so none floats
+// and the ship fills tier by tier.
+//
 // Also here: moving containers (the change goes to the main thread), and
 // the discharge jobs of a ship that just berthed.
+import { SECONDS_PER_HOUR } from '../shared/time';
 import { CONTAINER_LENGTH_M, YARD_GAP_M } from '../shared/geometry';
 import type {
   Container,
+  ContainerFlow,
   ContainerLoc,
   ContainerSize,
   NumberRange,
   RulesData,
   Ship,
   ShipClass,
+  ShipStack,
   ShippingLinesData,
 } from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
@@ -78,12 +94,19 @@ export function queueDischarge(w: World, ship: Ship): void {
 
 /**
  * Ships with containers still to come off (on board, or in a crane's
- * hands). A ship leaves only when it has none (systems/tugs.ts).
+ * hands), or export containers still to go on board (at their shipper, on
+ * their way in, in the yard, or on their way to the ship). A ship leaves
+ * only when it has none (systems/tugs.ts).
  */
 export function shipsAtWork(w: World): Set<number> {
   const out = new Set<number>();
   for (const j of w.jobs) {
-    if (j.kind === 'discharge' && j.stage === 'quay' && j.shipId !== undefined) out.add(j.shipId);
+    if (j.shipId === undefined) continue;
+    const busy =
+      (j.kind === 'discharge' && j.stage === 'quay') ||
+      j.kind === 'load' ||
+      (j.kind === 'receive' && j.stage !== 'out'); // out: the empty truck drives off
+    if (busy) out.add(j.shipId);
   }
   return out;
 }
@@ -102,16 +125,11 @@ interface StowStack {
 }
 
 /**
- * Puts about teu TEU of import containers on board a ship (as many as fit
- * in its grid), and returns them. They join w.containers and are sent to
- * the main thread as added.
+ * Container sizes for about teu TEU (random through w.rng): a 40 ft
+ * container is 2 TEU, so with a TEU share s in 40 ft, a container is
+ * 40 ft with chance s / (2 - s).
  */
-export function loadImports(w: World, ship: Ship, teu: number): Container[] {
-  const cls = shipClassOf(ship.classId);
-  if (!cls || cls.bays < 2 || cls.rows < 1) return [];
-  const tiers = cls.tiersBelow + cls.tiersAbove;
-  // Pick the sizes first: a 40 ft container is 2 TEU, so with a TEU share s
-  // in 40 ft, a container is 40 ft with chance s / (2 - s).
+function pickSizes(w: World, teu: number): ContainerSize[] {
   const share = rules.containerMix.teuShare40ft;
   const p40 = share / (2 - share);
   const sizes: ContainerSize[] = [];
@@ -121,11 +139,51 @@ export function loadImports(w: World, ship: Ship, teu: number): Container[] {
     sizes.push(size);
     left -= size / 20;
   }
+  return sizes;
+}
+
+/**
+ * A new container of the ship's line (code, high cube, and weight random
+ * through w.rng). It joins w.containers and is sent to the main thread as added.
+ */
+function newContainer(
+  w: World,
+  ship: Ship,
+  size: ContainerSize,
+  flow: ContainerFlow,
+  loc: ContainerLoc,
+): Container {
+  const owner = lines.lines.find((l) => l.id === ship.lineId)?.kodePrefix ?? 'XXX';
+  const c: Container = {
+    id: w.nextId++,
+    code: containerCode(`${owner}U`, w.rng.int(0, 1_000_000)),
+    size,
+    highCube: w.rng.next() < rules.imports.highCubeShare,
+    weightT: inRange(w, size === 40 ? rules.imports.weight40T : rules.imports.weight20T),
+    flow,
+    lineId: ship.lineId,
+    contractId: ship.contractId,
+    loc,
+  };
+  w.containers.set(c.id, c);
+  w.containerChanges.push({ type: 'add', container: { ...c, loc: { ...c.loc } } });
+  return c;
+}
+
+/**
+ * Puts about teu TEU of import containers on board a ship (as many as fit
+ * in its grid), and returns them. They join w.containers and are sent to
+ * the main thread as added.
+ */
+export function loadImports(w: World, ship: Ship, teu: number): Container[] {
+  const cls = shipClassOf(ship.classId);
+  if (!cls || cls.bays < 2 || cls.rows < 1) return [];
+  const tiers = cls.tiersBelow + cls.tiersAbove;
+  const sizes = pickSizes(w, teu);
   // Stow them tier by tier, spread along the ship: each container goes on
   // the lowest stack that takes its size (a 20 ft stack is two columns,
   // one per bay), the rows nearest the bow first on a tie. So the cranes
   // find work all along the ship.
-  const owner = lines.lines.find((l) => l.id === ship.lineId)?.kodePrefix ?? 'XXX';
   const pairs = Math.floor(cls.bays / 2);
   const stacks: StowStack[] = Array.from({ length: pairs * cls.rows }, (_, i) => ({
     pair: i % pairs,
@@ -146,20 +204,100 @@ export function loadImports(w: World, ship: Ship, teu: number): Container[] {
     const { stack, half, h } = best;
     stack.size = size;
     stack.heights[half] = h + 1;
-    const c: Container = {
+    const bay = stack.pair * 2 + half;
+    out.push(
+      newContainer(w, ship, size, 'import', {
+        at: 'ship',
+        shipId: ship.id,
+        bay,
+        row: stack.row,
+        tier: h + 1,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
+ * Books about teu TEU of export containers on a ship, and returns them.
+ * They wait at their shippers (loc outside); each gets a receive job whose
+ * truck sets off at a random game time in [fromS, untilS] (systems/gate.ts).
+ */
+export function bookExports(
+  w: World,
+  ship: Ship,
+  teu: number,
+  fromS: number,
+  untilS: number,
+): Container[] {
+  const out: Container[] = [];
+  for (const size of pickSizes(w, teu)) {
+    const c = newContainer(w, ship, size, 'export', { at: 'outside' });
+    w.jobs.push({
       id: w.nextId++,
-      code: containerCode(`${owner}U`, w.rng.int(0, 1_000_000)),
-      size,
-      highCube: w.rng.next() < rules.imports.highCubeShare,
-      weightT: inRange(w, size === 40 ? rules.imports.weight40T : rules.imports.weight20T),
-      flow: 'import',
-      lineId: ship.lineId,
-      contractId: ship.contractId,
-      loc: { at: 'ship', shipId: ship.id, bay: stack.pair * 2 + half, row: stack.row, tier: h + 1 },
-    };
-    w.containers.set(c.id, c);
-    w.containerChanges.push({ type: 'add', container: { ...c, loc: { ...c.loc } } });
+      kind: 'receive',
+      containerId: c.id,
+      stage: 'waiting',
+      shipId: ship.id,
+      startAt: Math.round(fromS + w.rng.next() * (untilS - fromS)),
+    });
     out.push(c);
+  }
+  return out;
+}
+
+/** Game seconds of a window in hours from now (a dev ship's exports: rules.json exports.debugArriveH). */
+export function windowFromNow(w: World, r: NumberRange): [number, number] {
+  return [w.gameTime + r.min * SECONDS_PER_HOUR, w.gameTime + r.max * SECONDS_PER_HOUR];
+}
+
+// ---- Stowage plan for loading ----
+
+/** One place on board where a container of a size may go now, and the height of its column. */
+export interface StowSpot extends ShipStack {
+  height: number; // containers in that column now, those on their way included
+}
+
+/**
+ * Where on board a container of this size may go now: on each stack (bay
+ * pair and row) that holds this size or nothing, the lower of its columns
+ * (a 40 ft container: the stack's first bay), if below the top tier.
+ * Containers on board and those on their way (load jobs with toShip) count.
+ */
+export function stowSpots(w: World, ship: Ship, size: ContainerSize): StowSpot[] {
+  const cls = shipClassOf(ship.classId);
+  if (!cls || cls.bays < 2 || cls.rows < 1) return [];
+  const tiers = cls.tiersBelow + cls.tiersAbove;
+  const pairs = Math.floor(cls.bays / 2);
+  // Per stack: its size, and the height of each of its two bays.
+  const sizes = new Map<number, ContainerSize>();
+  const heights = new Map<number, [number, number]>();
+  const add = (bay: number, row: number, s: ContainerSize) => {
+    const k = Math.floor(bay / 2) * 1000 + row;
+    sizes.set(k, s);
+    const h = heights.get(k) ?? [0, 0];
+    h[bay % 2 === 0 ? 0 : 1] += 1;
+    heights.set(k, h);
+  };
+  for (const c of w.containers.values()) {
+    if (c.loc.at === 'ship' && c.loc.shipId === ship.id) add(c.loc.bay, c.loc.row, c.size);
+  }
+  for (const j of w.jobs) {
+    if (j.kind !== 'load' || j.shipId !== ship.id || !j.toShip) continue;
+    const c = w.containers.get(j.containerId);
+    if (c && c.loc.at !== 'ship') add(j.toShip.bay, j.toShip.row, c.size);
+  }
+  const out: StowSpot[] = [];
+  for (let row = 0; row < cls.rows; row++) {
+    for (let pair = 0; pair < pairs; pair++) {
+      const k = pair * 1000 + row;
+      const s = sizes.get(k);
+      if (s !== undefined && s !== size) continue;
+      const [h0, h1] = heights.get(k) ?? [0, 0];
+      const half = size === 40 || h0 <= h1 ? 0 : 1;
+      const h = half === 0 ? h0 : h1;
+      if (h < tiers) out.push({ bay: pair * 2 + half, row, height: h });
+    }
   }
   return out;
 }

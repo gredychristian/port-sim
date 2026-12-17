@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../data/rules.json';
-import { loadImports } from './cargo';
+import { bookExports, loadImports, shipsAtWork, stowSpots } from './cargo';
 import { shipClassOf, spawnShip } from './systems/ships';
 import { seaWorld } from './testing/terminal';
 import type { World } from './world';
@@ -61,5 +61,59 @@ describe('import containers on board', () => {
     const b = seaWorld();
     const strip = (w: World) => loadImports(w, newShip(w), 50);
     expect(strip(a)).toEqual(strip(b));
+  });
+});
+
+describe('export containers booked on a ship', () => {
+  it('wait at their shippers, each with a receive job due in the window', () => {
+    const w = seaWorld();
+    const ship = newShip(w);
+    const list = bookExports(w, ship, 30, 1000, 4600);
+    expect(list.reduce((n, c) => n + c.size / 20, 0)).toBe(30);
+    expect(list.every((c) => c.flow === 'export' && c.loc.at === 'outside')).toBe(true);
+    expect(list.every((c) => c.lineId === ship.lineId)).toBe(true);
+    expect(w.jobs).toHaveLength(list.length);
+    for (const j of w.jobs) {
+      expect(j).toMatchObject({ kind: 'receive', stage: 'waiting', shipId: ship.id });
+      expect(j.startAt).toBeGreaterThanOrEqual(1000);
+      expect(j.startAt).toBeLessThanOrEqual(4600);
+    }
+    // The ship waits for them.
+    expect(shipsAtWork(w).has(ship.id)).toBe(true);
+  });
+
+  it('stowage: the lowest place first, one size per stack, counting those on their way', () => {
+    const w = seaWorld();
+    const ship = newShip(w);
+    const cls = shipClassOf(ship.classId)!;
+    const empty = stowSpots(w, ship, 40);
+    expect(empty).toHaveLength((cls.bays / 2) * cls.rows);
+    expect(empty.every((s) => s.height === 0 && s.bay % 2 === 0)).toBe(true);
+
+    // A 20 ft container on board at bay 1, row 0: that stack takes no 40 ft.
+    const [c20] = bookExports(w, ship, 1, 0, 0);
+    c20!.loc = { at: 'ship', shipId: ship.id, bay: 1, row: 0, tier: 1 };
+    expect(stowSpots(w, ship, 40).some((s) => s.bay === 0 && s.row === 0)).toBe(false);
+    // A 20 ft goes on the lower column of it: bay 0.
+    expect(stowSpots(w, ship, 20).find((s) => s.row === 0 && s.bay < 2)).toEqual({
+      bay: 0,
+      row: 0,
+      height: 0,
+    });
+    // A load on its way to bay 0, row 0 counts: both columns are 1 high now.
+    const [next] = bookExports(w, ship, 1, 0, 0);
+    w.jobs.push({
+      id: w.nextId++,
+      kind: 'load',
+      containerId: next!.id,
+      stage: 'toBlock',
+      shipId: ship.id,
+      toShip: { bay: 0, row: 0 },
+    });
+    expect(stowSpots(w, ship, 20).find((s) => s.row === 0 && s.bay < 2)).toEqual({
+      bay: 0,
+      row: 0,
+      height: 1,
+    });
   });
 });

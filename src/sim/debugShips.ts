@@ -2,12 +2,14 @@
 // that sails in to the anchorage without a contract, until contracts bring
 // ships (Task 21), and free tugboats, until buying arrives (Task 17). Only
 // in dev mode (devSpawnShip and devAddTug are refused in a production build).
-// The feeder brings rules.json imports.debugShipTeu of import containers (Task 18).
+// The feeder brings rules.json imports.debugShipTeu of import containers (Task 18),
+// and is booked with exports.debugShipTeu of export containers, whose trucks
+// come in within exports.debugArriveH from now (Task 19).
 import type { RulesData, ShippingLinesData, ShipsData } from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
 import rulesJson from '../data/rules.json';
 import shipsJson from '../data/ships.json';
-import { loadImports } from './cargo';
+import { bookExports, loadImports, windowFromNow } from './cargo';
 import { spawnShip } from './systems/ships';
 import { addTug, isTug } from './systems/tugs';
 import type { World } from './world';
@@ -34,7 +36,7 @@ function freeName(w: World): string {
   return `${base} ${n}`;
 }
 
-/** devSpawnShip: one feeder of a random line, with import containers. Returns its id, or why not. */
+/** devSpawnShip: one feeder of a random line, with import and export containers. Returns its id, or why not. */
 export function addDebugShip(w: World): number | string {
   if (w.ships.length >= MAX_SHIPS) return `Paling banyak ${MAX_SHIPS} kapal sekaligus.`;
   const line = lines.lines[w.rng.int(0, lines.lines.length)]!;
@@ -46,6 +48,8 @@ export function addDebugShip(w: World): number | string {
   });
   if (typeof ship === 'string') return ship;
   loadImports(w, ship, rules.imports.debugShipTeu);
+  const [from, until] = windowFromNow(w, rules.exports.debugArriveH);
+  bookExports(w, ship, rules.exports.debugShipTeu, from, until);
   return ship.id;
 }
 

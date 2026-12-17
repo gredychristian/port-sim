@@ -5,7 +5,8 @@
 // anchorage out at sea.
 // Terminal: a road from the city road to a gate, a main road from the gate
 // east to a quay on the coast (front facing east), and a container yard
-// south of the main road.
+// south of the main road (import). exportTerminal adds an export yard north
+// of the main road.
 import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
 import type {
@@ -82,6 +83,16 @@ export const YARD: YardBlockShape = {
   lengthM: 200,
   widthM: 40,
   use: 'import',
+};
+
+/** North of the main road, touching it, east of the import yard. */
+export const EXPORT_YARD: YardBlockShape = {
+  type: 'yardBlock',
+  center: { x: 1400, z: -975 },
+  rotation: 0,
+  lengthM: 200,
+  widthM: 40,
+  use: 'export',
 };
 
 let key = 0;
@@ -176,11 +187,24 @@ export function equippedTerminal(
   return { ...t, hmc, stacker, trucks: list };
 }
 
-/**
- * A feeder with teu TEU of import containers, fetched by a tugboat and
- * berthed at the terminal's quay. Returns the ship once it is berthed.
- */
-export function berthedShip(w: World, teu: number): Ship {
+/** equippedTerminal plus the export yard, with its own reach stacker. */
+export function exportTerminal(
+  trucks = 2,
+): ReturnType<typeof equippedTerminal> & { exportYardId: number; exportStacker: Unit } {
+  const t = equippedTerminal(trucks);
+  const [exportYardId] = build(t.w, EXPORT_YARD);
+  if (t.w.pathWarnings.length > 0) {
+    throw new Error(`path warnings: ${JSON.stringify(t.w.pathWarnings)}`);
+  }
+  const exportStacker = addUnit(t.w, 'reach-stacker-45', EXPORT_YARD.center, {
+    at: 'yard',
+    blockId: exportYardId!,
+  });
+  return { ...t, exportYardId: exportYardId!, exportStacker };
+}
+
+/** A feeder sailing in to the anchorage (not fetched yet), with teu TEU of import containers. */
+export function incomingShip(w: World, teu: number): Ship {
   const ship = spawnShip(w, {
     classId: 'feeder-1700',
     lineId: 'lembayung',
@@ -189,11 +213,25 @@ export function berthedShip(w: World, teu: number): Ship {
   });
   if (typeof ship === 'string') throw new Error(ship);
   loadImports(w, ship, teu);
+  return ship;
+}
+
+/** Sends a (new, free) tugboat to a ship once it is at anchor, and steps until it is berthed. */
+export function fetchShip(w: World, ship: Ship): void {
   const tug = addTug(w);
   if (typeof tug === 'string') throw new Error(tug);
   runUntil(w, () => ship.state === 'anchored');
   const sent = dispatchTug(w, ship.id);
   if (!sent.ok) throw new Error(sent.reason);
   runUntil(w, () => ship.state === 'berthed');
+}
+
+/**
+ * A feeder with teu TEU of import containers, fetched by a tugboat and
+ * berthed at the terminal's quay. Returns the ship once it is berthed.
+ */
+export function berthedShip(w: World, teu: number): Ship {
+  const ship = incomingShip(w, teu);
+  fetchShip(w, ship);
   return ship;
 }

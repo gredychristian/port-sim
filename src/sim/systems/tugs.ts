@@ -12,12 +12,15 @@
 // 1. fetch: it sails to the ship; then it tows the ship (state towing)
 //    out in front of the quay, and pushes it sideways against the quay.
 //    The ship is berthed; the tugboat goes back to its base.
-//    Its import containers join the job queue (sim/cargo.ts queueDischarge).
+//    Its import containers join the job queue (sim/cargo.ts queueDischarge),
+//    and its KPI tally starts (sim/kpi.ts).
 // 2. Once its containers are off (none left on board or in a crane's
-//    hands, systems/jobs.ts), the ship asks for an idle tugboat by itself.
+//    hands, systems/jobs.ts) and its export containers are on board (Task
+//    19), the ship asks for an idle tugboat by itself.
 //    escort: the tugboat sails to it, pulls it off the quay, tows it to
 //    the end of the shipping lane and lets it go (departing); the ship
-//    sails out on its own (systems/ships.ts).
+//    sails out on its own (systems/ships.ts). As it is pulled off the
+//    quay, its visit is recorded (KPI, sim/kpi.ts closeVisit).
 //
 // The base is the last point of the shipping lane outside the anchorage.
 // Idle tugboats wait there side by side, each at its own place (by id).
@@ -45,6 +48,7 @@ import { knotsToMs } from '../../shared/units';
 import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
 import { queueDischarge, shipsAtWork } from '../cargo';
+import { closeVisit, startTally } from '../kpi';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
 
@@ -419,6 +423,7 @@ function startTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     const base = w.map ? tugBase(w.map) : null;
     const out = quay && w.map ? quayFrame(quay, w.map).out : dirOf(ship.heading);
     const off = add(ship.pos, out, rules.ships.approachOffsetM);
+    closeVisit(w, ship);
     ship.state = 'departing';
     delete ship.berthedSince;
     ship.route = base ? [off, base.at] : [off];
@@ -452,6 +457,7 @@ function finishTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     ship.state = 'berthed';
     ship.berthedSince = w.gameTime;
     w.events.push({ type: 'shipBerthed', shipId: ship.id });
+    startTally(ship);
     queueDischarge(w, ship);
   } else {
     // Let go at the end of the lane: it sails out on its own.
