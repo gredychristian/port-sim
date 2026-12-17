@@ -1,3 +1,18 @@
 {
-  "version": 1
+  "version": 2,
+  "items": [
+    {
+      "id": "terminal-truck",
+      "kind": "terminalTruck",
+      "brand": "Terbereh",
+      "model": "TT-1",
+      "refModel": "Terberg YT223",
+      "price": 0,
+      "opCostPerHour": 0,
+      "lifeYears": 10,
+      "delivery": { "by": "road", "leadDays": 5, "batch": 4 },
+      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
+      "footprint": { "lengthM": 18, "widthM": 2.6 }
+    }
+  ]
 }

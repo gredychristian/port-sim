@@ -107,7 +107,7 @@ describe('road graph in the world', () => {
     applyPlan(w, { items: build(access) });
     const withRoad = w.roadGraph;
     expect(withRoad).not.toBe(empty);
-    expect(withRoad.nodes).toHaveLength(2);
+    expect(withRoad.nodes).toHaveLength(3); // both ends and the yard block's service point
     applyPlan(w, {
       items: [{ key: ++key, action: 'setYardUse', structureId: 100, use: 'export' }],
     });
@@ -148,8 +148,9 @@ describe('road graph in the world', () => {
     expect(JSON.parse(json).roadGraph).toBeUndefined();
     expect(JSON.parse(json).pathWarnings).toBeUndefined();
     const loaded = loadWorld(json);
-    expect(loaded.roadGraph.nodes).toHaveLength(4);
-    expect(loaded.roadGraph.edges).toHaveLength(3);
+    // The access road (ends and the yard's service point) and the one-way road.
+    expect(loaded.roadGraph.nodes).toHaveLength(5);
+    expect(loaded.roadGraph.edges).toHaveLength(5);
     expect(loaded.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[1, 'noGate']]);
     expect(loaded.events).toEqual([]); // nothing is new after a load
   });

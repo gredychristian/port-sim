@@ -47,7 +47,10 @@ export type Command =
   | { type: 'rejectContract'; offerId: number }
   | { type: 'scheduleService'; unitId: number }
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
-  | { type: 'devShuffleContainers'; enabled: boolean };
+  | { type: 'devShuffleContainers'; enabled: boolean }
+  // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
+  | { type: 'devSpawnTrucks'; count: number }
+  | { type: 'devClearTrucks' };
 
 /**
  * The sim's answer to a Command. When rejected, `reason` is shown to the

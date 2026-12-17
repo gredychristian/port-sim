@@ -9,6 +9,7 @@
 //   time, so it still lands between two sim steps, never inside one.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
+import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -21,6 +22,14 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'devShuffleContainers':
       if (!w.perf) return { ok: false, reason: 'Hanya tersedia di mode uji performa (?perf=1).' };
       w.perf.shuffle = cmd.enabled;
+      return { ok: true };
+    case 'devSpawnTrucks': {
+      if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
+      const reason = addDebugTrucks(w, cmd.count);
+      return reason ? { ok: false, reason } : { ok: true };
+    }
+    case 'devClearTrucks':
+      clearDebugTrucks(w);
       return { ok: true };
     default:
       // The other commands arrive with the systems they belong to.

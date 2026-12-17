@@ -97,11 +97,26 @@ body {
   color: #fff;
 }
 
-/* ---- Dev perf panel (?perf=1) ---- */
+/* ---- Dev panels: perf test (?perf=1) and dev tools (dev server only) ---- */
 .perf-panel {
-  position: fixed;
   right: 8px;
   bottom: 28px; /* above the map credits */
+}
+
+.dev-panel {
+  top: 56px; /* below the top bar; the design panel is on the left */
+  right: 8px;
+  max-width: 220px;
+}
+
+.dev-panel-message {
+  color: #555;
+  font-size: 12px;
+}
+
+.perf-panel,
+.dev-panel {
+  position: fixed;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -113,7 +128,8 @@ body {
   pointer-events: auto;
 }
 
-.perf-panel button {
+.perf-panel button,
+.dev-panel button {
   padding: 4px 8px;
   border: 1px solid #d4d8dc;
   border-radius: 6px;

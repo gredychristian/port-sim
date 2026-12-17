@@ -1,6 +1,7 @@
 // World object: the whole game state. Lives only in the worker.
-// For now it holds the clock, money, structures, the road graph,
-// containers, and yard blocks; later tasks add units, ships, and so on.
+// For now it holds the clock, money, structures, the road graph and the
+// vehicles on it, containers, and yard blocks; later tasks add units,
+// ships, and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
@@ -12,9 +13,11 @@ import type {
   YardBlock,
 } from '../shared/types';
 import rulesJson from '../data/rules.json';
+import type { DebugTrucks } from './debugTrucks';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import { Rng } from './rng';
+import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
 
 const rules: RulesData = rulesJson;
 
@@ -35,6 +38,9 @@ export interface World {
   roadGraph: RoadGraph; // built from the structures (nav/roadGraph.ts), never saved
   pathWarnings: PathWarning[]; // quays, yard blocks, gates no road reaches
   pathWarningsChanged: boolean; // send all path warnings in the next snapshot
+  vehicles: Vehicle[]; // on the road graph, in id order (systems/vehicles.ts)
+  traffic: TrafficState; // reservations and route cache of the road graph, never saved
+  debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
   containerChanges: ContainerChange[]; // since the last snapshot
@@ -43,6 +49,7 @@ export interface World {
 }
 
 export function createWorld(opts: { mapId: string; mode: GameMode; seed: number }): World {
+  const roadGraph = buildRoadGraph([], [], 0);
   return {
     mapId: opts.mapId,
     map: getMapPreset(opts.mapId),
@@ -57,9 +64,12 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     nextId: 1,
     structures: [],
     structuresChanged: false,
-    roadGraph: buildRoadGraph([], [], 0),
+    roadGraph,
     pathWarnings: [],
     pathWarningsChanged: false,
+    vehicles: [],
+    traffic: createTraffic(roadGraph),
+    debugTrucks: null,
     yardBlocks: [],
     containers: new Map(),
     containerChanges: [],

@@ -122,6 +122,7 @@ port-sim/
 │  │  ├─ rng.ts               ← random dengan seed (agar bisa diulang dan di-save)
 │  │  ├─ commands.ts          ← terapkan perintah pemain ke World
 │  │  ├─ snapshot.ts          ← susun Snapshot dari World
+│  │  ├─ debugTrucks.ts       ← alat dev: truk bolak-balik gate ↔ blok yard
 │  │  ├─ systems/             ← satu file per sistem, dipanggil tiap langkah
 │  │  │  ├─ ships.ts          ← kedatangan, anchorage, batas tunggu 24 jam
 │  │  │  ├─ tugs.ts           ← pengiriman tugboat, berth otomatis
@@ -160,7 +161,7 @@ port-sim/
 │  ├─ ui/                     ← React. HUD dan panel.
 │  │  ├─ store.ts             ← Zustand store
 │  │  ├─ App.tsx
-│  │  ├─ hud/                 ← bar atas, notifikasi, menu bangun
+│  │  ├─ hud/                 ← bar atas, notifikasi, menu bangun, panel dev
 │  │  ├─ panels/              ← inspector, kontrak, perawatan, keuangan
 │  │  └─ theme.css            ← warna, font, jarak (light mode)
 │  ├─ audio/
@@ -313,7 +314,11 @@ export type Command =
   | { type: 'dispatchTug'; shipId: number }
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
-  | { type: 'scheduleService'; unitId: number };
+  | { type: 'scheduleService'; unitId: number }
+  // Alat dev. devSpawnTrucks ditolak di build produksi.
+  | { type: 'devShuffleContainers'; enabled: boolean }   // uji performa (?perf=1)
+  | { type: 'devSpawnTrucks'; count: number }           // 1..100 truk debug
+  | { type: 'devClearTrucks' };
 
 // applyPlan yang ditolak juga mengisi issues: kesalahan per objek rencana (key) atau untuk seluruh rencana (key null).
 export type CommandResult =
@@ -446,6 +451,8 @@ function step(w: World, dt: number) {
 
 Urutan sistem di `step()` tetap dan tercatat di sini. Jangan diubah tanpa alasan, karena urutan memengaruhi hasil.
 
+Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan.
+
 ### Kehalusan gerak di layar
 
 Snapshot datang 20 kali per detik, sementara layar menggambar 60 kali per detik. Render menyimpan **dua snapshot terakhir** dan menghitung posisi di antaranya (interpolasi linear). Akibatnya gambar tertinggal sekitar 50 ms dari sim, dan itu tidak terasa.
@@ -528,12 +535,21 @@ Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
 Bagian ini menjelaskan bentuk kode, bukan aturan game (aturannya di GDD 3.6).
 
 1. **Jalan → graph.** Setiap jalan yang digambar pemain dipecah menjadi segmen. Ujung segmen dan persimpangan menjadi *node*. Tiap segmen punya satu jalur (satu arah) atau dua jalur (dua arah). Graph dibangun ulang hanya saat ada jalan yang dibangun atau dihancurkan. Fungsi murninya ada di `shared/roadGraph.ts`, supaya UI bisa memakai cek yang sama untuk preview rencana. `sim/nav/roadGraph.ts` menyimpan graph di `world.roadGraph` (tidak di-save, dibangun ulang saat load). Ruas jalan (*link*) adalah garis tengah jalan, gate, dan trestle (jembatan ke dermaga). Dua link tersambung bila garis tengahnya berpotongan, atau bila ujung satu link berada di atas link lain (dalam setengah lebarnya + `rules.road.joinToleranceM`). Link yang menyentuh jalan kota dari preset peta mendapat node *entry*: tempat truk luar masuk dari kota.
-2. **Titik layanan.** Dermaga (di bawah crane), slot blok yard, gate, dan bengkel punya titik sambung ke node jalan terdekat. MVP saat ini: dermaga, blok yard, dan gate tersambung ke node terdekat dari pusatnya, dipilih di antara link yang menyentuhnya. Titik yang lebih tepat (di bawah crane, di jalur alat blok) menyusul bersama A\*.
-3. **A\*.** Kendaraan meminta rute dari `nav/astar.ts` dengan biaya = panjang / kecepatan + penalti kepadatan. Rute disimpan di cache dan dihitung ulang bila graph berubah atau jalan di depan macet lama.
-4. **Gerak.** Tiap langkah, kendaraan maju sesuai kecepatannya di sepanjang rute. Kendaraan berhenti bila ada kendaraan lain di depannya dalam jarak aman. Antrean muncul dengan sendirinya.
-5. **Persimpangan.** Sebelum masuk persimpangan, kendaraan memesan slot di `nav/reservations.ts`. Bila slot dipakai, kendaraan menunggu. Ini mencegah tabrakan dan deadlock.
-6. **Path tidak valid.** Setiap struktur berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Karena ada jalan satu arah, BFS dijalankan dua arah, maju dan mundur. Gate dianggap baik bila truk bisa masuk dari entry jalan kota dan keluar lagi. Dermaga dan blok yard dianggap baik bila truk bisa datang dari gate yang baik dan kembali ke sana. Alasan masalah: `noRoad` (tidak ada jalan yang menyentuh), `noCity` (gate belum tersambung ke jalan kota), dan `noGate`. Untuk tiap tempat yang baru bermasalah, sim mengirim `SimEvent` `pathInvalid`. Daftar lengkapnya dikirim di `Snapshot.pathWarnings` dan `FullState.pathWarnings`, lalu render menandai lokasinya di 2D dan 3D.
-7. **Kapal** tidak memakai A\*. Kapal mengikuti `shippingLane` dari preset peta, lalu jalur sandar sederhana dari anchorage ke dermaga yang dipilih.
+2. **Titik layanan.** Dermaga (di bawah crane), slot blok yard, gate, dan bengkel punya titik sambung ke jalan. MVP saat ini: untuk tiap dermaga, blok yard, dan gate, setiap link yang menyentuhnya mendapat node *titik layanan* di titik link yang paling dekat ke pusat tempat itu. `targetNode` memilih titik layanan terdekat. Titik yang lebih tepat (di bawah crane, di jalur alat blok) menyusul bersama sistemnya.
+3. **A\*.** Kendaraan meminta rute dari `nav/astar.ts` (`findRoute`). Biaya edge = panjang / kecepatan + `rules.traffic.congestionPenaltyS` x jumlah kendaraan di edge itu. Heuristik = jarak lurus / kecepatan tertinggi, jadi rute tetap terpendek. Bila biaya sama, node dengan indeks kecil menang, jadi hasilnya selalu sama (deterministik). `RouteCache` menyimpan rute per pasangan asal dan tujuan selama `routeCacheS`, dan dikosongkan saat graph berubah. Kendaraan yang menunggu lebih dari `rerouteAfterS` (dan tidak memegang persimpangan) mencari rute baru tanpa cache, dengan kepadatan terkini.
+4. **Gerak.** Edge berarah. Jalan dua arah punya satu edge per lajur, dan kendaraan berjalan `lebar / 4` di kanan garis tengah. Tiap langkah, kendaraan maju sesuai kecepatannya di sepanjang rute. Kendaraan berhenti bila ada bagian belakang kendaraan lain di depannya dalam jarak aman (`safeGapM`). Antrean muncul dengan sendirinya. Kendaraan dengan panjang L menutupi L meter di belakang titik depannya, juga mundur ke edge sebelumnya (*trail*). Posisi dan arah yang dikirim ke render = titik tengah dan arah garis dari titik belakang ke titik depan, jadi badan truk yang berbelok tetap di jalan.
+5. **Persimpangan.** Tiap node punya *kotak* berjari-jari max(`minJunctionM`, setengah lebar edge terlebar). Di persimpangan (bukan sambungan lurus dua jalan) kotak ditambah `junctionClearM` agar truk panjang yang berbelok tidak menyerempet lajur lain. Kendaraan berhenti di *garis berhenti* (panjang edge dikurangi kotak node tujuan). Sebelum melewatinya, kendaraan memesan gerakan (node, dari, ke) di `nav/reservations.ts`. Aturan pesan:
+   - Persimpangan dipakai satu kendaraan saja. Putar balik juga selalu eksklusif.
+   - Di sambungan (node dengan tepat dua tetangga), dua gerakan lurus berlawanan arah boleh bersamaan.
+   - Kendaraan memesan rantai node sekaligus (semua atau tidak sama sekali), sampai edge pertama yang masih muat untuk badannya plus jarak aman. Edge pendek di tengah rantai harus kosong.
+   - Pesanan dilepas setelah ekor kendaraan keluar dari kotak.
+
+   Akibatnya tidak ada deadlock: kendaraan yang memegang pesanan selalu bisa keluar ke tempat kosong, dan kendaraan yang menunggu tidak memegang apa pun. Bagian akhir rute yang terlalu pendek untuk badan kendaraan dipotong, supaya kendaraan tidak berhenti di dalam kotak.
+6. **Parkir.** Kendaraan yang sudah tiba (`arrived`) bisa diparkir (`parkVehicle`): keluar dari jalan ke titik layanannya, sehingga lajur tidak terhalang selama dilayani. Kendaraan masuk lagi ke jalan (`unparkVehicle`) hanya bila ada ruang di lajur keluar.
+7. **Graph berubah.** Kendaraan dipetakan ulang ke edge terdekat yang masih ada. Kendaraan yang jalannya dibongkar dihapus. Kendaraan belum di-save (baru dipakai truk debug). Bentuk save untuk kendaraan menyusul bersama alat yang dibeli pemain.
+8. **Alat dev.** Di mode dev, panel kanan atas punya tombol untuk memunculkan truk debug (`devSpawnTrucks`) dan menghapusnya (`devClearTrucks`). Truk muncul di gate yang baik, menuju blok yard yang baik secara acak (lewat `w.rng`), parkir 45 detik, lalu kembali ke gate, dan seterusnya.
+9. **Path tidak valid.** Setiap struktur berubah, sim mengecek apakah semua titik layanan tersambung ke gate (pencarian BFS sederhana). Karena ada jalan satu arah, BFS dijalankan dua arah, maju dan mundur. Gate dianggap baik bila truk bisa masuk dari entry jalan kota dan keluar lagi. Dermaga dan blok yard dianggap baik bila truk bisa datang dari gate yang baik dan kembali ke sana. Alasan masalah: `noRoad` (tidak ada jalan yang menyentuh), `noCity` (gate belum tersambung ke jalan kota), dan `noGate`. Untuk tiap tempat yang baru bermasalah, sim mengirim `SimEvent` `pathInvalid`. Daftar lengkapnya dikirim di `Snapshot.pathWarnings` dan `FullState.pathWarnings`, lalu render menandai lokasinya di 2D dan 3D.
+10. **Kapal** tidak memakai A\*. Kapal mengikuti `shippingLane` dari preset peta, lalu jalur sandar sederhana dari anchorage ke dermaga yang dipilih.
 
 ---
 
@@ -666,6 +682,8 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
 }
 ```
 
+Isi file saat ini (version 2) baru `terminal-truck`, dipakai truk debug lalu lintas (Tugas 14). Alat lain ditambahkan bersama sistemnya. Kecepatan kendaraan dibaca dari `specs.maxSpeedKmh` dan panjang badan dari `footprint.lengthM`.
+
 `delivery.by`: `"road"` = datang lewat gate dari dealer dalam batch, `"sea"` = datang dengan kapal pengangkut dan butuh dermaga kosong, `"self"` = berlayar sendiri (tugboat).
 
 Unit alat yang dimiliki pemain (state runtime):
@@ -720,7 +738,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), dan `gate` (`lengthM`, `widthM`: ukuran tetap gate). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), dan `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`). Detail diisi saat sistemnya dibuat.
 
 ---
 

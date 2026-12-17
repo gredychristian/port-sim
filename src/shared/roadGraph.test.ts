@@ -65,14 +65,14 @@ describe('road graph', () => {
       { x: 100, z: 0 },
     ]);
     expect(g.edges).toEqual([
-      { from: 0, to: 1, lengthM: 100 },
-      { from: 1, to: 0, lengthM: 100 },
+      { from: 0, to: 1, lengthM: 100, widthM: 10, oneWay: false },
+      { from: 1, to: 0, lengthM: 100, widthM: 10, oneWay: false },
     ]);
   });
 
   it('a one-way road has an edge from end A to end B only', () => {
     const g = graphOf([road(0, 0, 100, 0, 10, true)]);
-    expect(g.edges).toEqual([{ from: 0, to: 1, lengthM: 100 }]);
+    expect(g.edges).toEqual([{ from: 0, to: 1, lengthM: 100, widthM: 10, oneWay: true }]);
     expect(reachedFrom(g, 0)).toEqual([0, 1]);
     expect(reachedFrom(g, 1)).toEqual([1]);
   });

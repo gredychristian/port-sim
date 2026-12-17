@@ -1,6 +1,7 @@
 // Build a Snapshot from World (docs/architecture.md section 5).
 import { type Snapshot } from '../shared/protocol';
 import { perfMovers } from './perf';
+import { vehicleMovers } from './systems/vehicles';
 import type { World } from './world';
 
 /** Builds the snapshot and empties the event and change lists, so each is sent once. */
@@ -19,11 +20,22 @@ export function buildSnapshot(w: World): Snapshot {
     speed: w.speed,
     money: w.money,
     reputation: w.reputation,
-    movers: w.perf ? perfMovers(w) : new Float32Array(0),
+    movers: movers(w),
     ships: [],
     containerChanges,
     structures,
     pathWarnings,
     events,
   };
+}
+
+/** All moving objects: the vehicles, and the perf test trucks (?perf=1). */
+function movers(w: World): Float32Array {
+  const vehicles = vehicleMovers(w);
+  if (!w.perf) return vehicles;
+  const perf = perfMovers(w);
+  const out = new Float32Array(perf.length + vehicles.length);
+  out.set(perf);
+  out.set(vehicles, perf.length);
+  return out;
 }

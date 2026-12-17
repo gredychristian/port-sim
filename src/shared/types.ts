@@ -133,6 +133,26 @@ export interface RulesData {
   yard: YardRules;
   road: RoadRules;
   gate: GateRules;
+  traffic: TrafficRules;
+}
+
+/** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
+export interface TrafficRules {
+  /** Space kept to the vehicle in front, bumper to bumper, meters. */
+  safeGapM: number;
+  /** Smallest junction box: a vehicle waits this far before a node at least, meters. */
+  minJunctionM: number;
+  /**
+   * Added to the box of a junction (not of a joint in a straight road):
+   * room for a long vehicle swinging through a turn, meters.
+   */
+  junctionClearM: number;
+  /** A* cost added per vehicle already on an edge, game seconds. */
+  congestionPenaltyS: number;
+  /** A vehicle held up this long (game seconds) looks for another route. */
+  rerouteAfterS: number;
+  /** A cached route is found again after this long (game seconds), for fresh congestion. */
+  routeCacheS: number;
 }
 
 /**
@@ -191,6 +211,40 @@ export interface RoadRules {
 export interface GateRules {
   lengthM: number;
   widthM: number;
+}
+
+/** How bought equipment arrives (GDD 3.5): over the road, by sea, or sailing itself. */
+export interface EquipmentDelivery {
+  by: 'road' | 'sea' | 'self';
+  leadDays: number;
+  batch: number;
+}
+
+/**
+ * One item of src/data/equipment.json (docs/architecture.md section 9.2).
+ * Brands are made up; refModel is the real model it is based on (team only,
+ * never shown). specs has the numbers of its kind; more come with Task 17.
+ */
+export interface EquipmentItem {
+  id: string;
+  kind: EquipmentKind;
+  brand: string;
+  model: string;
+  refModel: string;
+  price: number;
+  opCostPerHour: number;
+  lifeYears: number;
+  delivery: EquipmentDelivery;
+  specs: {
+    teuCapacity?: number;
+    maxSpeedKmh?: number;
+  };
+  footprint: { lengthM: number; widthM: number };
+}
+
+export interface EquipmentData {
+  version: number;
+  items: EquipmentItem[];
 }
 
 /** One ship size class (src/data/ships.json). More fields come with the ship system (Task 15). */

@@ -9,7 +9,8 @@ import { MOVER_STRIDE } from '../../shared/protocol';
 import { LAND_HEIGHT_M } from './terrain';
 
 // Stand-in truck: terminal tractor with a 40 ft chassis (GDD 7.1: yellow/orange).
-const TRUCK_SIZE = { length: 15, height: 3, width: 2.6 };
+// Footprint of the terminal truck in equipment.json (render may not import data/).
+const TRUCK_SIZE = { length: 18, height: 3, width: 2.6 };
 const TRUCK_COLOR = 0xe8a33d;
 
 interface Frame {

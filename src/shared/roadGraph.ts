@@ -18,12 +18,15 @@
 //    (a T-junction, or two roads that meet end to end).
 // 4. A link that touches an existing city road of the map gets an "entry"
 //    point: where outside trucks come in from the city.
+//    A link that touches a service target (quay, yard block, gate) gets a
+//    point where it comes closest to the target's center: its service
+//    point, where vehicles stop for it.
 // 5. Joined points and points closer than MERGE_M on one link become one
 //    node. Neighbouring nodes along a link get an edge: both ways, or only
 //    from end A to end B on a one-way road.
 //
 // Service targets (quays, yard blocks, gates) connect to the nearest node
-// of the links that touch them. A gate is fine when trucks can come in
+// of the links that touch them: their service point. A gate is fine when trucks can come in
 // from the city to it and leave again. A quay or yard block is fine when
 // trucks can drive to it from a good gate and back. Roads may be one-way,
 // so both directions are searched (BFS).
@@ -59,6 +62,8 @@ export interface RoadEdge {
   from: number; // node index
   to: number;
   lengthM: number;
+  widthM: number; // of the road piece it lies on
+  oneWay: boolean; // no edge back: vehicles drive in the middle
 }
 
 export interface RoadGraph {
@@ -129,6 +134,7 @@ export function buildRoadGraph(
   links: readonly RoadLink[],
   cityRoads: readonly MapRoad[],
   tolM: number,
+  targets: readonly { center: Vec2; poly: readonly Vec2[] }[] = [],
 ): RoadGraph {
   const points: Point[] = [];
   const parent: number[] = [];
@@ -189,6 +195,14 @@ export function buildRoadGraph(
     }
   });
 
+  // 4b. Service points of the targets.
+  for (const target of targets) {
+    links.forEach((link, i) => {
+      if (!convexPolygonsTouch(target.poly, link.poly, tolM)) return;
+      add(i, closestOnSegment(target.center, link.a, link.b).t);
+    });
+  }
+
   // 5. Points along each link, in order; very close ones are one node.
   const byLink: number[][] = links.map(() => []);
   points.forEach((p, idx) => byLink[p.link]!.push(idx));
@@ -223,12 +237,18 @@ export function buildRoadGraph(
   const edges: RoadEdge[] = [];
   const out: number[][] = nodes.map(() => []);
   const inn: number[][] = nodes.map(() => []);
-  const addEdge = (from: number, to: number) => {
+  const addEdge = (from: number, to: number, link: RoadLink) => {
     const a = nodes[from]!.pos;
     const b = nodes[to]!.pos;
     out[from]!.push(edges.length);
     inn[to]!.push(edges.length);
-    edges.push({ from, to, lengthM: Math.hypot(b.x - a.x, b.z - a.z) });
+    edges.push({
+      from,
+      to,
+      lengthM: Math.hypot(b.x - a.x, b.z - a.z),
+      widthM: link.widthM,
+      oneWay: link.oneWay,
+    });
   };
   const graphLinks = byLink.map((idxs, i) => {
     const link = links[i]!;
@@ -238,8 +258,8 @@ export function buildRoadGraph(
       if (along[along.length - 1] !== node) along.push(node);
     }
     for (let k = 1; k < along.length; k++) {
-      addEdge(along[k - 1]!, along[k]!);
-      if (!link.oneWay) addEdge(along[k]!, along[k - 1]!);
+      addEdge(along[k - 1]!, along[k]!, link);
+      if (!link.oneWay) addEdge(along[k]!, along[k - 1]!, link);
     }
     return { link, nodes: along };
   });
@@ -279,7 +299,11 @@ export function buildRoadNetwork(
     const link = linkOf(s);
     return link ? [link] : [];
   });
-  return buildRoadGraph(links, map?.roads ?? [], rules.joinToleranceM);
+  const targets = shapes.filter(isPathTarget).map((s) => ({
+    center: s.center,
+    poly: rectCorners(s.center, s.rotation, s.lengthM, s.widthM),
+  }));
+  return buildRoadGraph(links, map?.roads ?? [], rules.joinToleranceM, targets);
 }
 
 /**

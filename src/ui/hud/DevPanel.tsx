@@ -1,0 +1,29 @@
+// Dev tools panel (dev server only): debug trucks that drive between gates and yard blocks.
+import { useState } from 'react';
+import { sendCommand } from '../../bridge/simClient';
+import type { Command } from '../../shared/protocol';
+
+export function DevPanel() {
+  const [message, setMessage] = useState<string | null>(null);
+
+  const send = async (cmd: Command, done: string) => {
+    const result = await sendCommand(cmd);
+    setMessage(result.ok ? done : result.reason);
+  };
+
+  return (
+    <div className="dev-panel">
+      <div>Alat dev: truk debug</div>
+      <button
+        type="button"
+        onClick={() => void send({ type: 'devSpawnTrucks', count: 10 }, '10 truk ditambah.')}
+      >
+        +10 truk
+      </button>
+      <button type="button" onClick={() => void send({ type: 'devClearTrucks' }, 'Truk dihapus.')}>
+        Hapus truk debug
+      </button>
+      {message && <div className="dev-panel-message">{message}</div>}
+    </div>
+  );
+}
