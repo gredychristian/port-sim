@@ -2,6 +2,7 @@
 // rules.json weather.warnAheadH game hours ahead), and while it lasts.
 // The player can close it; the next warning or spell opens it again.
 import { formatDuration, formatGameClock, gameTimeToDate } from '../../shared/time';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
 import { stoppedText, WEATHER_LABEL } from '../weather';
 
@@ -36,17 +37,16 @@ export function WeatherAlert() {
   if (closed === key) return null;
 
   return (
-    <div className="weather-alert" role="alert">
-      <div>
-        <strong>⚠ </strong>
-        {text}
-      </div>
+    <div className="alert warning" role="alert">
+      <Icon name="alert" />
+      <div>{text}</div>
       <button
         type="button"
+        className="close-button"
         title="Tutup"
         onClick={() => useGameStore.setState({ weatherAlertClosed: key })}
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );

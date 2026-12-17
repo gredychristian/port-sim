@@ -4,20 +4,30 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AudioBus } from './audio/bus';
-import { connectAudio } from './audio/routes';
+import { LOOP_SLOTS, connectAudio } from './audio/routes';
 import { onSnapshot, startSim } from './bridge/simClient';
 import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
 import { useGameStore } from './ui/store'; // starts listening to snapshots before the sim starts
 import './ui/theme.css';
 
-// Sounds for sim events. Browsers allow sound only after the first click
-// or key press, so the AudioContext is made then.
+// Sounds (docs/architecture.md section 11): sim events, the HUD buttons,
+// and the music and port sound loops. Browsers allow sound only after the
+// first click or key press, so the AudioContext is made then. Every slot is
+// still empty in the MVP, so all of this is silent for now.
 const audio = new AudioBus();
 connectAudio(audio, onSnapshot);
-for (const type of ['pointerdown', 'keydown'] as const) {
-  window.addEventListener(type, () => audio.unlock(), { once: true });
-}
+const startSound = () => {
+  window.removeEventListener('pointerdown', startSound);
+  window.removeEventListener('keydown', startSound);
+  audio.unlock();
+  for (const slot of LOOP_SLOTS) audio.play(slot);
+};
+window.addEventListener('pointerdown', startSound);
+window.addEventListener('keydown', startSound);
+window.addEventListener('click', (e) => {
+  if (e.target instanceof Element && e.target.closest('#root button')) audio.play('ui_click');
+});
 
 const scene = document.getElementById('scene');
 if (!scene) throw new Error('#scene element not found in index.html');

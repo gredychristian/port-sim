@@ -11,12 +11,11 @@ import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import type { ShipView } from '../../shared/protocol';
-import { SECONDS_PER_HOUR, formatDuration } from '../../shared/time';
+import { formatDuration } from '../../shared/time';
+import { WARN_LEFT_S } from '../anchorage';
 import { itemName, useItem } from '../equipment';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
-
-/** "Pergi dalam" turns red when less than this is left (display only). */
-const WARN_LEFT_S = 4 * SECONDS_PER_HOUR;
 
 function carrierStatus(s: ShipView): string {
   switch (s.state) {
@@ -82,11 +81,16 @@ export function ShipPanel() {
     if (!result.ok) setMessage({ shipId: ship.id, text: result.reason });
   };
   return (
-    <div className="ship-panel">
-      <div className="ship-panel-head">
+    <div className="card inspector">
+      <div className="card-head">
         <h2>{ship.name}</h2>
-        <button type="button" title="Tutup" onClick={() => setSelectedId(null)}>
-          ×
+        <button
+          type="button"
+          className="close-button"
+          title="Tutup"
+          onClick={() => setSelectedId(null)}
+        >
+          <Icon name="close" />
         </button>
       </div>
       <dl>
@@ -125,7 +129,7 @@ export function ShipPanel() {
         {left !== null && (
           <>
             <dt>Pergi dalam</dt>
-            <dd className={left < WARN_LEFT_S ? 'ship-panel-warning' : undefined}>
+            <dd className={left < WARN_LEFT_S ? 'text-danger' : undefined}>
               {formatDuration(left)}
             </dd>
           </>
@@ -141,9 +145,7 @@ export function ShipPanel() {
             <dt>SLA tunggu</dt>
             <dd
               className={
-                waitSoFar !== null && waitSoFar > ship.sla.maxWaitS
-                  ? 'ship-panel-warning'
-                  : undefined
+                waitSoFar !== null && waitSoFar > ship.sla.maxWaitS ? 'text-danger' : undefined
               }
             >
               maks {formatDuration(ship.sla.maxWaitS)}
@@ -152,9 +154,7 @@ export function ShipPanel() {
             <dt>SLA sandar</dt>
             <dd
               className={
-                berthSoFar !== null && berthSoFar > ship.sla.maxBerthS
-                  ? 'ship-panel-warning'
-                  : undefined
+                berthSoFar !== null && berthSoFar > ship.sla.maxBerthS ? 'text-danger' : undefined
               }
             >
               maks {formatDuration(ship.sla.maxBerthS)}
@@ -206,28 +206,26 @@ export function ShipPanel() {
             </>
           )}
       </dl>
-      {ship.workHeld && <div className="ship-panel-warning">{ship.workHeld}</div>}
+      {ship.workHeld && <div className="text-danger">{ship.workHeld}</div>}
       {towsStopped &&
         !ship.cargo &&
         (ship.state === 'anchored' ||
           (ship.state === 'berthed' && ship.imports === 0 && ship.exports === 0)) && (
-          <div className="ship-panel-warning">
+          <div className="text-danger">
             Angin terlalu kencang: tugboat belum bisa menarik kapal sampai angin reda.
           </div>
         )}
       {canDispatch && (
         <button
           type="button"
-          className="ship-panel-action"
+          className="action-button"
           disabled={busy}
           onClick={() => void dispatch()}
         >
           Kirim tugboat
         </button>
       )}
-      {message && message.shipId === ship.id && (
-        <div className="ship-panel-warning">{message.text}</div>
-      )}
+      {message && message.shipId === ship.id && <div className="text-danger">{message.text}</div>}
     </div>
   );
 }

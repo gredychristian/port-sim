@@ -23,10 +23,7 @@ import {
   unitStatus,
 } from '../equipment';
 import { useGameStore } from '../store';
-
-function closePanel(): void {
-  useGameStore.setState({ maintenanceOpen: false });
-}
+import { ScreenFrame } from './ScreenFrame';
 
 /** Broken first, then being repaired or serviced, then the lowest condition. */
 function order(a: UnitView, b: UnitView): number {
@@ -52,7 +49,7 @@ export function ServiceButton({ unit }: { unit: UnitView }) {
   return (
     <div className="maintenance-action">
       {blocked ? (
-        <span className="equipment-muted">{blocked}</span>
+        <span className="muted">{blocked}</span>
       ) : (
         <button
           type="button"
@@ -67,9 +64,7 @@ export function ServiceButton({ unit }: { unit: UnitView }) {
           {serviceLabel(unit)} · {formatMoney(unit.serviceCost)}
         </button>
       )}
-      {message && message.unitId === unit.id && (
-        <div className="ship-panel-warning">{message.text}</div>
-      )}
+      {message && message.unitId === unit.id && <div className="text-danger">{message.text}</div>}
     </div>
   );
 }
@@ -92,7 +87,7 @@ const FAULT_TEXT: Record<Incident['kind'], string> = {
 };
 
 export function MaintenancePanel() {
-  const open = useGameStore((s) => s.maintenanceOpen);
+  const open = useGameStore((s) => s.screen === 'maintenance');
   const designMode = useGameStore((s) => s.designMode);
   const equipment = useGameStore((s) => s.equipment);
   const fleet = useGameStore((s) => s.fleet);
@@ -110,24 +105,22 @@ export function MaintenancePanel() {
   };
 
   return (
-    <div className="equipment-panel" role="dialog" aria-label="Perawatan">
-      <div className="ship-panel-head">
-        <h2>Perawatan</h2>
-        <button type="button" title="Tutup" onClick={closePanel}>
-          ×
-        </button>
-      </div>
-      <div className="equipment-muted">
-        Kondisi alat turun saat bekerja dan seiring umur. Makin rendah kondisinya, makin sering alat
-        rusak atau mengalami kecelakaan kerja. Servis memulihkan kondisi, tetapi alat tua tidak
-        kembali seperti baru. Alat yang diservis atau rusak berhenti bekerja.
-      </div>
-
+    <ScreenFrame
+      screen="maintenance"
+      title="Perawatan"
+      intro={
+        <>
+          Kondisi alat turun saat bekerja dan seiring umur. Makin rendah kondisinya, makin sering
+          alat rusak atau mengalami kecelakaan kerja. Servis memulihkan kondisi, tetapi alat tua
+          tidak kembali seperti baru. Alat yang diservis atau rusak berhenti bekerja.
+        </>
+      }
+    >
       <h3>Alat</h3>
       {units.length === 0 ? (
-        <div className="equipment-muted">Belum punya alat.</div>
+        <div className="muted">Belum punya alat.</div>
       ) : (
-        <table className="equipment-table equipment-fleet">
+        <table className="data-table selectable">
           <thead>
             <tr>
               <th>Alat</th>
@@ -151,17 +144,17 @@ export function MaintenancePanel() {
                 >
                   <td>
                     {item ? KIND_LABEL[item.kind] : u.equipmentId} #{u.id}
-                    {item && <div className="equipment-muted">{itemName(item)}</div>}
+                    {item && <div className="muted">{itemName(item)}</div>}
                   </td>
-                  <td className={u.state === 'broken' ? 'ship-panel-warning' : undefined}>
+                  <td className={u.state === 'broken' ? 'text-danger' : undefined}>
                     {unitStatus(u, item?.kind)}
-                    {note && <div className="equipment-muted">{note}</div>}
+                    {note && <div className="muted">{note}</div>}
                   </td>
                   <td>
                     <ConditionBar pct={u.conditionPct} />
                   </td>
-                  <td className="equipment-number">{ageText(u)}</td>
-                  <td className="equipment-number">{u.hoursUsed.toLocaleString('id-ID')} jam</td>
+                  <td className="num">{ageText(u)}</td>
+                  <td className="num">{u.hoursUsed.toLocaleString('id-ID')} jam</td>
                   <td>
                     <ServiceButton unit={u} />
                   </td>
@@ -174,31 +167,29 @@ export function MaintenancePanel() {
 
       <h3>Kerusakan dan kecelakaan terakhir</h3>
       {fleet.incidents.length === 0 ? (
-        <div className="equipment-muted">Belum ada.</div>
+        <div className="muted">Belum ada.</div>
       ) : (
-        <table className="equipment-table">
+        <table className="data-table">
           <tbody>
             {fleet.incidents.map((x, i) => {
               const item = itemOf(x.equipmentId);
               return (
                 <tr key={`${x.at}-${x.unitId}-${i}`}>
-                  <td className="equipment-number">{when(x.at)}</td>
+                  <td className="num">{when(x.at)}</td>
                   <td>
                     {item ? KIND_LABEL[item.kind] : x.equipmentId} #{x.unitId}
                   </td>
-                  <td className={x.kind === 'accident' ? 'ship-panel-warning' : undefined}>
+                  <td className={x.kind === 'accident' ? 'text-danger' : undefined}>
                     {FAULT_TEXT[x.kind]}
                   </td>
-                  <td className="equipment-number">kondisi {Math.round(x.condition * 100)}%</td>
-                  <td className="equipment-number">
-                    {x.fine > 0 ? `denda ${formatMoney(x.fine)}` : ''}
-                  </td>
+                  <td className="num">kondisi {Math.round(x.condition * 100)}%</td>
+                  <td className="num">{x.fine > 0 ? `denda ${formatMoney(x.fine)}` : ''}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       )}
-    </div>
+    </ScreenFrame>
   );
 }

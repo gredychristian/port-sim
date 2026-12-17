@@ -14,10 +14,7 @@ import type { EquipmentItem } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
 import { KIND_LABEL, deliveryText, itemName, postText, specText, unitStatus } from '../equipment';
 import { useGameStore } from '../store';
-
-function closePanel(): void {
-  useGameStore.setState({ equipmentOpen: false });
-}
+import { ScreenFrame } from './ScreenFrame';
 
 function BuyRow({ item }: { item: EquipmentItem }) {
   const [count, setCount] = useState(1);
@@ -41,20 +38,18 @@ function BuyRow({ item }: { item: EquipmentItem }) {
     <tr>
       <td>
         <strong>{itemName(item)}</strong>
-        <div className="equipment-muted">{KIND_LABEL[item.kind]}</div>
+        <div className="muted">{KIND_LABEL[item.kind]}</div>
       </td>
       <td>
         {specText(item)}
-        <div className="equipment-muted">{deliveryText(item)}</div>
+        <div className="muted">{deliveryText(item)}</div>
       </td>
-      <td className="equipment-number">
+      <td className="num">
         {price ? formatMoney(price.price) : '…'}
-        {price && (
-          <div className="equipment-muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>
-        )}
+        {price && <div className="muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>}
       </td>
       <td>
-        <div className="equipment-buy">
+        <div className="row-actions">
           <input
             type="number"
             min={1}
@@ -63,13 +58,11 @@ function BuyRow({ item }: { item: EquipmentItem }) {
             aria-label={`Jumlah ${itemName(item)}`}
             onChange={(e) => setCount(Math.max(1, Math.round(Number(e.target.value) || 1)))}
           />
-          <button type="button" disabled={busy} onClick={() => void buy()}>
+          <button type="button" className="primary" disabled={busy} onClick={() => void buy()}>
             Beli
           </button>
         </div>
-        {message && (
-          <div className={message.ok ? 'equipment-ok' : 'ship-panel-warning'}>{message.text}</div>
-        )}
+        {message && <div className={message.ok ? 'text-ok' : 'text-danger'}>{message.text}</div>}
       </td>
     </tr>
   );
@@ -82,7 +75,7 @@ function orderStatus(o: OrderView, gameTime: number): string {
 }
 
 export function EquipmentPanel() {
-  const open = useGameStore((s) => s.equipmentOpen);
+  const open = useGameStore((s) => s.screen === 'equipment');
   const designMode = useGameStore((s) => s.designMode);
   const equipment = useGameStore((s) => s.equipment);
   const fleet = useGameStore((s) => s.fleet);
@@ -94,16 +87,9 @@ export function EquipmentPanel() {
   const itemOf = (id: string) => equipment.find((i) => i.id === id);
 
   return (
-    <div className="equipment-panel" role="dialog" aria-label="Alat">
-      <div className="ship-panel-head">
-        <h2>Alat</h2>
-        <button type="button" title="Tutup" onClick={closePanel}>
-          ×
-        </button>
-      </div>
-
+    <ScreenFrame screen="equipment" title="Alat">
       <h3>Beli</h3>
-      <table className="equipment-table">
+      <table className="data-table">
         <thead>
           <tr>
             <th>Alat</th>
@@ -121,9 +107,9 @@ export function EquipmentPanel() {
 
       <h3>Pesanan</h3>
       {fleet.orders.length === 0 ? (
-        <div className="equipment-muted">Tidak ada pesanan yang belum dikirim.</div>
+        <div className="muted">Tidak ada pesanan yang belum dikirim.</div>
       ) : (
-        <table className="equipment-table">
+        <table className="data-table">
           <tbody>
             {fleet.orders.map((o) => {
               const item = itemOf(o.equipmentId);
@@ -135,9 +121,7 @@ export function EquipmentPanel() {
                   <td>
                     {o.sent} dari {o.count} unit dikirim
                   </td>
-                  <td className={o.held ? 'ship-panel-warning' : undefined}>
-                    {orderStatus(o, gameTime)}
-                  </td>
+                  <td className={o.held ? 'text-danger' : undefined}>{orderStatus(o, gameTime)}</td>
                 </tr>
               );
             })}
@@ -147,9 +131,9 @@ export function EquipmentPanel() {
 
       <h3>Armada</h3>
       {fleet.units.length === 0 ? (
-        <div className="equipment-muted">Belum punya alat.</div>
+        <div className="muted">Belum punya alat.</div>
       ) : (
-        <table className="equipment-table equipment-fleet">
+        <table className="data-table selectable">
           <tbody>
             {fleet.units.map((u) => {
               const item = itemOf(u.equipmentId);
@@ -171,6 +155,6 @@ export function EquipmentPanel() {
           </tbody>
         </table>
       )}
-    </div>
+    </ScreenFrame>
   );
 }

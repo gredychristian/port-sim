@@ -18,6 +18,7 @@ import {
   unitStatus,
   useItem,
 } from '../equipment';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
 import { ConditionBar, ServiceButton } from './MaintenancePanel';
 import { UnitUpgradeButton } from './UpgradeButton';
@@ -68,22 +69,27 @@ export function UnitPanel() {
   const note = serviceText(unit, gameTime);
 
   return (
-    <div className="ship-panel">
-      <div className="ship-panel-head">
+    <div className="card inspector">
+      <div className="card-head">
         <h2>
           {KIND_LABEL[kind]} #{unit.id}
         </h2>
-        <button type="button" title="Tutup" onClick={() => setSelectedId(null)}>
-          ×
+        <button
+          type="button"
+          className="close-button"
+          title="Tutup"
+          onClick={() => setSelectedId(null)}
+        >
+          <Icon name="close" />
         </button>
       </div>
       <dl>
         <dt>Model</dt>
         <dd>{itemName(item)}</dd>
         <dt>Status</dt>
-        <dd className={unit.state === 'broken' ? 'ship-panel-warning' : undefined}>
+        <dd className={unit.state === 'broken' ? 'text-danger' : undefined}>
           {unitStatus(unit, kind)}
-          {note && <div className="equipment-muted">{note}</div>}
+          {note && <div className="muted">{note}</div>}
         </dd>
         {kind !== 'tug' && (
           <>
@@ -109,7 +115,7 @@ export function UnitPanel() {
       {kind === 'terminalTruck' && (
         <button
           type="button"
-          className="ship-panel-action"
+          className="action-button"
           disabled={busy || delivering || down || unit.post?.at === 'pool'}
           onClick={() => void assign({ at: 'pool' })}
         >
@@ -131,7 +137,7 @@ export function UnitPanel() {
           </select>
           <button
             type="button"
-            className="ship-panel-action"
+            className="action-button"
             disabled={busy || delivering || down || chosen === null}
             onClick={assignChosen}
           >
@@ -140,13 +146,11 @@ export function UnitPanel() {
         </div>
       )}
       {placeType && places.length === 0 && (
-        <div className="equipment-muted">
+        <div className="muted">
           Belum ada {placeName.toLowerCase()}. Bangun dulu di mode desain.
         </div>
       )}
-      {message && message.unitId === unit.id && (
-        <div className="ship-panel-warning">{message.text}</div>
-      )}
+      {message && message.unitId === unit.id && <div className="text-danger">{message.text}</div>}
     </div>
   );
 }

@@ -38,14 +38,14 @@ export function UnitUpgradeButton({ unit }: { unit: UnitView }) {
   const delivering = unit.state === 'onOrder' || unit.state === 'delivering';
   return (
     <div className="upgrade-list">
-      <div className="equipment-muted" title={upgrade.description}>
+      <div className="muted" title={upgrade.description}>
         {upgrade.name}: tingkat {unit.speedLevel} dari {max}
         {now ? ` (${percent(now.speedFactor)} kecepatan)` : ''}
       </div>
       {next && unit.upgradeCost !== null && (
         <button
           type="button"
-          className="ship-panel-action"
+          className="action-button"
           title={upgrade.description}
           disabled={busy || delivering}
           onClick={() => void buy({ type: 'upgradeUnit', unitId: unit.id })}
@@ -54,7 +54,7 @@ export function UnitUpgradeButton({ unit }: { unit: UnitView }) {
           {formatMoney(unit.upgradeCost)}
         </button>
       )}
-      {message && <div className="ship-panel-warning">{message}</div>}
+      {message && <div className="text-danger">{message}</div>}
     </div>
   );
 }
@@ -67,14 +67,14 @@ export function TerminalUpgradeButtons() {
     <div className="upgrade-list">
       {list.map((u) => (
         <div key={u.id}>
-          <div className="equipment-muted" title={u.description}>
+          <div className="muted" title={u.description}>
             {u.name}: tingkat {u.level} dari {u.maxLevel}
             {u.extraYardTiers > 0 ? ` (+${u.extraYardTiers} tier)` : ''}
           </div>
           {u.nextCost !== null && (
             <button
               type="button"
-              className="ship-panel-action"
+              className="action-button"
               title={`${u.description} Berlaku untuk semua container yard.`}
               disabled={busy}
               onClick={() => void buy({ type: 'upgradeTerminal', upgradeId: u.id })}
@@ -84,7 +84,7 @@ export function TerminalUpgradeButtons() {
           )}
         </div>
       ))}
-      {message && <div className="ship-panel-warning">{message}</div>}
+      {message && <div className="text-danger">{message}</div>}
     </div>
   );
 }

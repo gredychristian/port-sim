@@ -5,6 +5,7 @@ import type { FinanceRow } from '../../shared/protocol';
 import type { LedgerKind } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
 import { useGameStore } from '../store';
+import { ScreenFrame } from './ScreenFrame';
 
 const KIND_TEXT: Record<LedgerKind, { label: string; hint: string }> = {
   stevedoring: { label: 'Bongkar muat', hint: 'Per container yang dibongkar atau dimuat' },
@@ -24,10 +25,6 @@ const KIND_TEXT: Record<LedgerKind, { label: string; hint: string }> = {
 
 const INCOME: readonly LedgerKind[] = ['stevedoring', 'storage', 'berth'];
 
-function closePanel(): void {
-  useGameStore.setState({ financeOpen: false });
-}
-
 function sum(rows: readonly FinanceRow[], key: 'today' | 'period'): number {
   return rows.reduce((n, r) => n + r[key], 0);
 }
@@ -42,10 +39,10 @@ function Rows({ title, rows }: { title: string; rows: readonly FinanceRow[] }) {
         <tr key={r.kind}>
           <td>
             {KIND_TEXT[r.kind].label}
-            <div className="equipment-muted">{KIND_TEXT[r.kind].hint}</div>
+            <div className="muted">{KIND_TEXT[r.kind].hint}</div>
           </td>
-          <td className="equipment-number">{formatMoney(Math.abs(r.today))}</td>
-          <td className="equipment-number">{formatMoney(Math.abs(r.period))}</td>
+          <td className="num">{formatMoney(Math.abs(r.today))}</td>
+          <td className="num">{formatMoney(Math.abs(r.period))}</td>
         </tr>
       ))}
     </>
@@ -53,7 +50,7 @@ function Rows({ title, rows }: { title: string; rows: readonly FinanceRow[] }) {
 }
 
 export function FinancePanel() {
-  const open = useGameStore((s) => s.financeOpen);
+  const open = useGameStore((s) => s.screen === 'finance');
   const designMode = useGameStore((s) => s.designMode);
   const finance = useGameStore((s) => s.finance);
   const money = useGameStore((s) => s.money);
@@ -63,23 +60,21 @@ export function FinancePanel() {
   const income = finance.rows.filter((r) => INCOME.includes(r.kind));
   const costs = finance.rows.filter((r) => !INCOME.includes(r.kind));
   const net = (key: 'today' | 'period') => sum(finance.rows, key);
-  const netClass = (v: number) => (v < 0 ? 'equipment-number design-negative' : 'equipment-number');
+  const netClass = (v: number) => (v < 0 ? 'num text-danger' : 'num');
 
   return (
-    <div className="equipment-panel" role="dialog" aria-label="Keuangan">
-      <div className="ship-panel-head">
-        <h2>Keuangan</h2>
-        <button type="button" title="Tutup" onClick={closePanel}>
-          ×
-        </button>
-      </div>
-      <div className="equipment-muted">
-        {sandbox
-          ? 'Sandbox: uang tak terbatas. Semua transaksi tetap dicatat, termasuk denda, tetapi tidak mengurangi uang.'
-          : `Uang sekarang: ${formatMoney(money)}`}
-      </div>
-
-      <table className="equipment-table finance-table">
+    <ScreenFrame
+      screen="finance"
+      title="Keuangan"
+      intro={
+        <>
+          {sandbox
+            ? 'Sandbox: uang tak terbatas. Semua transaksi tetap dicatat, termasuk denda, tetapi tidak mengurangi uang.'
+            : `Uang sekarang: ${formatMoney(money)}`}
+        </>
+      }
+    >
+      <table className="data-table finance-table">
         <thead>
           <tr>
             <th />
@@ -97,6 +92,6 @@ export function FinancePanel() {
           </tr>
         </tbody>
       </table>
-    </div>
+    </ScreenFrame>
   );
 }

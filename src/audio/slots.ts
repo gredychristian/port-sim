@@ -22,10 +22,13 @@ export const SLOTS = {
   ambient_port: { channel: 'ambient', file: null, loop: true },
   ship_horn: { channel: 'sfx', file: null },
   crane_motor: { channel: 'sfx', file: null },
-  truck_engine: { channel: 'sfx', file: null },
+  truck_engine: { channel: 'sfx', file: null }, // not played yet: for sound at a place (later)
   alarm: { channel: 'sfx', file: null },
-  ui_click: { channel: 'ui', file: null },
-  ui_notify: { channel: 'ui', file: null },
+  weather_change: { channel: 'ambient', file: null }, // thunder, gust of wind
+  ui_click: { channel: 'ui', file: null }, // HUD buttons
+  ui_notify: { channel: 'ui', file: null }, // a normal notification
+  ui_warning: { channel: 'ui', file: null }, // a warning notification
+  game_over: { channel: 'ui', file: null },
 } as const satisfies Record<string, SlotDef>;
 
 export type SlotId = keyof typeof SLOTS;

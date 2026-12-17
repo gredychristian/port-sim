@@ -1,4 +1,5 @@
-// Plan panel of the design mode (GDD 4.5): tools and their options (angle
+// Plan panel of the design mode (GDD 4.5), on the left; the tools are in
+// the bottom bar (DesignToolbar.tsx). Here: what to click next, the tool's options (angle
 // snap, use of new yard blocks, road width, direction, straight or curved,
 // gate angle), the
 // numbers of the object being drawn or selected (size, angle, water depth,
@@ -38,7 +39,6 @@ import {
   setAngleMode,
   setFixedAngleDeg,
   setGateAngleDeg,
-  setPlanTool,
   setRoadCurve,
   setRoadOneWay,
   setRoadWidth,
@@ -50,16 +50,6 @@ import {
 } from '../design';
 import { normalizeAngle } from '../drawRect';
 import { useGameStore, type PlanTool } from '../store';
-
-const TOOLS: { tool: PlanTool; label: string }[] = [
-  { tool: 'select', label: 'Pilih' },
-  { tool: 'quay', label: 'Dermaga' },
-  { tool: 'trestle', label: 'Trestle' },
-  { tool: 'yardBlock', label: 'Container yard' },
-  { tool: 'road', label: 'Jalan' },
-  { tool: 'gate', label: 'Gate' },
-  { tool: 'testBox', label: 'Kotak uji' },
-];
 
 /** What to do next, by tool and by how many points are already clicked. */
 function hintFor(tool: PlanTool, clicked: number, curve: boolean, resizing: boolean): string {
@@ -198,18 +188,6 @@ export function DesignPanel() {
     <div className="design-panel">
       <h2>Mode desain</h2>
 
-      <div className="design-tools" role="group" aria-label="Alat">
-        {TOOLS.map((t) => (
-          <button
-            key={t.tool}
-            type="button"
-            aria-pressed={tool === t.tool}
-            onClick={() => setPlanTool(t.tool)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
       <p className="design-hint">{hintFor(tool, clicked, curve, resizing)}</p>
       {(isDrawTool(tool) || tool === 'road') && <AngleOptions />}
       {tool === 'road' && <RoadOptions />}
@@ -249,7 +227,7 @@ export function DesignPanel() {
                   <span>{label}</span>
                   <span className="design-money">{formatMoney(cost)}</span>
                 </button>
-                {reason && <div className="design-problem">{reason}</div>}
+                {reason && <div className="text-danger">{reason}</div>}
               </li>
             );
           })}
@@ -266,7 +244,7 @@ export function DesignPanel() {
         {!sandbox && (
           <>
             <dt>Uang tersisa</dt>
-            <dd className={money - cost < 0 ? 'design-negative' : undefined}>
+            <dd className={money - cost < 0 ? 'text-danger' : undefined}>
               {formatMoney(money - cost)}
             </dd>
           </>
@@ -274,11 +252,11 @@ export function DesignPanel() {
       </dl>
 
       {planIssues.map((i) => (
-        <div key={i.reason} className="design-problem">
+        <div key={i.reason} className="text-danger">
           {i.reason}
         </div>
       ))}
-      {message && <div className="design-problem">Ditolak: {message}</div>}
+      {message && <div className="text-danger">Ditolak: {message}</div>}
 
       <div className="design-actions">
         <button
@@ -507,7 +485,7 @@ function PathWarnings() {
               >
                 <span>{name}</span>
               </button>
-              <div className="design-warning">{pathProblemText(p.reason)}</div>
+              <div className="text-warning">{pathProblemText(p.reason)}</div>
             </li>
           );
         })}
@@ -601,8 +579,8 @@ function FocusBlock(props: {
           )}
         </div>
       )}
-      {focus.problem && <div className="design-problem">{focus.problem}</div>}
-      {focus.pathProblem && <div className="design-warning">{focus.pathProblem}</div>}
+      {focus.problem && <div className="text-danger">{focus.problem}</div>}
+      {focus.pathProblem && <div className="text-warning">{focus.pathProblem}</div>}
       {canDemolish && (
         <button type="button" onClick={demolishSelected}>
           Bongkar

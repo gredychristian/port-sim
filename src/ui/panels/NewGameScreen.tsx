@@ -63,12 +63,7 @@ export function NewGameScreen() {
     try {
       setDesignMode(false);
       setSelectedId(null);
-      useGameStore.setState({
-        contractsOpen: false,
-        equipmentOpen: false,
-        financeOpen: false,
-        maintenanceOpen: false,
-      });
+      useGameStore.setState({ screen: null, notices: [] });
       // The seed may come from Math.random() here: only sim/ must be repeatable.
       await startSim({ mapId: siteId, mode, seed: Math.floor(Math.random() * 2 ** 31) });
     } catch (e) {
@@ -116,7 +111,7 @@ export function NewGameScreen() {
           ))}
         </div>
 
-        {error && <div className="design-problem">Gagal memulai: {error}</div>}
+        {error && <div className="text-danger">Gagal memulai: {error}</div>}
         <button type="button" className="screen-primary" disabled={busy} onClick={start}>
           {busy ? 'Memulai…' : 'Mulai'}
         </button>

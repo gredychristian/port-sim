@@ -90,6 +90,7 @@ import {
   type MoreSnapTargets,
 } from './drawRoad';
 import { segmentsOf, snapEdgeOffset, type SnapSegment } from './edgeSnap';
+import { STRUCTURE_LABEL } from './notify';
 import {
   useGameStore,
   type AngleMode,
@@ -103,15 +104,6 @@ export const TEST_BOX_SIZE = { lengthM: 100, widthM: 60 } as const;
 
 /** Plan key of the rectangle being drawn. Real plan keys start at 1. */
 export const DRAFT_KEY = -1;
-
-const LABELS: Record<StructureType, string> = {
-  testBox: 'Kotak uji',
-  quay: 'Dermaga',
-  trestle: 'Trestle',
-  yardBlock: 'Container yard',
-  road: 'Jalan',
-  gate: 'Gate',
-};
 
 const PATH_TEXT: Record<PathProblemReason, string> = {
   noRoad: 'Belum ada jalan yang menyentuhnya.',
@@ -136,7 +128,7 @@ export function flowLabel(use: ContainerFlow): string {
 
 /** Name of a shape (or shape type) for the player. */
 export function shapeLabel(shape: StructureShape | StructureType): string {
-  return LABELS[typeof shape === 'string' ? shape : shape.type];
+  return STRUCTURE_LABEL[typeof shape === 'string' ? shape : shape.type];
 }
 
 type DrawTool = 'quay' | 'trestle' | 'yardBlock';

@@ -59,7 +59,28 @@ describe('SLOTS', () => {
   });
 
   it('routes only to slots that exist', () => {
-    for (const slot of Object.values(ROUTES)) expect(SLOTS).toHaveProperty(slot!);
+    for (const slot of Object.values(ROUTES)) expect(SLOTS).toHaveProperty(slot);
+  });
+
+  it('gives every SimEvent type a slot', () => {
+    // The same list as SimEvent in shared/protocol.ts; ROUTES' Record type keeps them in step.
+    expect(Object.keys(ROUTES).sort()).toEqual(
+      [
+        'accident',
+        'breakdown',
+        'contractOffer',
+        'craneMove',
+        'equipmentDelivered',
+        'gameOver',
+        'pathInvalid',
+        'reputationWarning',
+        'shipArrivedAnchorage',
+        'shipBerthed',
+        'shipLeftAngry',
+        'weatherChanged',
+        'weatherWarning',
+      ].sort(),
+    );
   });
 });
 
@@ -170,14 +191,14 @@ describe('AudioBus', () => {
 describe('routes', () => {
   const events: SimEvent[] = [
     { type: 'shipBerthed', shipId: 1 },
-    { type: 'weatherChanged', state: 'rain' }, // no slot: silent
+    { type: 'weatherChanged', state: 'rain' },
     { type: 'breakdown', unitId: 2 },
   ];
 
-  it('plays the slot of each routed event', () => {
+  it('plays the slot of each event', () => {
     const played: SlotId[] = [];
     playEvents({ play: (s) => played.push(s) }, events);
-    expect(played).toEqual(['ship_horn', 'alarm']);
+    expect(played).toEqual(['ship_horn', 'weather_change', 'alarm']);
   });
 
   it('listens to snapshots until stopped', () => {
@@ -190,7 +211,7 @@ describe('routes', () => {
       };
     });
     listener!({ events });
-    expect(played).toEqual(['ship_horn', 'alarm']);
+    expect(played).toEqual(['ship_horn', 'weather_change', 'alarm']);
     stop();
     expect(listener).toBeNull();
   });

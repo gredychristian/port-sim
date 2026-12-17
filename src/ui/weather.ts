@@ -1,4 +1,5 @@
-// Weather words for the HUD (top bar, weather warning, panels).
+// Weather words for the HUD (top bar, weather warning, notifications).
+// The weather icons are in icons.tsx (WEATHER_ICON_NAME).
 import type { WeatherState } from '../shared/types';
 
 export const WEATHER_LABEL: Record<WeatherState, string> = {
@@ -6,13 +7,6 @@ export const WEATHER_LABEL: Record<WeatherState, string> = {
   rain: 'Hujan',
   windy: 'Angin kencang',
   storm: 'Badai',
-};
-
-export const WEATHER_ICON: Record<WeatherState, string> = {
-  calm: '☀',
-  rain: '🌧',
-  windy: '💨',
-  storm: '⛈',
 };
 
 /** What the weather stops, e.g. "HMC berhenti dan tugboat tidak bisa menarik kapal". */

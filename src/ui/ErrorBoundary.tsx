@@ -4,6 +4,7 @@
 // failed shows a short note instead (the error is in the console), and
 // tries again when `resetKey` changes.
 import { Component, type ReactNode } from 'react';
+import { Icon } from './icons';
 
 interface Props {
   name: string; // shown to the player: which part failed
@@ -35,7 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div className="hud-error" role="alert">
-          ⚠ {this.props.name} gagal ditampilkan. Detail ada di console browser.
+          <Icon name="alert" /> {this.props.name} gagal ditampilkan. Detail ada di console browser.
         </div>
       );
     }

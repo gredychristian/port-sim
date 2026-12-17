@@ -1,14 +1,20 @@
 // Root React component. Only HUD and panels live here, never the 3D world.
+// Layout (GDD 7.3): the top bar; warnings under it; the design panel on the
+// left and its tool bar at the bottom (design mode); the full screens in
+// the middle; the inspector (selected ship, unit, or yard) on the right;
+// notifications in the bottom right corner.
 import { useDesignKeys } from './design';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Attribution } from './hud/Attribution';
 import { DevPanel } from './hud/DevPanel';
+import { Notifications } from './hud/Notifications';
 import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
 import { TopBar } from './hud/TopBar';
 import { WeatherAlert } from './hud/WeatherAlert';
 import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
+import { DesignToolbar } from './panels/DesignToolbar';
 import { EquipmentPanel } from './panels/EquipmentPanel';
 import { FinancePanel } from './panels/FinancePanel';
 import { GameOverScreen } from './panels/GameOverScreen';
@@ -44,12 +50,16 @@ export function App() {
       </div>
       <ErrorBoundary name="Mode desain" resetKey={gameId}>
         {designMode && <DesignPanel />}
+        {designMode && <DesignToolbar />}
       </ErrorBoundary>
       <ErrorBoundary name="Layar kontrak, alat, keuangan, dan perawatan" resetKey={gameId}>
         <ContractPanel />
         <EquipmentPanel />
         <FinancePanel />
         <MaintenancePanel />
+      </ErrorBoundary>
+      <ErrorBoundary name="Notifikasi" resetKey={gameId}>
+        <Notifications />
       </ErrorBoundary>
       <Attribution />
       {perf && <PerfPanel />}

@@ -3,6 +3,7 @@
 // there, with the date the operating license is revoked. Closed by the
 // player; the next reminder opens it again.
 import { formatGameDate, gameTimeToDate } from '../../shared/time';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
 
 export function ReputationAlert() {
@@ -20,19 +21,21 @@ export function ReputationAlert() {
       : `Pengingat: reputasi sudah ${alert.monthsLow} bulan di bawah ${rules.warnBelow} (sekarang ${Math.round(alert.value)}).`;
 
   return (
-    <div className="reputation-alert" role="alert">
+    <div className="alert danger" role="alert">
+      <Icon name="alert" />
       <div>
-        <strong>⚠ {head}</strong> Izin operasi dicabut bila reputasi tetap di bawah{' '}
-        {rules.warnBelow} selama {rules.loseAfterMonths} bulan berturut-turut
+        <strong>{head}</strong> Izin operasi dicabut bila reputasi tetap di bawah {rules.warnBelow}{' '}
+        selama {rules.loseAfterMonths} bulan berturut-turut
         {revokeDate ? ` (sisa ${monthsLeft} bulan, sampai ${revokeDate})` : ''}. Penuhi SLA kontrak
         dan rawat alat untuk menaikkannya.
       </div>
       <button
         type="button"
+        className="close-button"
         title="Tutup"
         onClick={() => useGameStore.setState({ reputationAlert: null })}
       >
-        ×
+        <Icon name="close" />
       </button>
     </div>
   );

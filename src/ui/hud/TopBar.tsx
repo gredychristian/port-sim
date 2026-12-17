@@ -1,24 +1,30 @@
-// Top bar of the HUD: game date and clock, money (short, in rupiah;
-// "Tak terbatas" in Sandbox), the reputation (red while it is low in
-// Career, with the date the license goes), the weather (red while it stops
-// the cranes or the tugboats), the speed buttons, a warning when trucks cannot reach some places (no road),
-// the contract screen (with the number of offers waiting), the equipment
-// screen (buy and post equipment), the maintenance screen (with the number
-// of broken units), the finance screen, and the switch between the 3D view
-// and the design mode.
-// Keyboard (GDD UI): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
-// B = design mode (handled in ../design.ts).
-import { useEffect } from 'react';
+// Top bar of the HUD (GDD 7.3.4.1), in three groups:
+// - left: game date and clock, the speed buttons;
+// - middle: money (short, in rupiah; "Tak terbatas" in Sandbox), the
+//   reputation (red while it is low in Career, with the date the license
+//   goes), the weather (amber while it stops the cranes or the tugboats),
+//   the queue of ships at the anchorage (amber when one leaves soon; a
+//   click selects the most urgent ship), and the warning when trucks cannot
+//   reach some places (no road);
+// - right: the full screens (contracts with the offers waiting, equipment,
+//   maintenance with the broken units, finance) and the switch between the
+//   3D view and the design mode.
+// Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
+// B = design mode (handled in ../design.ts), Escape closes a screen.
+import { useEffect, type ReactNode } from 'react';
+import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import type { Speed } from '../../shared/protocol';
-import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/time';
+import { formatDuration, formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/time';
 import { formatMoney, formatMoneyShort } from '../../shared/units';
+import { anchorageQueue, queueUrgent } from '../anchorage';
 import { toggleDesignMode } from '../design';
-import { useGameStore } from '../store';
-import { WEATHER_ICON, WEATHER_LABEL, stoppedText } from '../weather';
+import { Icon, WEATHER_ICON_NAME, type IconName } from '../icons';
+import { toggleScreen, useGameStore, type Screen } from '../store';
+import { WEATHER_LABEL, stoppedText } from '../weather';
 
-const SPEEDS: { speed: Speed; label: string; title: string }[] = [
-  { speed: 0, label: '❚❚', title: 'Pause (Spasi)' },
+const SPEEDS: { speed: Speed; label: ReactNode; title: string }[] = [
+  { speed: 0, label: <Icon name="pause" />, title: 'Pause (Spasi)' },
   { speed: 1, label: '1x', title: '1x (tombol 1)' },
   { speed: 5, label: '5x', title: '5x (tombol 2)' },
   { speed: 10, label: '10x', title: '10x (tombol 3)' },
@@ -26,12 +32,29 @@ const SPEEDS: { speed: Speed; label: string; title: string }[] = [
 
 const KEY_SPEEDS: Record<string, Speed> = { Digit1: 1, Digit2: 5, Digit3: 10 };
 
+const SCREENS: { screen: Screen; label: string; icon: IconName; title: string }[] = [
+  {
+    screen: 'contracts',
+    label: 'Kontrak',
+    icon: 'contract',
+    title: 'Tawaran kontrak dari shipping line, kontrak berjalan, dan riwayat',
+  },
+  { screen: 'equipment', label: 'Alat', icon: 'crane', title: 'Beli alat, pesanan, dan armada' },
+  {
+    screen: 'maintenance',
+    label: 'Perawatan',
+    icon: 'wrench',
+    title: 'Kondisi alat, servis, dan perbaikan',
+  },
+  { screen: 'finance', label: 'Keuangan', icon: 'chart', title: 'Pemasukan dan biaya' },
+];
+
 function setSpeed(speed: Speed): void {
   void sendCommand({ type: 'setSpeed', speed });
 }
 
-/** Keyboard shortcuts for speed. Space toggles pause and resumes at the last speed. */
-function useSpeedKeys(): void {
+/** Keyboard shortcuts: speed, and Escape to close a screen. Space toggles pause. */
+function useHudKeys(): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -39,6 +62,10 @@ function useSpeedKeys(): void {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
 
+      if (e.code === 'Escape' && useGameStore.getState().screen !== null) {
+        useGameStore.setState({ screen: null });
+        return;
+      }
       if (e.code === 'Space') {
         e.preventDefault(); // stop Space from also clicking a focused button
         const { speed, lastRunningSpeed } = useGameStore.getState();
@@ -53,6 +80,95 @@ function useSpeedKeys(): void {
   }, []);
 }
 
+/** One number of the middle group: an icon and a short text. */
+function Stat(props: {
+  icon: IconName;
+  tone?: 'warning' | 'danger';
+  title: string;
+  onClick?: () => void;
+  children: ReactNode;
+}) {
+  const className = props.tone ? `topbar-stat ${props.tone}` : 'topbar-stat';
+  if (props.onClick) {
+    return (
+      <button type="button" className={className} title={props.title} onClick={props.onClick}>
+        <Icon name={props.icon} />
+        {props.children}
+      </button>
+    );
+  }
+  return (
+    <div className={className} title={props.title}>
+      <Icon name={props.icon} />
+      {props.children}
+    </div>
+  );
+}
+
+function Weather() {
+  const weather = useGameStore((s) => s.weather);
+  const rules = useGameStore((s) => s.weatherRules);
+  const startDate = useGameStore((s) => s.startDate);
+  if (!weather) return null;
+
+  const stops = weather.cranesStopped || weather.towsStopped;
+  const clock = (t: number) => (startDate ? formatGameClock(gameTimeToDate(t, startDate)) : '');
+  const title = [
+    `${WEATHER_LABEL[weather.state]}, angin ${weather.windMs} m/s, perkiraan sampai ${clock(weather.until)}.`,
+    stops
+      ? `Sekarang ${stoppedText(weather.cranesStopped, weather.towsStopped)}.`
+      : weather.tugsSlowed
+        ? 'Tugboat melambat.'
+        : '',
+    weather.forecast
+      ? `Berikutnya: ${WEATHER_LABEL[weather.forecast.state].toLowerCase()}, angin ${weather.forecast.windMs} m/s, mulai ${clock(weather.forecast.at)}.`
+      : '',
+    rules
+      ? `HMC berhenti bila angin di atas ${rules.craneMaxWindMs} m/s. Tugboat melambat di atas ${rules.tugSlowWindMs} m/s dan tidak menarik kapal di atas ${rules.tugMaxWindMs} m/s. Badai lebih sering di musim hujan (November sampai April).`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <Stat
+      icon={WEATHER_ICON_NAME[weather.state]}
+      tone={stops ? 'warning' : undefined}
+      title={title}
+    >
+      {WEATHER_LABEL[weather.state]} · {weather.windMs} m/s
+    </Stat>
+  );
+}
+
+function Anchorage() {
+  const ships = useGameStore((s) => s.ships);
+  const gameTime = useGameStore((s) => s.gameTime);
+  const queue = anchorageQueue(ships, gameTime);
+
+  const lines = queue.map((q) => {
+    const left = q.leftS !== null ? `, pergi dalam ${formatDuration(q.leftS)}` : '';
+    const tug = q.ship.tugComing ? ', tugboat datang' : '';
+    return `${q.ship.name}: menunggu ${formatDuration(q.waitedS)}${left}${tug}`;
+  });
+  const title =
+    queue.length === 0
+      ? 'Antrean kapal di anchorage: kosong.'
+      : `Antrean kapal di anchorage (klik untuk memilih yang paling mendesak):\n${lines.join('\n')}`;
+  const first = queue[0];
+
+  return (
+    <Stat
+      icon="anchor"
+      tone={queueUrgent(queue) ? 'warning' : undefined}
+      title={title}
+      onClick={first ? () => setSelectedId(first.ship.id) : undefined}
+    >
+      {queue.length}
+    </Stat>
+  );
+}
+
 export function TopBar() {
   const startDate = useGameStore((s) => s.startDate);
   const gameTime = useGameStore((s) => s.gameTime);
@@ -61,17 +177,12 @@ export function TopBar() {
   const sandbox = useGameStore((s) => s.mode === 'sandbox');
   const reputation = useGameStore((s) => s.reputation);
   const revokeAt = useGameStore((s) => s.licenseRevokeAt);
-  const weather = useGameStore((s) => s.weather);
-  const weatherRules = useGameStore((s) => s.weatherRules);
   const designMode = useGameStore((s) => s.designMode);
   const pathWarnings = useGameStore((s) => s.pathWarnings.length);
-  const equipmentOpen = useGameStore((s) => s.equipmentOpen);
-  const financeOpen = useGameStore((s) => s.financeOpen);
-  const contractsOpen = useGameStore((s) => s.contractsOpen);
-  const maintenanceOpen = useGameStore((s) => s.maintenanceOpen);
+  const screen = useGameStore((s) => s.screen);
   const offers = useGameStore((s) => s.contracts.offers.length);
   const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
-  useSpeedKeys();
+  useHudKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
   const revokeDate =
@@ -81,163 +192,92 @@ export function TopBar() {
     : sandbox
       ? 'Reputasi (0 sampai 100). Sandbox: tidak bisa kalah.'
       : 'Reputasi (0 sampai 100). Naik dari kontrak tepat SLA, turun karena keterlambatan, kapal pergi, kerusakan, dan kecelakaan.';
-  const weatherStops = weather !== null && (weather.cranesStopped || weather.towsStopped);
-  const weatherTitle =
-    weather && weatherRules && startDate
-      ? [
-          `${WEATHER_LABEL[weather.state]}, angin ${weather.windMs} m/s, perkiraan sampai ${formatGameClock(gameTimeToDate(weather.until, startDate))}.`,
-          weatherStops
-            ? `Sekarang ${stoppedText(weather.cranesStopped, weather.towsStopped)}.`
-            : weather.tugsSlowed
-              ? 'Tugboat melambat.'
-              : '',
-          weather.forecast
-            ? `Berikutnya: ${WEATHER_LABEL[weather.forecast.state].toLowerCase()}, angin ${weather.forecast.windMs} m/s, mulai ${formatGameClock(gameTimeToDate(weather.forecast.at, startDate))}.`
-            : '',
-          `HMC berhenti bila angin di atas ${weatherRules.craneMaxWindMs} m/s. Tugboat melambat di atas ${weatherRules.tugSlowWindMs} m/s dan tidak menarik kapal di atas ${weatherRules.tugMaxWindMs} m/s. Badai lebih sering di musim hujan (November sampai April).`,
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : 'Cuaca';
+  const badges: Partial<Record<Screen, { count: number; title: string }>> = {
+    contracts: { count: offers, title: `${offers} tawaran menunggu jawaban` },
+    maintenance: { count: broken, title: `${broken} alat rusak` },
+  };
 
   return (
-    <div className="topbar">
-      <div className="topbar-time">
-        <span>{date ? formatGameDate(date) : '…'}</span>
-        <span className="topbar-clock">{date ? formatGameClock(date) : '--:--'}</span>
-      </div>
-      {sandbox ? (
-        <div className="topbar-money" title="Sandbox: uang tak terbatas">
-          Tak terbatas
+    <header className="topbar">
+      <div className="topbar-group">
+        <div className="topbar-time" title="Tanggal dan jam game">
+          <span>{date ? formatGameDate(date) : '…'}</span>
+          <span className="topbar-clock">{date ? formatGameClock(date) : '--:--'}</span>
         </div>
-      ) : (
-        <div className="topbar-money" title={startDate ? `Uang: ${formatMoney(money)}` : 'Uang'}>
-          {startDate ? formatMoneyShort(money) : '…'}
+        <div className="segmented" role="group" aria-label="Kecepatan">
+          {SPEEDS.map((s) => (
+            <button
+              key={s.speed}
+              type="button"
+              title={s.title}
+              aria-pressed={speed === s.speed}
+              onClick={() => setSpeed(s.speed)}
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
-      )}
-      <div
-        className={revokeDate ? 'topbar-reputation low' : 'topbar-reputation'}
-        title={reputationTitle}
-      >
-        Reputasi {Math.round(reputation)}
       </div>
-      {weather && (
-        <div
-          className={weatherStops ? 'topbar-weather stopped' : 'topbar-weather'}
-          title={weatherTitle}
+
+      <div className="topbar-group topbar-stats">
+        <Stat
+          icon="wallet"
+          title={sandbox ? 'Sandbox: uang tak terbatas' : `Uang: ${formatMoney(money)}`}
         >
-          {WEATHER_ICON[weather.state]} {WEATHER_LABEL[weather.state]} · {weather.windMs} m/s
-        </div>
-      )}
-      <div className="topbar-speed" role="group" aria-label="Kecepatan">
-        {SPEEDS.map((s) => (
-          <button
-            key={s.speed}
-            type="button"
-            title={s.title}
-            aria-pressed={speed === s.speed}
-            className={speed === s.speed ? 'active' : undefined}
-            onClick={() => setSpeed(s.speed)}
+          <span className="topbar-money">
+            {sandbox ? 'Tak terbatas' : startDate ? formatMoneyShort(money) : '…'}
+          </span>
+        </Stat>
+        <Stat icon="star" tone={revokeDate ? 'danger' : undefined} title={reputationTitle}>
+          {Math.round(reputation)}
+        </Stat>
+        <Weather />
+        <Anchorage />
+        {pathWarnings > 0 && (
+          <Stat
+            icon="alert"
+            tone="warning"
+            title="Dermaga, container yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta."
           >
-            {s.label}
-          </button>
-        ))}
+            {pathWarnings} tanpa jalan
+          </Stat>
+        )}
       </div>
-      {pathWarnings > 0 && (
-        <div
-          className="topbar-warning"
-          title="Dermaga, container yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta."
-        >
-          ⚠ {pathWarnings} tanpa jalan
-        </div>
-      )}
-      {!designMode && (
+
+      <nav className="topbar-group topbar-menu" aria-label="Menu">
+        {!designMode &&
+          SCREENS.map((s) => {
+            const badge = badges[s.screen];
+            return (
+              <button
+                key={s.screen}
+                type="button"
+                className="hud-button"
+                aria-pressed={screen === s.screen}
+                title={s.title}
+                onClick={() => toggleScreen(s.screen)}
+              >
+                <Icon name={s.icon} />
+                {s.label}
+                {badge && badge.count > 0 && (
+                  <span className="badge" title={badge.title}>
+                    {badge.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         <button
           type="button"
-          className={contractsOpen ? 'topbar-design active' : 'topbar-design'}
-          aria-pressed={contractsOpen}
-          title="Tawaran kontrak dari shipping line, kontrak berjalan, dan riwayat"
-          onClick={() =>
-            useGameStore.setState({
-              contractsOpen: !contractsOpen,
-              equipmentOpen: false,
-              financeOpen: false,
-              maintenanceOpen: false,
-            })
-          }
+          className="hud-button primary"
+          aria-pressed={designMode}
+          title="Pindah antara tampilan 3D dan mode desain (tombol B)"
+          onClick={toggleDesignMode}
         >
-          Kontrak
-          {offers > 0 && <span className="topbar-badge">{offers}</span>}
+          <Icon name={designMode ? 'cube' : 'pencil'} />
+          {designMode ? 'Tampilan 3D' : 'Mode desain'}
         </button>
-      )}
-      {!designMode && (
-        <button
-          type="button"
-          className={equipmentOpen ? 'topbar-design active' : 'topbar-design'}
-          aria-pressed={equipmentOpen}
-          title="Beli alat, lihat pesanan, dan atur armada"
-          onClick={() =>
-            useGameStore.setState({
-              equipmentOpen: !equipmentOpen,
-              financeOpen: false,
-              contractsOpen: false,
-              maintenanceOpen: false,
-            })
-          }
-        >
-          Alat
-        </button>
-      )}
-      {!designMode && (
-        <button
-          type="button"
-          className={maintenanceOpen ? 'topbar-design active' : 'topbar-design'}
-          aria-pressed={maintenanceOpen}
-          title="Kondisi alat, servis, dan perbaikan"
-          onClick={() =>
-            useGameStore.setState({
-              maintenanceOpen: !maintenanceOpen,
-              equipmentOpen: false,
-              financeOpen: false,
-              contractsOpen: false,
-            })
-          }
-        >
-          Perawatan
-          {broken > 0 && (
-            <span className="topbar-badge" title={`${broken} alat rusak`}>
-              {broken}
-            </span>
-          )}
-        </button>
-      )}
-      {!designMode && (
-        <button
-          type="button"
-          className={financeOpen ? 'topbar-design active' : 'topbar-design'}
-          aria-pressed={financeOpen}
-          title="Pemasukan dan biaya"
-          onClick={() =>
-            useGameStore.setState({
-              financeOpen: !financeOpen,
-              equipmentOpen: false,
-              contractsOpen: false,
-              maintenanceOpen: false,
-            })
-          }
-        >
-          Keuangan
-        </button>
-      )}
-      <button
-        type="button"
-        className={designMode ? 'topbar-design active' : 'topbar-design'}
-        aria-pressed={designMode}
-        title="Pindah antara tampilan 3D dan mode desain (tombol B)"
-        onClick={toggleDesignMode}
-      >
-        {designMode ? 'Tampilan 3D' : 'Mode desain'}
-      </button>
-    </div>
+      </nav>
+    </header>
   );
 }

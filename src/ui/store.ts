@@ -9,7 +9,8 @@
 // about it until the player approves it. Its actions are in design.ts.
 //
 // Events are read from every snapshot, even one skipped for React: the
-// reputation warning (Career, GDD 2.3) and the game over must not be lost.
+// corner notifications (ui/notify.ts), the reputation warning (Career,
+// GDD 2.3) and the game over must not be lost.
 import { create } from 'zustand';
 import { isDesignMode, onDesignMode, setDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
@@ -41,6 +42,7 @@ import type {
   Vec2,
   WeatherRules,
 } from '../shared/types';
+import { addNotices, noticeOf, type Notice, type ShownNotice } from './notify';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
 export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'road' | 'gate' | 'testBox';
@@ -63,6 +65,9 @@ export interface Resizing {
 }
 
 /** The last reputation warning (Career), shown until the player closes it. */
+/** The full screens (GDD 7.3): only one is shown at a time. */
+export type Screen = 'contracts' | 'equipment' | 'maintenance' | 'finance';
+
 export interface ReputationAlert {
   value: number;
   monthsLow: number; // 0 = it just went low; n = reminder after n game months
@@ -97,17 +102,17 @@ export interface GameState {
   // ---- Equipment (GDD 3.5) ----
   equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
   fleet: FleetView; // the player's units and the orders on their way
-  equipmentOpen: boolean; // the equipment screen is shown
-  maintenanceOpen: boolean; // the maintenance screen is shown (GDD 7.3)
   prices: PricesData | null; // prices.json (from the sim); null until the sim has started
 
   // ---- Finance (GDD 5.1 and 5.2) ----
   finance: FinanceView | null; // the ledger summed up (from the sim); null until the sim has started
-  financeOpen: boolean; // the finance screen is shown
 
   // ---- Contracts (GDD 5.3) ----
   contracts: ContractsView; // offers, accepted contracts, the last closed ones (from the sim)
-  contractsOpen: boolean; // the contract screen is shown
+
+  // ---- HUD (GDD 7.3) ----
+  screen: Screen | null; // the full screen shown, at most one
+  notices: ShownNotice[]; // the corner notifications, oldest first
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
@@ -162,13 +167,11 @@ export const useGameStore = create<GameState>()(() => ({
   shippingLines: [],
   equipment: [],
   fleet: { units: [], orders: [], incidents: [] },
-  equipmentOpen: false,
-  maintenanceOpen: false,
   prices: null,
   finance: null,
-  financeOpen: false,
   contracts: { offers: [], active: [], history: [] },
-  contractsOpen: false,
+  screen: null,
+  notices: [],
   map: null,
   buildRules: null,
   shipClasses: [],
@@ -219,6 +222,7 @@ onFullState((full) => {
     licenseRevokeAt: full.licenseRevokeAt,
     gameOver: full.gameOver,
     reputationAlert: null,
+    notices: [],
     reputationRules: full.reputationRules,
     weather: full.weather,
     weatherRules: full.weatherRules,
@@ -246,7 +250,37 @@ onFullState((full) => {
   }));
 });
 
+let nextNoticeId = 1;
+const newNoticeId = () => nextNoticeId++;
+
+/** Shows a screen, or hides it when it is the one shown. */
+export function toggleScreen(screen: Screen): void {
+  useGameStore.setState((s) => ({ screen: s.screen === screen ? null : screen }));
+}
+
+/** Removes one corner notification. */
+export function dismissNotice(id: number): void {
+  useGameStore.setState((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
+}
+
 onSnapshot((s) => {
+  // Notices need names: from this snapshot when it has them, else the store.
+  const state = useGameStore.getState();
+  const look = {
+    ships: s.ships,
+    units: s.fleet?.units ?? state.fleet.units,
+    offers: s.contracts?.offers ?? state.contracts.offers,
+    structures: s.structures ?? state.structures,
+    equipment: state.equipment,
+    lines: state.shippingLines,
+  };
+  const notices: Notice[] = [];
+  for (const e of s.events) {
+    const notice = noticeOf(e, look);
+    if (notice) notices.push(notice);
+  }
+  if (notices.length > 0)
+    useGameStore.setState({ notices: addNotices(state.notices, notices, newNoticeId) });
   for (const e of s.events) {
     if (e.type === 'reputationWarning') {
       useGameStore.setState({ reputationAlert: { value: e.value, monthsLow: e.monthsLow } });

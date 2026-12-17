@@ -722,7 +722,7 @@ Aturannya di GDD 5.5 dan 6.2. Kodenya di `sim/systems/weather.ts`, dipanggil pal
    - Angin di atas `tugSlowWindMs`: tugboat dan kapal yang ditariknya berlayar dengan `tugSlowFactor` kecepatan biasa.
    - Angin di atas `tugMaxWindMs`: tarikan tidak dimulai (jemput atau antar keluar). Tugboat yang sudah sampai menunggu di samping kapal, dan tarikan yang sedang berjalan diteruskan pelan-pelan. Kapal angkut alat tidak mulai sandar (`deliveries.ts`). `dispatchTug` tetap boleh.
 5. **SLA dan reputasi.** `Ship.weatherS` menjumlahkan waktu kapal tertahan cuaca: di anchorage saat tarikan tidak boleh dimulai, atau sandar saat crane berhenti (bila masih ada pekerjaan) atau tarikan tidak boleh dimulai (bila sudah selesai). Kapal angkut alat tidak dihitung. Waktu ini tetap masuk `waitedS` dan berth time seperti biasa, jadi badai bisa membuat kontrak `late` dan reputasi turun (Tugas 23). `ContractRecord.weatherS` mencatatnya agar pemain tahu penyebabnya.
-6. **Tampilan.** `Snapshot.weather` dan `FullState.weather` (`WeatherView`): keadaan, angin, `until`, `cranesStopped`, `towsStopped`, `tugsSlowed`, dan `forecast` (hanya dalam jendela peringatan). `FullState.weatherRules` membawa batas angin untuk teks. Bar atas menampilkan cuaca dan angin (oranye saat ada yang berhenti, tooltip berisi prakiraan dan batas). `ui/hud/WeatherAlert.tsx` menampilkan peringatan sebelum dan selama cuaca yang menghentikan kerja, sampai ditutup. Panel kapal menampilkan "Tertahan cuaca" dan pesan saat tugboat menunggu angin reda. Riwayat kontrak menampilkan waktu tertahan cuaca. `render/weather.ts` menggelapkan langit dan kabut tepi peta serta meredupkan matahari, lalu menambahkan garis hujan sederhana di depan kamera (mati di mode desain). `weatherWarning` memakai slot suara `ui_notify`. Tombol dev "Badai 1 jam lagi" mengirim `devStormSoon`.
+6. **Tampilan.** `Snapshot.weather` dan `FullState.weather` (`WeatherView`): keadaan, angin, `until`, `cranesStopped`, `towsStopped`, `tugsSlowed`, dan `forecast` (hanya dalam jendela peringatan). `FullState.weatherRules` membawa batas angin untuk teks. Bar atas menampilkan cuaca dan angin (oranye saat ada yang berhenti, tooltip berisi prakiraan dan batas). `ui/hud/WeatherAlert.tsx` menampilkan peringatan sebelum dan selama cuaca yang menghentikan kerja, sampai ditutup. Panel kapal menampilkan "Tertahan cuaca" dan pesan saat tugboat menunggu angin reda. Riwayat kontrak menampilkan waktu tertahan cuaca. `render/weather.ts` menggelapkan langit dan kabut tepi peta serta meredupkan matahari, lalu menambahkan garis hujan sederhana di depan kamera (mati di mode desain). `weatherWarning` memakai slot suara `ui_warning` (Tugas 26). Tombol dev "Badai 1 jam lagi" mengirim `devStormSoon`.
 7. **Test.** `sim/systems/weather.test.ts` (musim, peluang per musim dengan seed tetap, tidak ada badai langsung dari cerah, rentang angin dan lama, awal game tenang, seed sama memberi cuaca sama tanpa menyentuh RNG utama, peringatan dan perubahan, waktu tertahan), `tests/weatherFlow.test.ts` (crane berhenti setelah menurunkan container lalu lanjut, tugboat melambat dan menunggu badai reda, kontrak terlambat karena badai dengan `weatherS` dan reputasi turun, save dan load di tengah badai), `render/weather.test.ts`, `sim/save/serialize.test.ts` (save versi 14 dan migrasi dari versi 13). Test lain aman dari badai karena `calmStartH`. Untuk mengatur cuaca di test, pakai `setWeather` di `sim/testing/terminal.ts`.
 
 ### Upgrade (Tugas 25)
@@ -736,6 +736,18 @@ Aturannya di GDD 1.3.2.1 dan 10.2.11 (upgrade alat dan kapasitas terminal). Defi
 2. **Upgrade terminal** (`upgrades.json terminal`): `yardTier` "Perkuatan lantai yard", 2 tingkat (+1 dan +2 tier, `extraYardTiers`), harga per tingkat di `prices.json upgrades.terminal.yardTier`. Command `upgradeTerminal { upgradeId }`. Tingkatnya disimpan di `world.upgrades` (id → tingkat). `yard.ts topTier` menambah `extraYardTiers(w)` di atas batas biasa, untuk semua blok yard.
 3. **Tampilan.** `UnitView` bertambah `speedLevel` dan `upgradeCost` (harga tingkat berikutnya, `null` bila habis). `FullState.unitUpgrade` membawa nama dan tingkat. `Snapshot.terminalUpgrades` dan `FullState.terminalUpgrades` (`TerminalUpgradeView`: tingkat, tingkat maksimal, harga berikutnya, tier tambahan). Panel alat (`UnitPanel.tsx`) menampilkan tingkat dan tombol upgrade tingkat berikutnya beserta harganya. Panel container yard menampilkan tingkat perkuatan lantai, tombolnya, dan kapasitas dengan tier tambahan (`ui/panels/UpgradeButton.tsx`).
 4. **Test.** `sim/upgrades.test.ts` (harga per tingkat dan buku besar, penolakan, angkat HMC lebih cepat per tingkat, alat yard lebih cepat hanya untuk unit itu, alat di jalan lebih cepat termasuk yang sedang jalan, tugboat lebih cepat, tier yard per tingkat), `sim/save/serialize.test.ts` (save versi 16 dan migrasi dari versi 15).
+
+### HUD, notifikasi, dan audio (Tugas 26)
+
+Aturannya di GDD 7.3 dan 7.4. Semua di thread utama (`ui/`, `audio/`, `main.tsx`); sim dan format save tidak berubah.
+
+1. **Gaya.** `ui/theme.css` memegang semua warna, radius, bayangan, dan ukuran huruf sebagai variabel CSS (`--fg`, `--fg-muted`, `--accent`, `--warning`, `--danger`, dan lainnya). Light mode, huruf sans-serif sistem, kontras rendah, satu aksen biru. Bagian bersama: `.card` (inspector, panel desain), `.screen` (layar penuh), tombol `#root button` (biasa, `aria-pressed` = aksen lembut, `.primary` / `.action-button` = aksen penuh, `.close-button`), `.data-table`, `.muted`, `.num`, `.text-danger`, `.text-warning`, `.text-ok`. Panel tidak menulis warna sendiri. Ikon garis di `ui/icons.tsx` (SVG kecil, `currentColor`), termasuk ikon cuaca (`WEATHER_ICON_NAME`).
+2. **Tata letak** (`ui/App.tsx`): bar atas penuh selebar layar; peringatan besar (reputasi, cuaca) di bawahnya; mode desain: panel rencana di kiri dan bilah alat di bawah (`ui/panels/DesignToolbar.tsx`, kategori Umum, Laut, Darat, Jalan, Uji); layar penuh di tengah; inspector (kapal, alat, yard) di kanan; notifikasi di pojok kanan bawah.
+3. **Bar atas** (`ui/hud/TopBar.tsx`), tiga kelompok: tanggal, jam, dan kecepatan (Spasi, 1, 2, 3); uang (`formatMoneyShort`), reputasi, cuaca, antrean kapal di anchorage, dan peringatan "tanpa jalan"; menu layar penuh (dengan badge tawaran dan alat rusak) dan tombol mode desain. Antrean dihitung `ui/anchorage.ts` (`anchorageQueue`: kapal `anchored`, yang paling cepat pergi lebih dulu; `queueUrgent`: oranye bila ada yang pergi kurang dari `WARN_LEFT_S` = 4 jam tanpa tugboat). Tooltip-nya berisi tiap kapal, lama menunggu, dan sisa waktu. Klik memilih kapal paling mendesak.
+4. **Layar penuh.** Kontrak, Alat, Perawatan, dan Keuangan memakai `ui/panels/ScreenFrame.tsx`: latar redup (klik menutup), kartu besar, judul, pengantar singkat, ×, dan Escape. Store memakai satu field `screen` (`'contracts' | 'equipment' | 'maintenance' | 'finance' | null`) dan `toggleScreen`, jadi hanya satu layar terbuka. Layar tidak tampil di mode desain. Inspector tetap di atas latar redup, jadi baris alat yang diklik langsung terlihat detailnya.
+5. **Notifikasi** (`ui/notify.ts`, `ui/hud/Notifications.tsx`). `noticeOf(event, lookup)` membuat teks pendek untuk setiap `SimEvent` dengan nada `info`, `warning`, atau `danger`, dan aksi klik (pilih kapal, alat, atau bangunan, atau buka layar Kontrak). Pengecualian (`SILENT_NOTICE`): `craneMove` (tiap angkatan crane, hanya suara) dan `gameOver` (punya layar sendiri). Store membaca event dari setiap snapshot, juga yang dilewati React, lalu `addNotices` menyimpan paling banyak `MAX_NOTICES` = 4. Notifikasi yang sama saat masih tampil dihitung (×2) dan tidak menambah baris. Notifikasi hilang sendiri setelah 6, 9, atau 12 detik nyata (info, warning, danger), atau dengan ×.
+6. **Audio.** `ROUTES` sekarang `Record` penuh, jadi setiap `SimEvent` wajib punya slot (lihat bagian 11). Slot baru: `weather_change`, `ui_warning`, `game_over`. Semua slot masih `file: null` (diam).
+7. **Test.** `ui/notify.test.ts` (setiap event punya notifikasi kecuali yang diam, nama kapal dan alat, cadangan id, aksi klik, `addNotices` menghitung ulang dan membatasi jumlah), `ui/anchorage.test.ts` (urutan antrean dan mendesak), `audio/audio.test.ts` (setiap event punya slot yang ada).
 
 ---
 
@@ -1008,14 +1020,17 @@ Prinsip: **sim tidak pernah membunyikan suara.** Sim hanya mengirim `SimEvent`. 
 export type Channel = 'music' | 'ambient' | 'sfx' | 'ui';
 
 export const SLOTS = {
-  music_main:   { channel: 'music',   file: null, loop: true },
-  ambient_port: { channel: 'ambient', file: null, loop: true },
-  ship_horn:    { channel: 'sfx',     file: null },
-  crane_motor:  { channel: 'sfx',     file: null },
-  truck_engine: { channel: 'sfx',     file: null },
-  alarm:        { channel: 'sfx',     file: null },
-  ui_click:     { channel: 'ui',      file: null },
-  ui_notify:    { channel: 'ui',      file: null },
+  music_main:     { channel: 'music',   file: null, loop: true },
+  ambient_port:   { channel: 'ambient', file: null, loop: true },
+  ship_horn:      { channel: 'sfx',     file: null },
+  crane_motor:    { channel: 'sfx',     file: null },
+  truck_engine:   { channel: 'sfx',     file: null }, // belum dibunyikan: untuk suara di tempat (nanti)
+  alarm:          { channel: 'sfx',     file: null },
+  weather_change: { channel: 'ambient', file: null },
+  ui_click:       { channel: 'ui',      file: null },
+  ui_notify:      { channel: 'ui',      file: null },
+  ui_warning:     { channel: 'ui',      file: null },
+  game_over:      { channel: 'ui',      file: null },
 } as const satisfies Record<string, { channel: Channel; file: string | null; loop?: boolean }>;
 // Nanti: file: 'audio/ship-horn.ogg'  (path di dalam assets/)
 
@@ -1024,16 +1039,26 @@ export type SlotId = keyof typeof SLOTS;
 
 ```ts
 // src/audio/routes.ts : kejadian game → slot suara
-export const ROUTES: Partial<Record<SimEvent['type'], SlotId>> = {
+// Record penuh (bukan Partial): setiap SimEvent wajib punya slot, TypeScript menolak bila ada yang lupa.
+export const ROUTES: Record<SimEvent['type'], SlotId> = {
   shipArrivedAnchorage: 'ship_horn',
+  shipLeftAngry: 'ship_horn',
   shipBerthed: 'ship_horn',
-  craneMove: 'crane_motor',
+  equipmentDelivered: 'ui_notify',
   breakdown: 'alarm',
   accident: 'alarm',
   contractOffer: 'ui_notify',
-  reputationWarning: 'ui_notify',
+  reputationWarning: 'ui_warning',
+  weatherChanged: 'weather_change',
+  weatherWarning: 'ui_warning',
+  pathInvalid: 'ui_warning',
+  craneMove: 'crane_motor',
+  gameOver: 'game_over',
 };
+export const LOOP_SLOTS: readonly SlotId[] = ['music_main', 'ambient_port'];
 ```
+
+Selain event, `main.tsx` membunyikan `ui_click` untuk setiap klik tombol HUD dan memulai `LOOP_SLOTS` (musik dan suara pelabuhan) setelah klik atau tombol pertama.
 
 ```ts
 // src/audio/bus.ts (garis besar)

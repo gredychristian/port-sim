@@ -8,6 +8,7 @@ import { sendCommand } from '../../bridge/simClient';
 import type { ContainerFlow } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
 import { flowLabel } from '../design';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
 import { TerminalUpgradeButtons } from './UpgradeButton';
 
@@ -40,11 +41,16 @@ export function YardPanel() {
   };
 
   return (
-    <div className="ship-panel yard-panel">
-      <div className="ship-panel-head">
+    <div className="card inspector">
+      <div className="card-head">
         <h2>Container yard #{yard.id}</h2>
-        <button type="button" title="Tutup" onClick={() => setSelectedId(null)}>
-          ×
+        <button
+          type="button"
+          className="close-button"
+          title="Tutup"
+          onClick={() => setSelectedId(null)}
+        >
+          <Icon name="close" />
         </button>
       </div>
       <dl>
@@ -76,7 +82,7 @@ export function YardPanel() {
           </button>
         ))}
       </div>
-      {message && <div className="ship-panel-warning">{message}</div>}
+      {message && <div className="text-danger">{message}</div>}
       <TerminalUpgradeButtons />
     </div>
   );
