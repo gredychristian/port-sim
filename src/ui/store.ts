@@ -36,6 +36,7 @@ import type {
   ShipClass,
   ShippingLine,
   Structure,
+  UpgradeItem,
   Vec2,
   WeatherRules,
 } from '../shared/types';
@@ -75,6 +76,8 @@ export interface GameState {
   weather: WeatherView | null; // the weather now and the forecast (from the sim); null until started
   weatherRules: WeatherRules | null; // rules.json weather: the wind limits for the texts
   weatherAlertClosed: string | null; // the weather warning the player closed (WeatherAlert key)
+  upgradeItems: UpgradeItem[]; // upgrades.json (from the sim): what can be bought
+  upgrades: string[]; // ids of the upgrades bought
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
@@ -137,6 +140,8 @@ export const useGameStore = create<GameState>()(() => ({
   weather: null,
   weatherRules: null,
   weatherAlertClosed: null,
+  upgradeItems: [],
+  upgrades: [],
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
@@ -200,6 +205,8 @@ onFullState((full) => {
     weather: full.weather,
     weatherRules: full.weatherRules,
     weatherAlertClosed: null,
+    upgradeItems: full.upgradeItems,
+    upgrades: full.upgrades,
     ships: full.ships,
     shippingLines: full.shippingLines,
     equipment: full.equipment,
@@ -249,6 +256,7 @@ onSnapshot((s) => {
     licenseRevokeAt: s.licenseRevokeAt,
     gameOver: s.gameOver,
     weather: s.weather,
+    upgrades: s.upgrades,
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),

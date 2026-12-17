@@ -64,7 +64,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 /** The saved weather: the weather now and the state of its own random numbers. */
 export type WeatherSave = WeatherNow & { rngState: number };
@@ -87,6 +87,7 @@ export interface SaveData {
   reputation: ReputationState; // lowSince, warnedMonths since 13
   gameOver: GameOverReason | null; // since version 13
   weather: WeatherSave; // since version 14
+  upgrades: string[]; // since version 15
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
   ships: Ship[]; // since version 5
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
@@ -125,6 +126,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     },
     gameOver: w.gameOver,
     weather: checkWeather({ ...w.weather, rngState: w.weatherRng.getState() }),
+    upgrades: [...w.upgrades],
     structures: w.structures,
     // Through the load checks: the fields come out in the order of their
     // type, whatever order the sim set them in, so save, load, and save
@@ -164,6 +166,7 @@ export function loadWorld(json: string): World {
   const { rngState: weatherRngState, ...weather } = data.weather;
   w.weather = weather;
   w.weatherRng = new Rng(weatherRngState);
+  w.upgrades = data.upgrades;
   w.structures = data.structures;
   w.ships = data.ships;
   w.units = data.units;
@@ -262,6 +265,10 @@ function check(s: RawSave): SaveData {
     reputation: { value: rep, lowSince, warnedMonths },
     gameOver,
     weather: checkWeather(s.weather),
+    upgrades:
+      Array.isArray(s.upgrades) && s.upgrades.every((u) => typeof u === 'string')
+        ? (s.upgrades as string[])
+        : bad('upgrades'),
     structures: Array.isArray(s.structures)
       ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
       : bad('structures'),

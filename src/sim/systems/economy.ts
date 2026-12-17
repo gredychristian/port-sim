@@ -49,6 +49,7 @@ export const LEDGER_KINDS: readonly LedgerKind[] = [
   'maintenance',
   'repair',
   'penalty',
+  'upgrade',
 ];
 
 /** Units in these states run their engines: they pay their running cost. */
@@ -133,7 +134,7 @@ export function earnBerthFee(w: World, ship: Ship): void {
 /** Pays for something bought now (build, equipment, a service or a repair). */
 export function pay(
   w: World,
-  kind: 'build' | 'equipment' | 'maintenance' | 'repair',
+  kind: 'build' | 'equipment' | 'maintenance' | 'repair' | 'upgrade',
   cost: number,
 ): void {
   post(w, kind, -cost);

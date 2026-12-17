@@ -28,6 +28,7 @@ import type {
   Structure,
   UnitPost,
   UnitState,
+  UpgradeItem,
   Vec2,
   WeatherRules,
   WeatherState,
@@ -64,6 +65,8 @@ export type Command =
   | { type: 'rejectContract'; offerId: number }
   // Maintenance (GDD 3.5): service a unit once it is free, or repair it at once when broken.
   | { type: 'scheduleService'; unitId: number }
+  // Upgrades (GDD 10.2): bought once, work at once (Task 25).
+  | { type: 'buyUpgrade'; upgradeId: string }
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
   | { type: 'devShuffleContainers'; enabled: boolean }
   // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
@@ -277,6 +280,7 @@ export interface Snapshot {
   licenseRevokeAt: number | null;
   gameOver: GameOverReason | null; // Career: the game was lost; the sim stays paused
   weather: WeatherView; // small: in every snapshot
+  upgrades: string[]; // ids of the upgrades bought (few): in every snapshot
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
@@ -314,6 +318,8 @@ export interface FullState {
   reputationRules: ReputationRules; // rules.json reputation: the warning line and the months to lose
   weather: WeatherView;
   weatherRules: WeatherRules; // rules.json weather: the wind limits for the HUD texts
+  upgradeItems: UpgradeItem[]; // upgrades.json: what can be bought
+  upgrades: string[]; // ids bought
   shippingLines: ShippingLine[]; // container colors
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay

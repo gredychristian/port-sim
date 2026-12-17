@@ -98,6 +98,8 @@ export const migrations: Record<number, Migration> = {
       },
     };
   },
+  // Version 15 (Task 25, upgrades): the ids of the upgrades bought. Older saves had none.
+  14: (s) => ({ ...s, version: 15, upgrades: [] }),
 };
 
 /** Runs the migrations from the save's version up to target. */

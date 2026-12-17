@@ -98,6 +98,7 @@ export function buildSnapshot(w: World): Snapshot {
     licenseRevokeAt: licenseRevokeAt(w),
     gameOver: w.gameOver,
     weather: weatherView(w),
+    upgrades: [...w.upgrades],
     movers: movers(w),
     ships: shipViews(w, shipWork(w)),
     containerChanges,

@@ -127,6 +127,7 @@ describe('ledger', () => {
       'maintenance',
       'repair',
       'penalty',
+      'upgrade',
     ]);
     expect(view.rows.find((r) => r.kind === 'berth')).toEqual({
       kind: 'berth',

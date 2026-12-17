@@ -9,6 +9,7 @@ import type { ContainerFlow } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
 import { flowLabel } from '../design';
 import { useGameStore } from '../store';
+import { UpgradeButtons } from './UpgradeButton';
 
 const USES: readonly ContainerFlow[] = ['import', 'export'];
 
@@ -19,11 +20,18 @@ export function YardPanel() {
   });
   const rules = useGameStore((s) => s.buildRules);
   const designMode = useGameStore((s) => s.designMode);
+  // Tiers added by upgrades (sim/upgrades.ts).
+  const extraTiers = useGameStore((s) =>
+    s.upgradeItems
+      .filter((u) => s.upgrades.includes(u.id))
+      .reduce((n, u) => n + u.extraYardTiers, 0),
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   if (!yard || !rules || designMode) return null;
 
-  const layout = yardLayout(yard, rules.yard);
+  const tiers = rules.yard.capacityTiers + extraTiers;
+  const layout = yardLayout(yard, { ...rules.yard, capacityTiers: tiers });
   const pick = async (use: ContainerFlow) => {
     if (busy || use === yard.use) return;
     setBusy(true);
@@ -52,7 +60,7 @@ export function YardPanel() {
         </dd>
         <dt>Kapasitas</dt>
         <dd>
-          {layout.capacityTeu.toLocaleString('id-ID')} TEU ({rules.yard.capacityTiers} tier)
+          {layout.capacityTeu.toLocaleString('id-ID')} TEU ({tiers} tier)
         </dd>
       </dl>
       <div className="yard-use" role="group" aria-label="Peruntukan">
@@ -71,6 +79,7 @@ export function YardPanel() {
         ))}
       </div>
       {message && <div className="ship-panel-warning">{message}</div>}
+      <UpgradeButtons target="yard" />
     </div>
   );
 }

@@ -71,6 +71,7 @@ import {
   takeUnit,
   type Stretch,
 } from '../rail';
+import { extraYardTiers } from '../upgrades';
 import type { World } from '../world';
 
 const rules: RulesData = rulesJson;
@@ -116,7 +117,8 @@ export function topTier(w: World, blockId: number): number {
   for (const u of machinesIn(w, blockId)) {
     best = Math.max(best, equipmentItem(u.equipmentId)?.specs.stackTiers ?? 0);
   }
-  return Math.min(rules.yard.capacityTiers, best || rules.yard.capacityTiers);
+  // An upgrade (sim/upgrades.ts) adds tiers on top.
+  return Math.min(rules.yard.capacityTiers, best || rules.yard.capacityTiers) + extraYardTiers(w);
 }
 
 /** Containers standing in a block, per stack (bottom first). */

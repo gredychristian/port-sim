@@ -137,7 +137,8 @@ export type LedgerKind =
   | 'operations'
   | 'maintenance'
   | 'repair'
-  | 'penalty';
+  | 'penalty'
+  | 'upgrade';
 
 /** The service level of a contract (GDD 5.3.4): limits the terminal promises to keep. */
 export interface ContractSla {
@@ -483,6 +484,26 @@ export interface WeatherSeason {
    * a clear sky.
    */
   next: Record<WeatherState, Partial<Record<WeatherState, number>>>;
+}
+
+/**
+ * One upgrade of the terminal (src/data/upgrades.json, sim/upgrades.ts,
+ * Task 25): bought once, for good, it works at once for every unit or
+ * yard block it targets.
+ */
+export interface UpgradeItem {
+  id: string;
+  name: string;
+  description: string;
+  target: 'hmc' | 'yard'; // the panel that offers it: an HMC's, or a container yard's
+  craneSpeedFactor: number; // HMC travel and lift speed x this (1 = no change)
+  extraYardTiers: number; // tiers added to the stack height of every yard block
+  price: number; // rupiah
+}
+
+export interface UpgradesData {
+  version: number;
+  items: UpgradeItem[];
 }
 
 /** Seasonal weather and the wind limits of the equipment (GDD 5.5, systems/weather.ts). */

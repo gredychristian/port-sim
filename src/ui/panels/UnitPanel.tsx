@@ -20,6 +20,7 @@ import {
 } from '../equipment';
 import { useGameStore } from '../store';
 import { ConditionBar, ServiceButton } from './MaintenancePanel';
+import { UpgradeButtons } from './UpgradeButton';
 
 export function UnitPanel() {
   const unit = useGameStore((s) => s.fleet.units.find((u) => u.id === s.selectedId) ?? null);
@@ -104,6 +105,7 @@ export function UnitPanel() {
         )}
       </dl>
       {!delivering && <ServiceButton unit={unit} />}
+      {kind === 'hmc' && <UpgradeButtons target="hmc" />}
       {kind === 'terminalTruck' && (
         <button
           type="button"

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": "hmc-speed-1",
+      "name": "Penggerak HMC cepat",
+      "description": "Semua HMC bergerak dan mengangkat 20% lebih cepat.",
+      "target": "hmc",
+      "craneSpeedFactor": 1.2,
+      "extraYardTiers": 0,
+      "price": 12000000000
+    },
+    {
+      "id": "yard-tier-1",
+      "name": "Perkuatan lantai yard",
+      "description": "Semua container yard bisa ditumpuk 1 tier lebih tinggi.",
+      "target": "yard",
+      "craneSpeedFactor": 1,
+      "extraYardTiers": 1,
+      "price": 25000000000
+    }
+  ]
+}

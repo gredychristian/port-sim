@@ -15,6 +15,7 @@ const KIND_TEXT: Record<LedgerKind, { label: string; hint: string }> = {
   operations: { label: 'Operasional', hint: 'BBM dan listrik alat yang sedang jalan' },
   maintenance: { label: 'Perawatan', hint: 'Servis alat' },
   repair: { label: 'Perbaikan', hint: 'Alat rusak atau kecelakaan yang diperbaiki' },
+  upgrade: { label: 'Upgrade', hint: 'Upgrade alat dan terminal' },
   penalty: {
     label: 'Denda',
     hint: 'Pelanggaran SLA kontrak, kapal yang pergi, dan kecelakaan kerja',
