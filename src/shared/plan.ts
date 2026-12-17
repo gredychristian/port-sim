@@ -344,7 +344,7 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       return null;
     }
     case 'quay':
-      if (map && quayFront(shape, map, ctx.rules.berth).depthsM.every((d) => d <= 0)) {
+      if (map && quayFront(shape, map, ctx.rules.berth).water.every((w) => !w)) {
         return 'Sisi depan dermaga harus menghadap laut.';
       }
       return null;

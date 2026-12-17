@@ -8,10 +8,13 @@
 //   approve a plan while the game is paused. setYardUse (the container
 //   yard panel of the 3D view) is a one-item plan, checked the same way. The worker runs one thing at a
 //   time, so it still lands between two sim steps, never inside one.
+// - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
+//   the ship panel can show the reason at once.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
-import { addDebugShip } from './debugShips';
+import { addDebugShip, addDebugTug } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
+import { dispatchTug } from './systems/tugs';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
@@ -37,6 +40,13 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'devClearTrucks':
       clearDebugTrucks(w);
       return { ok: true };
+    case 'dispatchTug':
+      return dispatchTug(w, cmd.shipId);
+    case 'devAddTug': {
+      if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
+      const result = addDebugTug(w);
+      return typeof result === 'string' ? { ok: false, reason: result } : { ok: true, id: result };
+    }
     case 'devSpawnShip': {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       const result = addDebugShip(w);

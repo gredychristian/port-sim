@@ -122,10 +122,10 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
    1. Kapal dari kontrak yang sudah diambil pemain, tiba di area labuh (anchorage) sesuai jadwal.
    2. Kapal tidak terjadwal (ad hoc) sebagai pemasukan tambahan (setelah MVP).
 3. Kapal menunggu di anchorage sampai pemain mengirim tugboat untuk menjemputnya. Tanpa perintah tugboat, kapal terkatung-katung di laut.
-4. Pemain harus membeli tugboat, dan jumlahnya membatasi berapa kapal yang bisa dijemput bersamaan (mirip builder hut di Clash of Clans). Satu tugboat hanya bisa menjemput satu kapal dalam satu waktu.
-5. Saat tugboat dikirim, dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang dan kedalaman) dan paling cepat kosong. Bila tidak ada dermaga kosong, tugboat tidak bisa dikirim.
-6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun.
-7. Aturan sandar: panjang dermaga minimal sepanjang kapal plus jarak aman, kedalaman air minimal sebesar draft kapal plus margin.
+4. Pemain harus membeli tugboat, dan jumlahnya membatasi berapa kapal yang bisa dijemput bersamaan (mirip builder hut di Clash of Clans). Satu tugboat hanya bisa menjemput satu kapal dalam satu waktu. Tugboat juga mengantar kapal keluar dari dermaga, dan selama itu tidak bisa menjemput kapal lain.
+5. Saat tugboat dikirim, dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang, dan kedalaman setelah MVP) dan paling cepat kosong. Bila tidak ada dermaga kosong, tugboat tidak bisa dikirim. Bila beberapa dermaga sama-sama kosong, dipilih yang paling dekat ke kapal. Dermaga yang panjang bisa dipakai beberapa kapal sekaligus.
+6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun. Kapal yang sudah dikirimi tugboat tidak pergi lagi.
+7. Aturan sandar: panjang dermaga minimal sepanjang kapal plus jarak aman, dan sisi depannya menghadap air. Di MVP kedalaman air tidak diperiksa: asal sisi depan dermaga menghadap air, kapal bisa sandar. Setelah MVP (9.1), kedalaman air minimal sebesar draft kapal plus margin.
 
 ### 3.5 Peralatan
 
@@ -204,7 +204,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 5. Gedung: ukuran tetap dalam meter, bisa diputar. Gate: truk lewat di sepanjang gate, kedua ujungnya terbuka dan kedua sisinya tertutup. Jalan hanya boleh menyambung ke ujung gate yang terbuka, lurus segaris dengan gate.
 6. Snapping agar mudah merapikan: titik, panjang, dan lebar selalu dibulatkan ke meter. Untuk arah sisi, pemain memilih snap per 15 derajat (bawaan), mengetik sudutnya sendiri (0 derajat = timur, 90 derajat = utara), atau bebas tanpa snap sudut. Jalan yang dimulai dari ujung jalan atau gate juga bisa snap lurus melanjutkannya. Jalan yang menempel ke blok yard, dermaga, trestle, atau jalan kota tetap lurus mengikuti sudutnya, kecuali mode bebas.
 7. Batasan:
-   1. Dermaga hanya di garis pantai atau tersambung trestle, dan kedalaman di depannya menentukan kapal terbesar yang bisa sandar.
+   1. Dermaga hanya di garis pantai atau tersambung trestle. Panjang sisi depannya menentukan kapal terbesar yang bisa sandar (setelah MVP juga kedalaman di depannya, lihat 3.4.7).
    2. Objek tidak boleh tumpang tindih.
    3. Daratan dianggap datar. Kemiringan diabaikan di MVP.
 
@@ -418,7 +418,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
    2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
    3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
    4. Lonjakan volume dan event yang lebih sulit.
-3. **Dunia dan bangunan**: site selain Surabaya dan Batam, reklamasi, pengerukan, jalan melengkung, durasi pembangunan (lihat 4.5).
+3. **Dunia dan bangunan**: site selain Surabaya dan Batam, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan, jalan melengkung, durasi pembangunan (lihat 4.5).
 4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
 
 ### 9.2 Ide yang ditunda
@@ -471,7 +471,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 6. Container kosong.
 7. Transshipment, CFS, reefer.
 8. Shift, jumlah, dan gaji pekerja.
-9. Pilih lokasi bebas, reklamasi, pengerukan, jalan melengkung, durasi pembangunan.
+9. Pilih lokasi bebas, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, jalan melengkung, durasi pembangunan.
 10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
 11. Autosave, cloud save, leaderboard.
 12. File audio (musik dan efek suara).

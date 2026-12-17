@@ -4,9 +4,9 @@
 // path warnings, yard blocks, route cache, meshes) are rebuilt after load.
 //
 // For now the save holds what World already has: clock, seed, RNG state,
-// speed, ID counter, money, reputation, structures, and ships. Later tasks
-// add units, containers, and so on (raise SAVE_VERSION and add a
-// migration when they do). The dev perf test (?perf=1) is not saved:
+// speed, ID counter, money, reputation, structures, ships, and units (for
+// now tugboats). Later tasks add containers and so on (raise SAVE_VERSION
+// and add a migration when they do). The dev perf test (?perf=1) is not saved:
 // a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
 import type {
@@ -16,6 +16,9 @@ import type {
   ShipState,
   Structure,
   StructureType,
+  TugTask,
+  Unit,
+  UnitState,
   Vec2,
 } from '../../shared/types';
 import { yardBlocksOf } from '../build';
@@ -27,7 +30,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -47,6 +50,7 @@ export interface SaveData {
   reputation: { value: number };
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
   ships: Ship[]; // since version 5
+  units: Unit[]; // since version 6 (tugboats)
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -67,7 +71,11 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     economy: { money: w.money },
     reputation: { value: w.reputation },
     structures: w.structures,
-    ships: w.ships,
+    // Through the load checks: the fields come out in the order of their
+    // type, whatever order the sim set them in, so save, load, and save
+    // again give the same JSON.
+    ships: w.ships.map((s, i) => checkShip(s, `ships[${i}]`)),
+    units: w.units.map((u, i) => checkUnit(u, `units[${i}]`)),
   };
 }
 
@@ -89,6 +97,7 @@ export function loadWorld(json: string): World {
   w.reputation = data.reputation.value;
   w.structures = data.structures;
   w.ships = data.ships;
+  w.units = data.units;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -170,6 +179,9 @@ function check(s: RawSave): SaveData {
     ships: Array.isArray(s.ships)
       ? s.ships.map((v, i) => checkShip(v, `ships[${i}]`))
       : bad('ships'),
+    units: Array.isArray(s.units)
+      ? s.units.map((v, i) => checkUnit(v, `units[${i}]`))
+      : bad('units'),
   };
 }
 
@@ -255,9 +267,68 @@ function checkShip(v: unknown, field: string): Ship {
   if (v.leftAngry !== undefined) {
     ship.leftAngry = typeof v.leftAngry === 'boolean' ? v.leftAngry : bad('.leftAngry');
   }
+  if (v.waitedS !== undefined) ship.waitedS = whole(v.waitedS, '.waitedS', 0);
   if (v.berthId !== undefined) ship.berthId = whole(v.berthId, '.berthId', 1);
+  if (v.berthAtM !== undefined) ship.berthAtM = num(v.berthAtM, '.berthAtM');
+  if (v.berthedSince !== undefined) ship.berthedSince = whole(v.berthedSince, '.berthedSince', 0);
   if (v.tugId !== undefined) ship.tugId = whole(v.tugId, '.tugId', 1);
   return ship;
+}
+
+const UNIT_STATES: readonly UnitState[] = [
+  'onOrder',
+  'delivering',
+  'idle',
+  'working',
+  'traveling',
+  'inService',
+  'broken',
+];
+const TUG_TASKS: readonly TugTask['kind'][] = ['fetch', 'escort'];
+
+/** Checks one saved unit (piece of equipment) and copies its known fields. */
+function checkUnit(v: unknown, field: string): Unit {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  const num = (n: unknown, name: string): number =>
+    typeof n === 'number' && Number.isFinite(n) ? n : bad(name);
+  const whole = (n: unknown, name: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(name);
+  const point = (p: unknown, name: string): Vec2 => {
+    if (!isObject(p)) return bad(name);
+    return { x: num(p.x, `${name}.x`), z: num(p.z, `${name}.z`) };
+  };
+  const condition = num(v.condition, '.condition');
+  const hoursUsed = num(v.hoursUsed, '.hoursUsed');
+  const unit: Unit = {
+    id: whole(v.id, '.id', 1),
+    equipmentId: typeof v.equipmentId === 'string' ? v.equipmentId : bad('.equipmentId'),
+    state: UNIT_STATES.includes(v.state as UnitState) ? (v.state as UnitState) : bad('.state'),
+    pos: point(v.pos, '.pos'),
+    heading: num(v.heading, '.heading'),
+    condition: condition >= 0 && condition <= 1 ? condition : bad('.condition'),
+    hoursUsed: hoursUsed >= 0 ? hoursUsed : bad('.hoursUsed'),
+    boughtAt: whole(v.boughtAt, '.boughtAt', 0),
+  };
+  // Optional fields, in the order of the Unit type.
+  if (v.jobId !== undefined) unit.jobId = whole(v.jobId, '.jobId', 1);
+  if (v.route !== undefined) {
+    unit.route = Array.isArray(v.route)
+      ? v.route.map((p, i) => point(p, `.route[${i}]`))
+      : bad('.route');
+  }
+  if (v.tugTask !== undefined) {
+    const t = isObject(v.tugTask) ? v.tugTask : bad('.tugTask');
+    unit.tugTask = {
+      kind: TUG_TASKS.includes(t.kind as TugTask['kind'])
+        ? (t.kind as TugTask['kind'])
+        : bad('.tugTask.kind'),
+      shipId: whole(t.shipId, '.tugTask.shipId', 1),
+    };
+  }
+  return unit;
 }
 
 function isObject(v: unknown): v is RawSave {

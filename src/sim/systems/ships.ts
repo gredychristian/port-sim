@@ -4,13 +4,14 @@
 // A new ship appears at the start of the map's shipping lane (the map
 // edge) and sails along it at its service speed to a free anchor spot in
 // the anchorage. There it waits (anchored) until a tugboat fetches it
-// (Task 16). A ship that waits longer than rules.json
-// ships.maxAnchorWaitH leaves for another port: it sails back out along
-// the lane and is removed at the map edge.
+// (systems/tugs.ts). A ship that waits longer than rules.json
+// ships.maxAnchorWaitH, with no tugboat on its way, leaves for another
+// port: it sails back out along the lane and is removed at the map edge.
+// While a tugboat tows it (towing, or departing with tugId), the tugboat
+// system moves it; once let go it sails out on its own like that.
 //
 // Ships do not use A*: they sail straight from point to point of their
 // route. No random numbers here, so the result only depends on the state.
-import { angleToDir } from '../../shared/geometry';
 import type { ShipView } from '../../shared/protocol';
 import { SECONDS_PER_HOUR } from '../../shared/time';
 import type {
@@ -31,6 +32,11 @@ const rules: RulesData = rulesJson;
 const shipsData: ShipsData = shipsJson;
 
 const CLASSES: ReadonlyMap<string, ShipClass> = new Map(shipsData.classes.map((c) => [c.id, c]));
+
+/** The class of a ship (ships.json), or undefined for an unknown one. */
+export function shipClassOf(classId: string): ShipClass | undefined {
+  return CLASSES.get(classId);
+}
 
 /** Longest a ship waits at anchor before it leaves, game seconds. */
 export const MAX_ANCHOR_WAIT_S = rules.ships.maxAnchorWaitH * SECONDS_PER_HOUR;
@@ -94,7 +100,7 @@ export function freeAnchorSpot(map: MapPreset, ships: readonly Ship[]): Vec2 | n
  * anchorage (it marks the anchorage, not a place to sail through): ships
  * sail from the lane straight to their own spot.
  */
-function laneOutside(map: MapPreset): Vec2[] {
+export function laneOutside(map: MapPreset): Vec2[] {
   const lane = map.shippingLane.map(toVec);
   const last = lane[lane.length - 1];
   if (last && lane.length > 1) {
@@ -142,23 +148,31 @@ export function spawnShip(w: World, opts: NewShip): Ship | string {
 }
 
 /**
- * Moves the ship up to distM along its route. Each point reached is taken
- * off the route. The ship faces the point it sails to; it keeps its last
- * heading when the route ends.
+ * Moves a ship (or a tugboat) up to distM along its route. Each point
+ * reached is taken off the route. It faces the point it sails to, unless
+ * keepHeading (pushed sideways by a tugboat, into or out of a berth); it
+ * keeps its last heading when the route ends.
  */
-function sail(ship: Ship, distM: number): void {
+export function sail(
+  mover: { pos: Vec2; heading: number; route?: Vec2[] },
+  distM: number,
+  keepHeading = false,
+): void {
+  const route = mover.route ?? [];
   let left = distM;
-  while (left > 0 && ship.route.length > 0) {
-    const target = ship.route[0]!;
-    const d = dist(ship.pos, target);
-    if (d > 0) ship.heading = headingTo(ship.pos, target);
+  while (left > 0 && route.length > 0) {
+    const target = route[0]!;
+    const d = dist(mover.pos, target);
+    if (d > 0 && !keepHeading) mover.heading = headingTo(mover.pos, target);
     if (d <= left) {
-      ship.pos = { ...target };
-      ship.route.shift();
+      mover.pos = { ...target };
+      route.shift();
       left -= d;
     } else {
-      const dir = angleToDir(ship.heading);
-      ship.pos = { x: ship.pos.x + dir.x * left, z: ship.pos.z + dir.z * left };
+      mover.pos = {
+        x: mover.pos.x + ((target.x - mover.pos.x) / d) * left,
+        z: mover.pos.z + ((target.z - mover.pos.z) / d) * left,
+      };
       left = 0;
     }
   }
@@ -191,11 +205,16 @@ export function ships(w: World, dt: number): void {
         break;
       case 'anchored':
         // More than the limit: exactly 24 hours of waiting is still fine.
-        if (w.gameTime - (ship.anchoredSince ?? w.gameTime) > MAX_ANCHOR_WAIT_S) {
+        // A ship a tugboat is coming for waits for it.
+        if (
+          ship.tugId === undefined &&
+          w.gameTime - (ship.anchoredSince ?? w.gameTime) > MAX_ANCHOR_WAIT_S
+        ) {
           leaveAngry(w, ship);
         }
         break;
       case 'departing':
+        if (ship.tugId !== undefined) break; // still towed out (systems/tugs.ts)
         sail(ship, speed * dt);
         if (ship.route.length === 0) {
           ship.state = 'left';
@@ -203,7 +222,7 @@ export function ships(w: World, dt: number): void {
         }
         break;
       default:
-        // towing and berthed belong to the tugboat system (Task 16).
+        // towing and berthed belong to the tugboat system (systems/tugs.ts).
         break;
     }
   }
@@ -222,10 +241,18 @@ export function shipViews(w: World): ShipView[] {
     pos: { ...s.pos },
     heading: s.heading,
     anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
+    // A ship a tugboat is coming for does not leave.
     leaveAt:
-      s.state === 'anchored' && s.anchoredSince !== undefined
+      s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined
         ? s.anchoredSince + MAX_ANCHOR_WAIT_S
         : null,
     leftAngry: s.leftAngry ?? false,
+    tugComing: s.tugId !== undefined,
+    waitedS: s.waitedS ?? null,
+    berthId: s.berthId ?? null,
+    berthDoneAt:
+      s.state === 'berthed' && s.berthedSince !== undefined
+        ? s.berthedSince + rules.ships.tempBerthH * SECONDS_PER_HOUR
+        : null,
   }));
 }

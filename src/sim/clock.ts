@@ -13,6 +13,7 @@ import { SIM_DT, TIME_SCALE } from '../shared/time';
 import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
 import { ships } from './systems/ships';
+import { tugs } from './systems/tugs';
 import { vehicles } from './systems/vehicles';
 import type { World } from './world';
 
@@ -90,6 +91,7 @@ export function stepWorld(w: World): void {
   // applyQueuedCommands, weather, ships, tugs, jobs, cranes, vehicles, yard,
   // gate, deliveries, contracts, maintenance, economy, reputation.
   ships(w, SIM_DT);
+  tugs(w, SIM_DT);
   if (w.perf) perfStep(w, SIM_DT); // dev perf test only, not a game system
   debugTrucksStep(w); // dev tool only, not a game system
   vehicles(w, SIM_DT);

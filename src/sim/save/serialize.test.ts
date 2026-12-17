@@ -109,6 +109,65 @@ function playedWorld(): World {
       route: [{ x: 5522.6, z: -14974.1 }],
       leftAngry: true,
     },
+    {
+      id: 33,
+      classId: 'feeder-1700',
+      lineId: 'nirwana',
+      contractId: 0,
+      name: 'MV Nirwana',
+      state: 'towing',
+      pos: { x: 3000.5, z: -1800 },
+      heading: 2.2,
+      route: [
+        { x: 2700, z: -1600 },
+        { x: 2700, z: -1500 },
+        { x: 2289.5, z: -1500 },
+      ],
+      waitedS: 5400,
+      berthId: 42,
+      berthAtM: 90,
+      tugId: 34,
+    },
+    {
+      id: 35,
+      classId: 'feeder-1700',
+      lineId: 'kencana',
+      contractId: 0,
+      name: 'MV Selat Biru',
+      state: 'berthed',
+      pos: { x: 2289.5, z: -1410 },
+      heading: 1.5708,
+      route: [],
+      waitedS: 0,
+      berthId: 42,
+      berthAtM: 180,
+      berthedSince: 300,
+    },
+  ];
+  w.units = [
+    {
+      id: 34,
+      equipmentId: 'tug-asd-28',
+      state: 'working',
+      pos: { x: 3100.25, z: -1850 },
+      heading: 2.2,
+      condition: 0.97,
+      hoursUsed: 12.5,
+      boughtAt: 60,
+      route: [],
+      tugTask: { kind: 'fetch', shipId: 33 },
+    },
+    {
+      id: 36,
+      equipmentId: 'tug-asd-28',
+      state: 'traveling',
+      pos: { x: 6000, z: -9900 },
+      heading: 0.4,
+      condition: 1,
+      hoursUsed: 0,
+      boughtAt: 200,
+      route: [{ x: 6185.3, z: -9953.2 }],
+    },
   ];
   return w;
 }
@@ -161,7 +220,13 @@ describe('save', () => {
     const original = playedWorld();
     const loaded = loadWorld(saveWorld(original, SAVED_AT));
     expect(loaded.ships).toEqual(original.ships);
-    expect(loaded.ships.map((s) => s.state)).toEqual(['approaching', 'anchored', 'departing']);
+    expect(loaded.ships.map((s) => s.state)).toEqual([
+      'approaching',
+      'anchored',
+      'departing',
+      'towing',
+      'berthed',
+    ]);
   });
 
   it('loads a version 4 save (before ships) with no ships', () => {
@@ -169,6 +234,40 @@ describe('save', () => {
     delete v4.ships;
     v4.version = 4;
     expect(loadWorld(JSON.stringify(v4)).ships).toEqual([]);
+  });
+
+  it('a loaded game has the same units (tugboats)', () => {
+    const original = playedWorld();
+    expect(loadWorld(saveWorld(original, SAVED_AT)).units).toEqual(original.units);
+  });
+
+  it('loads a version 5 save (before units) with no units', () => {
+    const v5 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v5.units;
+    v5.version = 5;
+    expect(loadWorld(JSON.stringify(v5)).units).toEqual([]);
+  });
+
+  it('saves the fields of ships and units in one order, whatever order the sim set them in', () => {
+    const w = playedWorld();
+    const towing = w.ships[3]!;
+    // Set last: tugId, then berthId (the type order is berthId before tugId).
+    const { berthId, ...rest } = towing;
+    w.ships[3] = { ...rest, berthId };
+    const json = saveWorld(w, SAVED_AT);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+    expect(Object.keys(JSON.parse(json).ships[3])).toEqual(Object.keys(towing));
+  });
+
+  it('rejects a unit in an unknown state or with an unknown tugboat task', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.units[1].state = 'flying';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow(
+      'File save rusak: isi "units[1].state" tidak valid.',
+    );
+    const badTask = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    badTask.units[0].tugTask.kind = 'race';
+    expect(() => loadWorld(JSON.stringify(badTask))).toThrow('"units[0].tugTask.kind"');
   });
 
   it('rejects a ship in an unknown state or without a route', () => {

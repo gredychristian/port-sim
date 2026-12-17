@@ -1,5 +1,6 @@
 // Dev tools panel (dev server only): debug trucks that drive between gates
-// and yard blocks, and debug ships that sail in to the anchorage.
+// and yard blocks, debug ships that sail in to the anchorage, and free
+// tugboats (until buying arrives in Task 17).
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import type { Command } from '../../shared/protocol';
@@ -30,6 +31,12 @@ export function DevPanel() {
         onClick={() => void send({ type: 'devSpawnShip' }, 'Kapal feeder menuju anchorage.')}
       >
         +1 kapal
+      </button>
+      <button
+        type="button"
+        onClick={() => void send({ type: 'devAddTug' }, 'Tugboat gratis siap di pangkalan.')}
+      >
+        +1 tugboat (gratis)
       </button>
       {message && <div className="dev-panel-message">{message}</div>}
     </div>

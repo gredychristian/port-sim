@@ -1,8 +1,8 @@
 {
-  "version": 9,
+  "version": 11,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
-  "startingMoney": 50000000,
+  "startingMoney": 100000000,
   "buildCost": {
     "testBoxPerM2": 150,
     "quayPerM2": 2500,
@@ -12,7 +12,12 @@
     "gatePerM2": 2500
   },
   "build": { "trestleMaxLengthM": 1500 },
-  "berth": { "safetyLengthM": 30, "depthMarginM": 1, "depthSampleOffsetM": 20 },
+  "berth": {
+    "safetyLengthM": 30,
+    "checkDepth": false,
+    "depthMarginM": 1,
+    "depthSampleOffsetM": 20
+  },
   "yard": { "equipmentLaneM": 15, "capacityTiers": 5 },
   "road": { "minWidthM": 4, "maxWidthM": 30, "joinToleranceM": 1 },
   "gate": { "lengthM": 30, "widthM": 36 },
@@ -24,5 +29,12 @@
     "rerouteAfterS": 120,
     "routeCacheS": 600
   },
-  "ships": { "maxAnchorWaitH": 24, "anchorSpacingM": 400 }
+  "ships": {
+    "maxAnchorWaitH": 24,
+    "anchorSpacingM": 400,
+    "berthGapM": 2,
+    "approachOffsetM": 400,
+    "tempBerthH": 12
+  },
+  "tugs": { "baseSpacingM": 50, "towGapM": 5 }
 }

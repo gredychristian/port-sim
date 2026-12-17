@@ -1,11 +1,12 @@
-// Dev tool (docs/architecture.md section 14, Task 15): a feeder that sails
-// in to the anchorage without a contract, until contracts bring ships
-// (Task 21). Only in dev mode (the devSpawnShip command is refused in a
-// production build).
+// Dev tools (docs/architecture.md section 14, Tasks 15 and 16): a feeder
+// that sails in to the anchorage without a contract, until contracts bring
+// ships (Task 21), and free tugboats, until buying arrives (Task 17). Only
+// in dev mode (devSpawnShip and devAddTug are refused in a production build).
 import type { ShippingLinesData, ShipsData } from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
 import shipsJson from '../data/ships.json';
 import { spawnShip } from './systems/ships';
+import { addTug, isTug } from './systems/tugs';
 import type { World } from './world';
 
 const lines: ShippingLinesData = linesJson;
@@ -15,6 +16,8 @@ const shipsData: ShipsData = shipsJson;
 export const DEBUG_SHIP_CLASS = 'feeder-1700';
 /** Most ships in the game at once (the snapshot carries them as plain objects). */
 export const MAX_SHIPS = 20;
+/** Most free tugboats from the dev tool. */
+export const MAX_DEBUG_TUGS = 10;
 
 /** A name no ship in the game has yet; with a number after it when all are taken. */
 function freeName(w: World): string {
@@ -38,4 +41,17 @@ export function addDebugShip(w: World): number | string {
     contractId: 0,
   });
   return typeof ship === 'string' ? ship : ship.id;
+}
+
+/**
+ * devAddTug: a free tugboat, idle at the base (Task 16: for now the first
+ * tugboats come free through the dev tool; buying is Task 17). Returns its
+ * id, or why not.
+ */
+export function addDebugTug(w: World): number | string {
+  if (w.units.filter(isTug).length >= MAX_DEBUG_TUGS) {
+    return `Paling banyak ${MAX_DEBUG_TUGS} tugboat gratis.`;
+  }
+  const tug = addTug(w);
+  return typeof tug === 'string' ? tug : tug.id;
 }

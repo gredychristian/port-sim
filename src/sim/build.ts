@@ -31,6 +31,17 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     map: w.map,
     rules,
   });
+  // Only the sim knows the ships: a quay a ship is towed to, lies at, or
+  // is taken out from stays (GDD 3.4.5).
+  for (const item of plan.items) {
+    if (item.action !== 'demolish') continue;
+    if (w.ships.some((s) => s.berthId === item.structureId)) {
+      check.issues.push({
+        key: item.key,
+        reason: 'Dermaga ini sedang dipakai kapal. Tunggu sampai kapal pergi.',
+      });
+    }
+  }
   if (check.issues.length > 0) {
     const n = check.issues.length;
     return {

@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "items": [
     {
       "id": "terminal-truck",
@@ -13,6 +13,19 @@
       "delivery": { "by": "road", "leadDays": 5, "batch": 4 },
       "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
       "footprint": { "lengthM": 18, "widthM": 2.6 }
+    },
+    {
+      "id": "tug-asd-28",
+      "kind": "tug",
+      "brand": "Damsun",
+      "model": "ASD 2810",
+      "refModel": "Damen ASD Tug 2810",
+      "price": 0,
+      "opCostPerHour": 0,
+      "lifeYears": 30,
+      "delivery": { "by": "self", "leadDays": 14, "batch": 1 },
+      "specs": { "bollardPullT": 60, "speedKn": 13 },
+      "footprint": { "lengthM": 28, "widthM": 10 }
     }
   ]
 }

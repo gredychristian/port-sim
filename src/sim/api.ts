@@ -105,7 +105,7 @@ export function createSimApi(): SimApi {
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
         ships: shipViews(w),
-        units: [],
+        units: w.units,
       };
     },
 

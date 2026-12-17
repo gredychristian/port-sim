@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "classes": [
     {
       "id": "feeder-1700",
@@ -8,7 +8,8 @@
       "beamM": 25,
       "draftM": 9,
       "capacityTeu": 1700,
-      "serviceSpeedKn": 15
+      "serviceSpeedKn": 15,
+      "approachSpeedKn": 6
     },
     {
       "id": "panamax-4500",
@@ -17,7 +18,8 @@
       "beamM": 32,
       "draftM": 12,
       "capacityTeu": 4500,
-      "serviceSpeedKn": 21
+      "serviceSpeedKn": 21,
+      "approachSpeedKn": 6
     },
     {
       "id": "neo-panamax-13000",
@@ -26,7 +28,8 @@
       "beamM": 49,
       "draftM": 15,
       "capacityTeu": 13000,
-      "serviceSpeedKn": 22
+      "serviceSpeedKn": 22,
+      "approachSpeedKn": 6
     },
     {
       "id": "ulcv-24000",
@@ -35,7 +38,8 @@
       "beamM": 61,
       "draftM": 16,
       "capacityTeu": 24000,
-      "serviceSpeedKn": 22
+      "serviceSpeedKn": 22,
+      "approachSpeedKn": 6
     }
   ],
   "names": [

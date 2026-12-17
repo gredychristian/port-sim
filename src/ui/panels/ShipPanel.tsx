@@ -1,7 +1,11 @@
 // Ship panel (right side): name, line, status, and how long the selected
 // ship has waited at the anchorage. Shown while a ship is selected (click
 // on it in the 3D view). The numbers come from the snapshots (store.ts).
+// A ship waiting at the anchorage has the "Kirim tugboat" button
+// (dispatchTug, GDD 3.4.4); when the sim refuses, the reason is shown.
+import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
+import { sendCommand } from '../../bridge/simClient';
 import type { ShipView } from '../../shared/protocol';
 import { SECONDS_PER_HOUR, formatDuration } from '../../shared/time';
 import { useGameStore } from '../store';
@@ -14,13 +18,15 @@ function statusText(s: ShipView): string {
     case 'approaching':
       return 'Menuju anchorage';
     case 'anchored':
-      return 'Menunggu tugboat di anchorage';
+      return s.tugComing ? 'Tugboat dalam perjalanan' : 'Menunggu tugboat di anchorage';
     case 'towing':
-      return 'Ditarik tugboat';
+      return 'Ditarik tugboat ke dermaga';
     case 'berthed':
+      if (s.tugComing) return 'Tugboat datang untuk mengantar keluar';
       return 'Sandar di dermaga';
     case 'departing':
-      return s.leftAngry ? 'Pergi ke pelabuhan lain (terlalu lama menunggu)' : 'Berangkat';
+      if (s.leftAngry) return 'Pergi ke pelabuhan lain (terlalu lama menunggu)';
+      return s.tugComing ? 'Diantar tugboat keluar' : 'Berangkat';
     case 'left':
       return 'Sudah pergi';
   }
@@ -33,9 +39,21 @@ export function ShipPanel() {
     (s) => s.shippingLines.find((l) => l.id === ship?.lineId)?.name ?? ship?.lineId ?? '',
   );
   const shipClass = useGameStore((s) => s.shipClasses.find((c) => c.id === ship?.classId));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ shipId: number; text: string } | null>(null);
   if (!ship) return null;
 
   const left = ship.leaveAt !== null ? ship.leaveAt - gameTime : null;
+  const done = ship.berthDoneAt !== null ? ship.berthDoneAt - gameTime : null;
+  const canDispatch = ship.state === 'anchored' && !ship.tugComing;
+  const dispatch = async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(null);
+    const result = await sendCommand({ type: 'dispatchTug', shipId: ship.id });
+    setBusy(false);
+    if (!result.ok) setMessage({ shipId: ship.id, text: result.reason });
+  };
   return (
     <div className="ship-panel">
       <div className="ship-panel-head">
@@ -72,7 +90,38 @@ export function ShipPanel() {
             </dd>
           </>
         )}
+        {ship.waitedS !== null && (
+          <>
+            <dt>Waktu tunggu</dt>
+            <dd>{formatDuration(ship.waitedS)} (dihitung ke SLA)</dd>
+          </>
+        )}
+        {ship.berthId !== null && (
+          <>
+            <dt>Dermaga</dt>
+            <dd>#{ship.berthId}</dd>
+          </>
+        )}
+        {done !== null && (
+          <>
+            <dt>Keluar</dt>
+            <dd>{done > 0 ? `dalam ${formatDuration(done)}` : 'menunggu tugboat'}</dd>
+          </>
+        )}
       </dl>
+      {canDispatch && (
+        <button
+          type="button"
+          className="ship-panel-action"
+          disabled={busy}
+          onClick={() => void dispatch()}
+        >
+          Kirim tugboat
+        </button>
+      )}
+      {message && message.shipId === ship.id && (
+        <div className="ship-panel-warning">{message.text}</div>
+      )}
     </div>
   );
 }

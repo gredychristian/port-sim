@@ -68,14 +68,24 @@ export interface Ship {
   anchorSpot?: Vec2; // its place in the anchorage, held from arrival until it leaves
   anchoredSince?: number; // gameTime; used for the 24 hour wait limit
   leftAngry?: boolean; // waited too long and sails off to another port
-  berthId?: number;
-  tugId?: number;
+  /** Game seconds it waited at anchor, from anchoring until a tugboat took it (SLA, Task 21). */
+  waitedS?: number;
+  berthId?: number; // the quay it is towed to, lies at, or leaves (until let go)
+  berthAtM?: number; // where its middle is along that quay's front, meters from the front's start
+  berthedSince?: number; // gameTime it tied up at the quay
+  tugId?: number; // the tugboat on its way to it or towing it
 }
 
 export type EquipmentKind = 'hmc' | 'rtg' | 'reachStacker' | 'terminalTruck' | 'tug';
 
 export type UnitState =
   'onOrder' | 'delivering' | 'idle' | 'working' | 'traveling' | 'inService' | 'broken';
+
+/** What a tugboat is doing for a ship: bringing it in, or taking it out. */
+export interface TugTask {
+  kind: 'fetch' | 'escort';
+  shipId: number;
+}
 
 /** One piece of equipment the player owns (runtime state, saved). */
 export interface Unit {
@@ -88,6 +98,9 @@ export interface Unit {
   hoursUsed: number;
   boughtAt: number; // gameTime
   jobId?: number;
+  /** Points still to sail or drive through, in order (route[0] next). Empty = not moving. */
+  route?: Vec2[];
+  tugTask?: TugTask; // a tugboat working for a ship; none = idle or going back to base
 }
 
 export type WeatherState = 'calm' | 'rain' | 'storm';
@@ -148,6 +161,15 @@ export interface RulesData {
   gate: GateRules;
   traffic: TrafficRules;
   ships: ShipRules;
+  tugs: TugRules;
+}
+
+/** Tugboats (GDD 3.4, rules.json tugs). */
+export interface TugRules {
+  /** Idle tugs wait side by side at their base, this far apart (meters). */
+  baseSpacingM: number;
+  /** Water between a towing tug's stern and the ship's bow (meters). */
+  towGapM: number;
 }
 
 /** Ships at the anchorage (GDD 3.4, rules.json ships). */
@@ -156,6 +178,15 @@ export interface ShipRules {
   maxAnchorWaitH: number;
   /** Distance between two anchor spots in the anchorage, meters. */
   anchorSpacingM: number;
+  /** Water between a berthed ship's side and the quay front, meters. */
+  berthGapM: number;
+  /** A towed ship turns in toward its berth from this far out from the quay front, meters. */
+  approachOffsetM: number;
+  /**
+   * How long a ship stays at the quay, game hours. Temporary: from Task 18
+   * on, a ship leaves when its containers are unloaded and loaded.
+   */
+  tempBerthH: number;
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
@@ -205,7 +236,13 @@ export interface BuildLimits {
 /** Berthing rule (GDD 3.4.7, rules.json berth). */
 export interface BerthRules {
   safetyLengthM: number; // quay stretch needed = ship length + this
-  depthMarginM: number; // water depth needed = ship draft + this
+  /**
+   * false (the MVP): any water in front of the quay will do, however
+   * shallow. true: the water must be at least the ship's draft plus
+   * depthMarginM deep (after the MVP, GDD 9).
+   */
+  checkDepth: boolean;
+  depthMarginM: number; // water depth needed = ship draft + this, when checkDepth
   depthSampleOffsetM: number; // depth is read this far out from the quay front
 }
 
@@ -260,6 +297,8 @@ export interface EquipmentItem {
   specs: {
     teuCapacity?: number;
     maxSpeedKmh?: number;
+    speedKn?: number; // tugboat, sailing on its own
+    bollardPullT?: number; // tugboat
   };
   footprint: { lengthM: number; widthM: number };
 }
@@ -278,6 +317,7 @@ export interface ShipClass {
   draftM: number;
   capacityTeu: number;
   serviceSpeedKn: number; // on the open sea and the shipping lane
+  approachSpeedKn: number; // towed by a tugboat, between the anchorage and the quay
 }
 
 export interface ShipsData {

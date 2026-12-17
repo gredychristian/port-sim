@@ -2,6 +2,7 @@
 import { type Snapshot } from '../shared/protocol';
 import { perfMovers } from './perf';
 import { shipViews } from './systems/ships';
+import { tugMovers } from './systems/tugs';
 import { vehicleMovers } from './systems/vehicles';
 import type { World } from './world';
 
@@ -30,13 +31,17 @@ export function buildSnapshot(w: World): Snapshot {
   };
 }
 
-/** All moving objects: the vehicles, and the perf test trucks (?perf=1). */
+/** All moving objects: the perf test trucks (?perf=1), the vehicles, and the tugboats. */
 function movers(w: World): Float32Array {
-  const vehicles = vehicleMovers(w);
-  if (!w.perf) return vehicles;
-  const perf = perfMovers(w);
-  const out = new Float32Array(perf.length + vehicles.length);
-  out.set(perf);
-  out.set(vehicles, perf.length);
+  const parts = [w.perf ? perfMovers(w) : null, vehicleMovers(w), tugMovers(w)].filter(
+    (p): p is Float32Array => p !== null && p.length > 0,
+  );
+  if (parts.length === 1) return parts[0]!;
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
   return out;
 }

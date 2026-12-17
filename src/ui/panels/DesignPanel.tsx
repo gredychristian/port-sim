@@ -516,7 +516,9 @@ function FocusBlock(props: {
           {!quay.largest && smallest && berth && (
             <div className="design-hint">
               {smallest.name} butuh sisi depan {meters(smallest.lengthM + berth.safetyLengthM)}{' '}
-              dengan kedalaman paling sedikit {meters(smallest.draftM + berth.depthMarginM)}.
+              {berth.checkDepth
+                ? `dengan kedalaman paling sedikit ${meters(smallest.draftM + berth.depthMarginM)}.`
+                : 'yang menghadap air.'}
             </div>
           )}
         </div>

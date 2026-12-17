@@ -53,7 +53,9 @@ export type Command =
   | { type: 'devSpawnTrucks'; count: number }
   | { type: 'devClearTrucks' }
   // Dev mode only: a feeder sails in to the anchorage, without a contract (Task 15).
-  | { type: 'devSpawnShip' };
+  | { type: 'devSpawnShip' }
+  // Dev mode only: a free tugboat at the base, until buying arrives (Task 16, Task 17).
+  | { type: 'devAddTug' };
 
 /**
  * The sim's answer to a Command. When rejected, `reason` is shown to the
@@ -102,6 +104,10 @@ export interface ShipView {
   anchoredSince: number | null; // gameTime it dropped anchor; null = not at anchor
   leaveAt: number | null; // gameTime it gives up and leaves, if no tugboat comes; null = not waiting
   leftAngry: boolean; // waited too long and sails off to another port
+  tugComing: boolean; // a tugboat is on its way to it or tows it
+  waitedS: number | null; // game seconds it waited at anchor before a tugboat took it (SLA); null = not yet
+  berthId: number | null; // the quay it is towed to or lies at
+  berthDoneAt: number | null; // gameTime it asks to be taken out (temporary timer); null = not berthed
 }
 
 /**
@@ -119,6 +125,7 @@ export const MOVER_STRIDE = 6;
 /** Value of `kind` in Snapshot.movers. */
 export const MoverKind = {
   truck: 1,
+  tug: 2,
 } as const;
 
 export interface Snapshot {
