@@ -5,7 +5,14 @@ import { yardBlocksOf } from '../build';
 import { acceptContract, makeOffer } from '../systems/contracts';
 import { weatherSeed } from '../systems/weather';
 import { createWorld, type World } from '../world';
-import { SAVE_FORMAT, SAVE_VERSION, loadWorld, parseSave, saveWorld } from './serialize';
+import {
+  SAVE_FORMAT,
+  SAVE_VERSION,
+  loadPlayableWorld,
+  loadWorld,
+  parseSave,
+  saveWorld,
+} from './serialize';
 
 const SAVED_AT = '2026-12-20T10:00:00.000Z';
 
@@ -463,6 +470,13 @@ describe('load checks the file', () => {
     expect(() => parseSave(withField(good, 'structures', [{ ...box, type: 'ufo' }]))).toThrow(
       '"structures[0].type"',
     );
+  });
+
+  it('the game refuses a save of a map it does not have, and loads one it has', () => {
+    expect(() => loadPlayableWorld(withField(good, 'mapId', 'atlantis'))).toThrow(
+      'Peta "atlantis"',
+    );
+    expect(loadPlayableWorld(good).mapId).toBe('surabaya');
   });
 });
 

@@ -14,7 +14,7 @@ import { BUILD_RULES } from './build';
 import { applyCommand } from './commands';
 import { perfShuffle, setupPerf } from './perf';
 import { PRICES } from './prices';
-import { loadWorld, saveWorld } from './save/serialize';
+import { loadPlayableWorld, saveWorld } from './save/serialize';
 import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
 import { contractsView } from './systems/contracts';
@@ -132,9 +132,9 @@ export function createSimApi(): SimApi {
     },
 
     async load(json) {
-      // loadWorld() throws on a bad file before anything changes, so the
-      // running game keeps going if the load fails.
-      run(loadWorld(json));
+      // loadPlayableWorld() throws on a bad file before anything changes,
+      // so the running game keeps going if the load fails.
+      run(loadPlayableWorld(json));
     },
   };
 }

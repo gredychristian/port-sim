@@ -31,7 +31,9 @@ export type IconName =
   | 'grid'
   | 'road'
   | 'gate'
-  | 'box';
+  | 'box'
+  | 'download'
+  | 'upload';
 
 /** Path data per icon (SVG "d" strings, 24 x 24 box). */
 const PATHS: Record<IconName, string[]> = {
@@ -78,6 +80,8 @@ const PATHS: Record<IconName, string[]> = {
   road: ['M8 3L5 21', 'M16 3l3 18', 'M12 4v3', 'M12 11v3', 'M12 18v2'],
   gate: ['M3 21V5', 'M21 21V5', 'M3 9h18', 'M7 9V5', 'M3 5h4'],
   box: ['M4 6h16v13H4z', 'M4 10h16'],
+  download: ['M12 4v11', 'M7 10l5 5 5-5', 'M4 19h16'],
+  upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M4 19h16'],
 };
 
 /** The weather icon of each weather state. */

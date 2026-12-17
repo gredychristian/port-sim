@@ -49,11 +49,19 @@ export function sendCommand(cmd: Command): Promise<CommandResult> {
   return sim.command(cmd);
 }
 
-/** Starts a new game in the worker and begins receiving snapshots. */
-export async function startSim(opts: SimInitOptions): Promise<FullState> {
+let subscribed: Promise<void> | null = null;
+
+/** Asks the worker for snapshots, once: before the first new game or load. */
+function subscribe(): Promise<void> {
   // Comlink.proxy() sends a reference instead of a copy: when the worker
   // calls this function, Comlink runs it here on the main thread.
-  await sim.subscribe(Comlink.proxy((s: Snapshot) => emit(snapshotListeners, s)));
+  subscribed ??= sim.subscribe(Comlink.proxy((s: Snapshot) => emit(snapshotListeners, s)));
+  return subscribed;
+}
+
+/** Starts a new game in the worker and begins receiving snapshots. */
+export async function startSim(opts: SimInitOptions): Promise<FullState> {
+  await subscribe();
   await sim.init(opts);
   return refreshFullState();
 }
@@ -69,6 +77,7 @@ export function saveGame(): Promise<string> {
  * if the file is invalid; the running game then keeps going.
  */
 export async function loadGame(json: string): Promise<FullState> {
+  await subscribe(); // a load from the new game screen starts the snapshots too
   await sim.load(json);
   return refreshFullState();
 }

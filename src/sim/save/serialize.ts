@@ -182,6 +182,18 @@ export function loadWorld(json: string): World {
   return w;
 }
 
+/**
+ * loadWorld for the game (sim/api.ts): also refuses a save whose map this
+ * game version does not have (tests load saves of small test maps).
+ */
+export function loadPlayableWorld(json: string): World {
+  const w = loadWorld(json);
+  if (w.map === null) {
+    throw new Error(`Peta "${w.mapId}" di file save ini tidak ada di versi game ini.`);
+  }
+  return w;
+}
+
 /** Reads, migrates, and checks a save file. */
 export function parseSave(json: string): SaveData {
   let raw: unknown;

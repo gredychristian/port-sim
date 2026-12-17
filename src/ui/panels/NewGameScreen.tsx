@@ -1,4 +1,5 @@
-// New game screen (GDD 2.4, Task 23): pick the site and the mode, then start.
+// New game screen (GDD 2.4, Task 23): pick the site and the mode, then
+// start; or continue a game from a save file (Task 27, ../saveLoad.ts).
 // Shown when the page opens (not in the perf test, ?perf=1) and after a
 // lost Career game. Starting asks the sim for a new world: the old one,
 // if any, is replaced.
@@ -7,6 +8,8 @@ import { setDesignMode } from '../../bridge/design';
 import { setSelectedId } from '../../bridge/selection';
 import { startSim } from '../../bridge/simClient';
 import type { GameMode } from '../../shared/types';
+import { Icon } from '../icons';
+import { loadFromFile } from '../saveLoad';
 import { useGameStore } from '../store';
 
 interface Site {
@@ -55,11 +58,19 @@ export function NewGameScreen() {
   const [mode, setMode] = useState<GameMode>('sandbox');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const fileBusy = useGameStore((s) => s.fileBusy);
   if (!open || perf) return null;
+
+  const load = async () => {
+    setError(null);
+    setLoadError(await loadFromFile());
+  };
 
   const start = async () => {
     setBusy(true);
     setError(null);
+    setLoadError(null);
     try {
       setDesignMode(false);
       setSelectedId(null);
@@ -112,9 +123,33 @@ export function NewGameScreen() {
         </div>
 
         {error && <div className="text-danger">Gagal memulai: {error}</div>}
-        <button type="button" className="screen-primary" disabled={busy} onClick={start}>
+        <button
+          type="button"
+          className="screen-primary"
+          disabled={busy || fileBusy}
+          onClick={start}
+        >
           {busy ? 'Memulai…' : 'Mulai'}
         </button>
+
+        <div className="screen-or">
+          <span>atau</span>
+        </div>
+        <button
+          type="button"
+          className="screen-secondary"
+          disabled={busy || fileBusy}
+          title="Buka file save (.portsave) dari komputer"
+          onClick={() => void load()}
+        >
+          <Icon name="upload" />
+          {fileBusy ? 'Membuka…' : 'Lanjutkan dari file save'}
+        </button>
+        {loadError && (
+          <div className="text-danger screen-load-error" role="alert">
+            {loadError}
+          </div>
+        )}
       </div>
     </div>
   );

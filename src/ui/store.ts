@@ -76,6 +76,8 @@ export interface ReputationAlert {
 export interface GameState {
   gameId: number; // counts the games started or loaded (a new world): resets the HUD error boundaries
   newGameOpen: boolean; // the new game screen is shown (pick the site and the mode)
+  mapId: string | null; // the site of the game (map preset id), for the save file name
+  fileBusy: boolean; // a save or load is running (ui/saveLoad.ts)
   startDate: GameStartDate | null; // null until the sim has started
   perf: boolean; // perf test mode (?perf=1)
   mode: GameMode; // Sandbox: unlimited money, cannot be lost (GDD 2.4)
@@ -143,6 +145,8 @@ export interface GameState {
 export const useGameStore = create<GameState>()(() => ({
   gameId: 0,
   newGameOpen: true,
+  mapId: null,
+  fileBusy: false,
   startDate: null,
   perf: false,
   mode: 'sandbox',
@@ -209,6 +213,7 @@ onFullState((full) => {
   useGameStore.setState((s) => ({
     gameId: s.gameId + 1,
     newGameOpen: false,
+    mapId: full.mapId,
     startDate: full.startDate,
     perf: full.perf,
     mode: full.mode,
@@ -256,6 +261,11 @@ const newNoticeId = () => nextNoticeId++;
 /** Shows a screen, or hides it when it is the one shown. */
 export function toggleScreen(screen: Screen): void {
   useGameStore.setState((s) => ({ screen: s.screen === screen ? null : screen }));
+}
+
+/** Shows a corner notification made by the UI itself (not by a game event). */
+export function pushNotice(notice: Notice): void {
+  useGameStore.setState((s) => ({ notices: addNotices(s.notices, [notice], newNoticeId) }));
 }
 
 /** Removes one corner notification. */

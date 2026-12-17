@@ -7,8 +7,9 @@
 //   click selects the most urgent ship), and the warning when trucks cannot
 //   reach some places (no road);
 // - right: the full screens (contracts with the offers waiting, equipment,
-//   maintenance with the broken units, finance) and the switch between the
-//   3D view and the design mode.
+//   maintenance with the broken units, finance), Save and Load (a file on
+//   the player's computer, ../saveLoad.ts), and the switch between the 3D
+//   view and the design mode.
 // Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
 // B = design mode (handled in ../design.ts), Escape closes a screen.
 import { useEffect, type ReactNode } from 'react';
@@ -19,6 +20,7 @@ import { formatDuration, formatGameClock, formatGameDate, gameTimeToDate } from 
 import { formatMoney, formatMoneyShort } from '../../shared/units';
 import { anchorageQueue, queueUrgent } from '../anchorage';
 import { toggleDesignMode } from '../design';
+import { loadFromFileWithNotice, saveToFile } from '../saveLoad';
 import { Icon, WEATHER_ICON_NAME, type IconName } from '../icons';
 import { toggleScreen, useGameStore, type Screen } from '../store';
 import { WEATHER_LABEL, stoppedText } from '../weather';
@@ -180,6 +182,7 @@ export function TopBar() {
   const designMode = useGameStore((s) => s.designMode);
   const pathWarnings = useGameStore((s) => s.pathWarnings.length);
   const screen = useGameStore((s) => s.screen);
+  const fileBusy = useGameStore((s) => s.fileBusy);
   const offers = useGameStore((s) => s.contracts.offers.length);
   const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
   useHudKeys();
@@ -267,6 +270,27 @@ export function TopBar() {
               </button>
             );
           })}
+        <span className="topbar-divider" />
+        <button
+          type="button"
+          className="hud-button"
+          disabled={fileBusy || !startDate}
+          title="Simpan game ke file di komputer (nama berisi lokasi dan tanggal game)"
+          onClick={() => void saveToFile()}
+        >
+          <Icon name="download" />
+          Save
+        </button>
+        <button
+          type="button"
+          className="hud-button"
+          disabled={fileBusy}
+          title="Buka file save dari komputer dan lanjutkan game dari situ"
+          onClick={() => void loadFromFileWithNotice()}
+        >
+          <Icon name="upload" />
+          Load
+        </button>
         <button
           type="button"
           className="hud-button primary"

@@ -342,6 +342,13 @@ h3 {
   position: relative; /* its accent border above the neighbors' */
 }
 
+.topbar-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
 #root .hud-button {
   border-color: transparent;
   background: none;
@@ -1030,6 +1037,34 @@ h3 {
   background: var(--accent);
   color: #fff;
   font-weight: 600;
+}
+
+/* "atau" between starting and loading on the new game screen. */
+.screen-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+
+.screen-or::before,
+.screen-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+#root .screen-secondary {
+  width: 100%;
+  padding: 8px 12px;
+}
+
+.screen-load-error {
+  margin-top: 8px;
+  line-height: 1.45;
 }
 
 .screen-reason {
