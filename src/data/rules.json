@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 17,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -49,5 +49,17 @@
     "slaBerthPerTeuH": 0.1
   },
   "jobs": { "unitGapM": 4, "retryS": 30, "loadsPerCrane": 2 },
-  "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 }
+  "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 },
+  "maintenance": {
+    "wearPerHour": 0.006,
+    "agingPerDay": 0.001,
+    "ageWearFactor": 1,
+    "serviceAgeLoss": 0.3,
+    "serviceH": 4,
+    "repairH": 24,
+    "accidentRepairH": 48,
+    "breakdownPerHour": { "new": 0.0001, "worn": 0.02 },
+    "accidentPerHour": { "new": 0.00002, "worn": 0.002 },
+    "ageRiskFactor": 1
+  }
 }

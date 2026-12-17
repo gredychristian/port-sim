@@ -237,6 +237,8 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
     return no('Tugboat tidak ditugaskan: tugboat menunggu di pangkalan sampai dikirim ke kapal.');
   }
   if (u.state === 'delivering') return no('Alat ini masih dalam pengiriman.');
+  if (u.state === 'broken') return no('Alat ini rusak. Perbaiki dulu di layar Perawatan.');
+  if (u.state === 'inService') return no('Alat ini sedang diservis. Tunggu sampai selesai.');
   // A crane with containers on their way to it for loading is busy too.
   const busy = u.state === 'working' || w.jobs.some((j) => j.kind === 'load' && j.craneId === u.id);
   if (busy) return no('Alat ini sedang bekerja. Tunggu sampai tugasnya selesai.');

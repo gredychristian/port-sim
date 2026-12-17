@@ -16,8 +16,11 @@
 // - build (sim/build.ts) and equipment (systems/deliveries.ts), at once;
 // - operations: fuel and power of every unit that is working or on its
 //   way, added up each step and paid every whole game hour (this system);
-// - penalty: contract SLA missed (systems/contracts.ts).
-// Maintenance and fixed monthly costs come with later tasks.
+// - maintenance: a service (systems/maintenance.ts, when it starts);
+// - repair: a broken unit repaired (systems/maintenance.ts, when it starts);
+// - penalty: contract SLA missed (systems/contracts.ts), and the fine of a
+//   work accident (systems/maintenance.ts).
+// Fixed monthly costs come with a later task.
 // No random numbers here.
 import type { FinanceView } from '../../shared/protocol';
 import { equipmentPrice } from '../../shared/prices';
@@ -39,6 +42,8 @@ export const LEDGER_KINDS: readonly LedgerKind[] = [
   'build',
   'equipment',
   'operations',
+  'maintenance',
+  'repair',
   'penalty',
 ];
 
@@ -115,8 +120,12 @@ export function earnBerthFee(w: World, ship: Ship): void {
   post(w, 'berth', berthFee(cls.lengthM, w.gameTime - ship.berthedSince));
 }
 
-/** Pays for something bought now (build, equipment). */
-export function pay(w: World, kind: 'build' | 'equipment', cost: number): void {
+/** Pays for something bought now (build, equipment, a service or a repair). */
+export function pay(
+  w: World,
+  kind: 'build' | 'equipment' | 'maintenance' | 'repair',
+  cost: number,
+): void {
   post(w, kind, -cost);
 }
 

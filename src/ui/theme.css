@@ -636,3 +636,68 @@ body {
   font-weight: 600;
   border-top: 1px solid #d4d8dc;
 }
+
+/* ---- Maintenance screen (ui/panels/MaintenancePanel.tsx): uses the equipment screen look ---- */
+.condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.condition-bar {
+  display: inline-block;
+  width: 60px;
+  height: 6px;
+  border-radius: 3px;
+  background: #e3e6e9;
+  overflow: hidden;
+}
+
+.condition-bar > span {
+  display: block;
+  height: 100%;
+  background: #1e8c7e;
+}
+
+.condition-worn .condition-bar > span {
+  background: #d9822b;
+}
+
+.condition-bad {
+  color: #c0392b;
+  font-weight: 600;
+}
+
+.condition-bad .condition-bar > span {
+  background: #c0392b;
+}
+
+.maintenance-action button {
+  padding: 3px 10px;
+  border: 1px solid #d4d8dc;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--fg);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.maintenance-action button.maintenance-repair {
+  border-color: #c0392b;
+  background: #c0392b;
+  color: #fff;
+  font-weight: 600;
+}
+
+.maintenance-action button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* In the unit panel the button sits under the details. */
+.ship-panel .maintenance-action {
+  margin-top: 10px;
+}

@@ -65,9 +65,21 @@ describe('prices', () => {
 
   it('has a price for every item of equipment.json, and only for those', () => {
     const ids = equipmentJson.items.map((i) => i.id).sort();
-    for (const id of ids) expect(equipmentPrice(PRICES, id).price).toBeGreaterThan(0);
+    for (const id of ids) {
+      const p = equipmentPrice(PRICES, id);
+      expect(p.price).toBeGreaterThan(0);
+      // A service is cheaper than a repair, and both far below the price.
+      expect(p.servicePrice).toBeGreaterThan(0);
+      expect(p.repairPrice).toBeGreaterThan(p.servicePrice);
+      expect(p.repairPrice).toBeLessThan(p.price);
+    }
     expect(Object.keys(PRICES.equipment).sort()).toEqual(ids);
-    expect(equipmentPrice(PRICES, 'unknown-item')).toEqual({ price: 0, opCostPerHour: 0 });
+    expect(equipmentPrice(PRICES, 'unknown-item')).toEqual({
+      price: 0,
+      opCostPerHour: 0,
+      servicePrice: 0,
+      repairPrice: 0,
+    });
   });
 });
 
@@ -112,6 +124,8 @@ describe('ledger', () => {
       'build',
       'equipment',
       'operations',
+      'maintenance',
+      'repair',
       'penalty',
     ]);
     expect(view.rows.find((r) => r.kind === 'berth')).toEqual({

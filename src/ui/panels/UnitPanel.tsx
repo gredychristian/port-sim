@@ -1,5 +1,6 @@
 // Unit panel (right side, the inspector of one piece of equipment): its
-// model, status, and post. Shown while a unit is selected (click on it in
+// model, status, post, and condition, with the service (or repair) button
+// of the maintenance screen. Shown while a unit is selected (click on it in
 // the 3D view, or in the fleet list of the equipment screen). Posting
 // (GDD 3.5) sends assignUnit: an HMC to a quay, an RTG or reach stacker to
 // a container yard, a terminal truck to the terminal's pool. The sim
@@ -8,14 +9,24 @@ import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import type { UnitPost } from '../../shared/types';
-import { KIND_LABEL, itemName, postText, unitStatus, useItem } from '../equipment';
+import {
+  KIND_LABEL,
+  ageText,
+  itemName,
+  postText,
+  serviceText,
+  unitStatus,
+  useItem,
+} from '../equipment';
 import { useGameStore } from '../store';
+import { ConditionBar, ServiceButton } from './MaintenancePanel';
 
 export function UnitPanel() {
   const unit = useGameStore((s) => s.fleet.units.find((u) => u.id === s.selectedId) ?? null);
   const item = useItem(unit?.equipmentId);
   const structures = useGameStore((s) => s.structures);
   const designMode = useGameStore((s) => s.designMode);
+  const gameTime = useGameStore((s) => s.gameTime);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ unitId: number; text: string } | null>(null);
   const [choice, setChoice] = useState<number | null>(null);
@@ -52,6 +63,8 @@ export function UnitPanel() {
     );
   };
   const delivering = unit.state === 'delivering';
+  const down = unit.state === 'broken' || unit.state === 'inService';
+  const note = serviceText(unit, gameTime);
 
   return (
     <div className="ship-panel">
@@ -67,19 +80,35 @@ export function UnitPanel() {
         <dt>Model</dt>
         <dd>{itemName(item)}</dd>
         <dt>Status</dt>
-        <dd>{unitStatus(unit, kind)}</dd>
+        <dd className={unit.state === 'broken' ? 'ship-panel-warning' : undefined}>
+          {unitStatus(unit, kind)}
+          {note && <div className="equipment-muted">{note}</div>}
+        </dd>
         {kind !== 'tug' && (
           <>
             <dt>Tugas</dt>
             <dd>{postText(unit.post, structures)}</dd>
           </>
         )}
+        {!delivering && (
+          <>
+            <dt>Kondisi</dt>
+            <dd>
+              <ConditionBar pct={unit.conditionPct} />
+            </dd>
+            <dt>Umur</dt>
+            <dd>{ageText(unit)}</dd>
+            <dt>Jam pakai</dt>
+            <dd>{unit.hoursUsed.toLocaleString('id-ID')} jam</dd>
+          </>
+        )}
       </dl>
+      {!delivering && <ServiceButton unit={unit} />}
       {kind === 'terminalTruck' && (
         <button
           type="button"
           className="ship-panel-action"
-          disabled={busy || delivering || unit.post?.at === 'pool'}
+          disabled={busy || delivering || down || unit.post?.at === 'pool'}
           onClick={() => void assign({ at: 'pool' })}
         >
           Masukkan ke pool terminal
@@ -101,7 +130,7 @@ export function UnitPanel() {
           <button
             type="button"
             className="ship-panel-action"
-            disabled={busy || delivering || chosen === null}
+            disabled={busy || delivering || down || chosen === null}
             onClick={assignChosen}
           >
             Tugaskan

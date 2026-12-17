@@ -50,6 +50,7 @@ import rulesJson from '../../data/rules.json';
 import { queueDischarge, shipsAtWork } from '../cargo';
 import { closeVisit, startTally } from '../kpi';
 import { earnBerthFee } from './economy';
+import { isDown, takesWork } from './maintenance';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
 
@@ -75,9 +76,12 @@ export function isTug(u: Unit): boolean {
   return TUG_ITEMS.has(u.equipmentId);
 }
 
-/** A tugboat with no ship to work for (waiting at its base, or on its way there). */
+/**
+ * A tugboat with no ship to work for (waiting at its base, or on its way
+ * there), and not waiting for its service.
+ */
 export function isFreeTug(u: Unit): boolean {
-  return isTug(u) && !u.tugTask && (u.state === 'idle' || u.state === 'traveling');
+  return isTug(u) && !u.tugTask && (u.state === 'idle' || u.state === 'traveling') && takesWork(u);
 }
 
 function tugLengthM(u: Unit): number {
@@ -270,9 +274,13 @@ export function dispatchTug(w: World, shipId: number): CommandResult {
   }
   const tug = nearestFreeTug(w, ship.pos);
   if (!tug) {
-    const reason = w.units.some(isTug)
-      ? 'Semua tugboat sedang bekerja. Tunggu sampai ada yang kembali.'
-      : 'Belum punya tugboat.';
+    const tugs = w.units.filter(isTug);
+    const reason =
+      tugs.length === 0
+        ? 'Belum punya tugboat.'
+        : tugs.every((u) => isDown(u) || !takesWork(u))
+          ? 'Semua tugboat sedang rusak atau diservis.'
+          : 'Semua tugboat sedang bekerja. Tunggu sampai ada yang kembali.';
     return { ok: false, reason };
   }
   const berth = chooseBerth(w, ship);

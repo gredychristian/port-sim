@@ -44,6 +44,14 @@ export function DevPanel() {
       >
         +1 tugboat (gratis)
       </button>
+      <button
+        type="button"
+        onClick={() =>
+          void send({ type: 'devWearUnits' }, 'Kondisi semua alat turun 50 poin. Lihat Perawatan.')
+        }
+      >
+        Alat aus −50%
+      </button>
       {message && <div className="dev-panel-message">{message}</div>}
     </div>
   );

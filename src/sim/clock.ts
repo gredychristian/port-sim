@@ -18,6 +18,7 @@ import { deliveries } from './systems/deliveries';
 import { economy } from './systems/economy';
 import { gate } from './systems/gate';
 import { jobs } from './systems/jobs';
+import { maintenance } from './systems/maintenance';
 import { ships } from './systems/ships';
 import { tugs } from './systems/tugs';
 import { units } from './systems/units';
@@ -110,6 +111,7 @@ export function stepWorld(w: World): void {
   gate(w);
   deliveries(w, SIM_DT);
   contracts(w); // offers, contract ships coming in, SLA check of the ships done or gone
+  maintenance(w, SIM_DT); // after every system that moves units: wear, services, faults
   economy(w, SIM_DT); // after every system that pays or earns
   w.gameTime += SIM_DT;
   w.step++;

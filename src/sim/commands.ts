@@ -11,13 +11,15 @@
 // - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
 //   the ship panel can show the reason at once. buyEquipment and
 //   assignUnit answer at once too (the equipment screen, the unit panel),
-//   and so do acceptContract and rejectContract (the contract screen).
+//   and so do acceptContract and rejectContract (the contract screen), and
+//   scheduleService (the maintenance screen, the unit panel).
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
 import { addDebugOffer, addDebugTug } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
 import { acceptContract, rejectContract } from './systems/contracts';
 import { buyEquipment } from './systems/deliveries';
+import { devWearUnits, scheduleService } from './systems/maintenance';
 import { dispatchTug } from './systems/tugs';
 import { assignUnit } from './systems/units';
 import type { World } from './world';
@@ -60,6 +62,12 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       return acceptContract(w, cmd.offerId);
     case 'rejectContract':
       return rejectContract(w, cmd.offerId);
+    case 'scheduleService':
+      return scheduleService(w, cmd.unitId);
+    case 'devWearUnits':
+      if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
+      devWearUnits(w);
+      return { ok: true };
     case 'devOfferContract': {
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       const result = addDebugOffer(w);

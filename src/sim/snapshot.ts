@@ -6,6 +6,7 @@ import { contractsView } from './systems/contracts';
 import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
 import { financeView } from './systems/economy';
+import { ageDays, serviceCost } from './systems/maintenance';
 import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
@@ -13,7 +14,13 @@ import { unitMovers } from './systems/units';
 import { vehicleMovers } from './systems/vehicles';
 import type { World } from './world';
 
-/** The player's equipment and orders, for the equipment screen and the unit panel. */
+/** Breakdowns and accidents shown on the maintenance screen (the newest). */
+export const INCIDENTS_SHOWN = 10;
+
+/**
+ * The player's equipment and orders, for the equipment screen, the
+ * maintenance screen, and the unit panel.
+ */
 export function fleetView(w: World): FleetView {
   return {
     units: w.units.map((u) => ({
@@ -21,7 +28,16 @@ export function fleetView(w: World): FleetView {
       equipmentId: u.equipmentId,
       state: u.state,
       post: u.post ? { ...u.post } : null,
+      conditionPct: Math.round(u.condition * 100),
+      hoursUsed: Math.floor(u.hoursUsed),
+      ageDays: ageDays(u, w.gameTime),
+      lifeDays: (equipmentItem(u.equipmentId)?.lifeYears ?? 0) * 365,
+      serviceAsked: u.serviceAsked === true,
+      serviceUntil: u.serviceUntil ?? null,
+      fault: u.fault ?? null,
+      serviceCost: serviceCost(u, w.gameTime, u.state === 'broken' ? 'repair' : 'service'),
     })),
+    incidents: w.incidents.slice(-INCIDENTS_SHOWN).reverse(),
     orders: w.orders.flatMap((o) => {
       const item = equipmentItem(o.equipmentId);
       if (!item) return [];

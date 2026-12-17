@@ -119,10 +119,19 @@ export interface ShipVisit {
 /**
  * What money came in or went out for (GDD 5.1 and 5.2, sim/systems/economy.ts):
  * income = stevedoring, storage, berth; costs = build, equipment, operations,
- * penalty (contract SLA missed, Task 21).
+ * maintenance (service, Task 22), repair (broken equipment, Task 22),
+ * penalty (contract SLA missed, Task 21; work accidents, Task 22).
  */
 export type LedgerKind =
-  'stevedoring' | 'storage' | 'berth' | 'build' | 'equipment' | 'operations' | 'penalty';
+  | 'stevedoring'
+  | 'storage'
+  | 'berth'
+  | 'build'
+  | 'equipment'
+  | 'operations'
+  | 'maintenance'
+  | 'repair'
+  | 'penalty';
 
 /** The service level of a contract (GDD 5.3.4): limits the terminal promises to keep. */
 export interface ContractSla {
@@ -246,6 +255,38 @@ export interface Unit {
   tugTask?: TugTask; // a tugboat working for a ship; none = idle or going back to base
   /** Where the player posted it (GDD 3.5): none = not posted yet. Tugboats have none. */
   post?: UnitPost;
+  /** The player asked for a service: it takes no new work, and starts the service once free. */
+  serviceAsked?: boolean;
+  /** inService: gameTime the service or repair is done. */
+  serviceUntil?: number;
+  /** broken (and inService while it is repaired): what happened to it. */
+  fault?: FaultKind;
+  /**
+   * Game seconds it ran (working or on its way) since its last fault check.
+   * The chance of a fault over that time is drawn once it is free again
+   * (systems/maintenance.ts). None = it has not run since.
+   */
+  riskS?: number;
+}
+
+/**
+ * What can go wrong with a piece of equipment (GDD 5.5): breakdown = it
+ * stops until it is repaired; accident = a work accident, it stops too, and
+ * the government fines the terminal.
+ */
+export type FaultKind = 'breakdown' | 'accident';
+
+/**
+ * One breakdown or work accident (runtime state, saved as `incidents`):
+ * the data the reputation uses (Task 23). at says when.
+ */
+export interface Incident {
+  kind: FaultKind;
+  unitId: number;
+  equipmentId: string;
+  at: number; // gameTime
+  condition: number; // the unit's condition then, 0..1
+  fine: number; // rupiah (accidents only)
 }
 
 /**
@@ -393,6 +434,38 @@ export interface RulesData {
   contracts: ContractRules;
   jobs: JobRules;
   gateTrucks: GateTruckRules;
+  maintenance: MaintenanceRules;
+}
+
+/**
+ * The chance of a fault per hour a unit runs (rules.json maintenance):
+ * new + worn x (1 - condition)², so it climbs fast as the condition drops.
+ */
+export interface FaultChance {
+  new: number; // at condition 1
+  worn: number; // added at condition 0
+}
+
+/** Equipment condition, service, and faults (GDD 3.5 and 5.5, systems/maintenance.ts). */
+export interface MaintenanceRules {
+  /** Condition lost per hour of running (working or on its way), when new. */
+  wearPerHour: number;
+  /** Condition lost per game day of age, running or not. */
+  agingPerDay: number;
+  /** Wear per hour x (1 + this x age / life span): old equipment wears faster. */
+  ageWearFactor: number;
+  /** A service brings the condition back to 1 - this x age / life span (never below 0). */
+  serviceAgeLoss: number;
+  /** Game hours a service takes. */
+  serviceH: number;
+  /** Game hours the repair of a breakdown takes. */
+  repairH: number;
+  /** Game hours the repair after a work accident takes. */
+  accidentRepairH: number;
+  breakdownPerHour: FaultChance;
+  accidentPerHour: FaultChance;
+  /** Both chances x (1 + this x age / life span): old equipment fails more. */
+  ageRiskFactor: number;
 }
 
 /** A range of numbers, min and max included. */
@@ -521,10 +594,15 @@ export interface BuildCosts {
   gatePerM2: number; // a gate has one fixed size (rules.json gate), so in effect one price
 }
 
-/** Price of one unit of equipment, and what it costs per hour while running (fuel, power). */
+/**
+ * Price of one unit of equipment, what it costs per hour while running
+ * (fuel, power), and what a service and a repair cost when it is new (Task 22).
+ */
 export interface EquipmentPrice {
   price: number;
   opCostPerHour: number;
+  servicePrice: number;
+  repairPrice: number;
 }
 
 /** What the terminal charges its customers (GDD 5.1, income in the MVP), in rupiah. */
@@ -555,6 +633,18 @@ export interface PricesData {
   equipment: Record<string, EquipmentPrice>;
   tariffs: Tariffs;
   contracts: ContractPrices;
+  maintenance: MaintenancePrices;
+}
+
+/** Money of the maintenance (prices.json maintenance, Task 22). */
+export interface MaintenancePrices {
+  /**
+   * Service and repair cost more with age: price x (1 + this x age / life
+   * span), the age counted in whole game days (GDD 5.2.4).
+   */
+  costAgeFactor: number;
+  /** The government's fine for one work accident (GDD 5.2.6), rupiah. */
+  accidentFine: number;
 }
 
 /** Money of the contracts (prices.json contracts, Task 21). */

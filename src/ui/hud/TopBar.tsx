@@ -1,8 +1,9 @@
 // Top bar of the HUD: game date and clock, money (short, in rupiah), the
 // speed buttons, a warning when trucks cannot reach some places (no road),
 // the contract screen (with the number of offers waiting), the equipment
-// screen (buy and post equipment), the finance screen, and the switch
-// between the 3D view and the design mode.
+// screen (buy and post equipment), the maintenance screen (with the number
+// of broken units), the finance screen, and the switch between the 3D view
+// and the design mode.
 // Keyboard (GDD UI): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
 // B = design mode (handled in ../design.ts).
 import { useEffect } from 'react';
@@ -59,7 +60,9 @@ export function TopBar() {
   const equipmentOpen = useGameStore((s) => s.equipmentOpen);
   const financeOpen = useGameStore((s) => s.financeOpen);
   const contractsOpen = useGameStore((s) => s.contractsOpen);
+  const maintenanceOpen = useGameStore((s) => s.maintenanceOpen);
   const offers = useGameStore((s) => s.contracts.offers.length);
+  const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
   useSpeedKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
@@ -106,6 +109,7 @@ export function TopBar() {
               contractsOpen: !contractsOpen,
               equipmentOpen: false,
               financeOpen: false,
+              maintenanceOpen: false,
             })
           }
         >
@@ -124,10 +128,34 @@ export function TopBar() {
               equipmentOpen: !equipmentOpen,
               financeOpen: false,
               contractsOpen: false,
+              maintenanceOpen: false,
             })
           }
         >
           Alat
+        </button>
+      )}
+      {!designMode && (
+        <button
+          type="button"
+          className={maintenanceOpen ? 'topbar-design active' : 'topbar-design'}
+          aria-pressed={maintenanceOpen}
+          title="Kondisi alat, servis, dan perbaikan"
+          onClick={() =>
+            useGameStore.setState({
+              maintenanceOpen: !maintenanceOpen,
+              equipmentOpen: false,
+              financeOpen: false,
+              contractsOpen: false,
+            })
+          }
+        >
+          Perawatan
+          {broken > 0 && (
+            <span className="topbar-badge" title={`${broken} alat rusak`}>
+              {broken}
+            </span>
+          )}
         </button>
       )}
       {!designMode && (
@@ -141,6 +169,7 @@ export function TopBar() {
               financeOpen: !financeOpen,
               equipmentOpen: false,
               contractsOpen: false,
+              maintenanceOpen: false,
             })
           }
         >

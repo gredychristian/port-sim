@@ -6,7 +6,7 @@
 // React, or touch the DOM.
 import type { EquipmentPrice, PricesData } from './types';
 
-const NO_PRICE: EquipmentPrice = { price: 0, opCostPerHour: 0 };
+const NO_PRICE: EquipmentPrice = { price: 0, opCostPerHour: 0, servicePrice: 0, repairPrice: 0 };
 
 /** The price of an equipment item (id in equipment.json), or 0 for an unknown one. */
 export function equipmentPrice(prices: PricesData, equipmentId: string): EquipmentPrice {

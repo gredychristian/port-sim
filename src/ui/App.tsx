@@ -8,6 +8,7 @@ import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
 import { EquipmentPanel } from './panels/EquipmentPanel';
 import { FinancePanel } from './panels/FinancePanel';
+import { MaintenancePanel } from './panels/MaintenancePanel';
 import { ShipPanel } from './panels/ShipPanel';
 import { UnitPanel } from './panels/UnitPanel';
 import { YardPanel } from './panels/YardPanel';
@@ -24,6 +25,7 @@ export function App() {
       <ContractPanel />
       <EquipmentPanel />
       <FinancePanel />
+      <MaintenancePanel />
       <Attribution />
       {perf && <PerfPanel />}
       {/* Right column: dev tools (dev server only), then the selected ship, unit, or container yard. */}

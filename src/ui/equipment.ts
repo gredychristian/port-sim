@@ -80,10 +80,51 @@ export function unitStatus(u: UnitView, kind: EquipmentKind | undefined): string
     case 'onOrder':
       return 'Dipesan';
     case 'inService':
-      return 'Diservis';
+      return u.fault ? 'Diperbaiki' : 'Diservis';
     case 'broken':
-      return 'Rusak';
+      return u.fault === 'accident' ? 'Rusak (kecelakaan kerja)' : 'Rusak';
   }
+}
+
+/** Condition at or below this (percent) is shown as worn: time for a service. */
+export const WORN_PCT = 50;
+
+/** CSS class of a condition: fine, worn, or bad. */
+export function conditionClass(pct: number): string {
+  if (pct <= 25) return 'condition condition-bad';
+  if (pct <= WORN_PCT) return 'condition condition-worn';
+  return 'condition';
+}
+
+/** The service button's word: a broken unit is repaired, any other serviced. */
+export function serviceLabel(u: UnitView): string {
+  return u.state === 'broken' ? 'Perbaiki' : 'Servis';
+}
+
+/** Why the service button cannot be pressed now, or null when it can. */
+export function serviceBlocked(u: UnitView): string | null {
+  switch (u.state) {
+    case 'onOrder':
+    case 'delivering':
+      return 'Masih dalam pengiriman';
+    case 'inService':
+      return u.fault ? 'Sedang diperbaiki' : 'Sedang diservis';
+  }
+  return u.serviceAsked ? 'Servis dijadwalkan' : null;
+}
+
+/** The service or repair of a unit, in words: when it is done, or that it waits. */
+export function serviceText(u: UnitView, gameTime: number): string | null {
+  if (u.state === 'inService' && u.serviceUntil !== null) {
+    return `Selesai dalam ${formatDuration(u.serviceUntil - gameTime)}`;
+  }
+  if (u.serviceAsked) return 'Servis dimulai saat alat selesai bekerja';
+  return null;
+}
+
+/** "120 hari dari 3.650": age and life span. */
+export function ageText(u: UnitView): string {
+  return `${u.ageDays.toLocaleString('id-ID')} dari ${u.lifeDays.toLocaleString('id-ID')} hari`;
 }
 
 /** The catalog item of an equipment id, from the store. */

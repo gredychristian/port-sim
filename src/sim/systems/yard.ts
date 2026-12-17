@@ -55,6 +55,7 @@ import type {
 import rulesJson from '../../data/rules.json';
 import { moveContainer } from '../cargo';
 import { earnStorage } from './economy';
+import { isDown, takesWork } from './maintenance';
 import { equipmentItem } from '../equipment';
 import {
   alongOf,
@@ -94,14 +95,18 @@ function blockOf(w: World, blockId: number): YardBlock | undefined {
   return w.yardBlocks.find((b) => b.id === blockId);
 }
 
-/** Yard machines posted to a block that have arrived there (working or not). */
+/**
+ * Yard machines posted to a block that have arrived there (working or not,
+ * broken or being serviced too: they still stand in the block, and the
+ * others cannot pass them).
+ */
 export function machinesIn(w: World, blockId: number): Unit[] {
   return w.units.filter(
     (u) =>
       isYardMachine(u) &&
       u.post?.at === 'yard' &&
       u.post.blockId === blockId &&
-      (u.state === 'idle' || u.state === 'working'),
+      (u.state === 'idle' || u.state === 'working' || isDown(u)),
   );
 }
 
@@ -175,9 +180,12 @@ export function stackIn(
   return best?.stack ?? null;
 }
 
-/** True when trucks can reach the block and a yard machine is posted there. */
+/** True when trucks can reach the block and a yard machine posted there is not broken or serviced. */
 export function blockWorks(w: World, blockId: number): boolean {
-  return !w.pathWarnings.some((x) => x.targetId === blockId) && machinesIn(w, blockId).length > 0;
+  return (
+    !w.pathWarnings.some((x) => x.targetId === blockId) &&
+    machinesIn(w, blockId).some((u) => !isDown(u))
+  );
 }
 
 /** Blocks of a use (import or export) that work (blockWorks), nearest to p first. */
@@ -255,7 +263,9 @@ function stretchesIn(w: World, shape: YardShape, except: Unit): Stretch[] {
 function freeMachine(w: World, stack: YardStack, size: ContainerSize): Unit | undefined {
   const shape = yardShapeOf(w, stack.blockId);
   if (!shape) return undefined;
-  const free = machinesIn(w, stack.blockId).filter((u) => u.state === 'idle' && !u.jobId);
+  const free = machinesIn(w, stack.blockId).filter(
+    (u) => u.state === 'idle' && !u.jobId && takesWork(u),
+  );
   const options = free
     .map((u) => {
       const goal = workPoint(w, u, stack, size);

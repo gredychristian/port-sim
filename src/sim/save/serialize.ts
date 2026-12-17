@@ -7,8 +7,9 @@
 // speed, ID counter, money, reputation, structures, ships, units (the
 // equipment the player owns), equipment orders, containers, the job
 // queue, the KPI of the finished ship visits, the ledger with the
-// running cost not paid yet, and the contracts (offers, accepted, closed,
-// and when the next offer comes). Later tasks add weather and so on (raise
+// running cost not paid yet, the contracts (offers, accepted, closed,
+// and when the next offer comes), and the equipment incidents (breakdowns,
+// work accidents). Later tasks add weather and so on (raise
 // SAVE_VERSION and add a migration when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
@@ -26,7 +27,9 @@ import type {
   ContractTerms,
   CraneTally,
   EquipmentOrder,
+  FaultKind,
   GameMode,
+  Incident,
   Job,
   JobKind,
   JobStage,
@@ -54,7 +57,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -80,6 +83,7 @@ export interface SaveData {
   jobs: Job[]; // since version 8
   visits: ShipVisit[]; // since version 9
   contracts: ContractsState; // since version 11
+  incidents: Incident[]; // since version 12
 }
 
 /** Turns World into save data. savedAtReal is passed in so tests get the same output. */
@@ -114,6 +118,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     jobs: w.jobs.map((j, i) => checkJob(j, `jobs[${i}]`)),
     visits: w.visits.map((v, i) => checkVisit(v, `visits[${i}]`)),
     contracts: checkContracts(w.contracts),
+    incidents: w.incidents.map((v, i) => checkIncident(v, `incidents[${i}]`)),
   };
 }
 
@@ -143,6 +148,7 @@ export function loadWorld(json: string): World {
   w.jobs = data.jobs;
   w.visits = data.visits;
   w.contracts = data.contracts;
+  w.incidents = data.incidents;
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
@@ -242,6 +248,29 @@ function check(s: RawSave): SaveData {
       ? s.visits.map((v, i) => checkVisit(v, `visits[${i}]`))
       : bad('visits'),
     contracts: checkContracts(s.contracts),
+    incidents: Array.isArray(s.incidents)
+      ? s.incidents.map((v, i) => checkIncident(v, `incidents[${i}]`))
+      : bad('incidents'),
+  };
+}
+
+const FAULT_KINDS: readonly FaultKind[] = ['breakdown', 'accident'];
+
+/** Checks one saved breakdown or accident and copies its known fields. */
+function checkIncident(v: unknown, field: string): Incident {
+  const { bad, whole, text } = fieldChecks(field);
+  if (!isObject(v)) return bad('');
+  const condition = v.condition;
+  return {
+    kind: FAULT_KINDS.includes(v.kind as FaultKind) ? (v.kind as FaultKind) : bad('.kind'),
+    unitId: whole(v.unitId, '.unitId', 1),
+    equipmentId: text(v.equipmentId, '.equipmentId'),
+    at: whole(v.at, '.at', 0),
+    condition:
+      typeof condition === 'number' && condition >= 0 && condition <= 1
+        ? condition
+        : bad('.condition'),
+    fine: whole(v.fine, '.fine', 0),
   };
 }
 
@@ -690,6 +719,16 @@ function checkUnit(v: unknown, field: string): Unit {
     };
   }
   if (v.post !== undefined) unit.post = checkPost(v.post, bad);
+  if (v.serviceAsked !== undefined) {
+    unit.serviceAsked = v.serviceAsked === true ? true : bad('.serviceAsked');
+  }
+  if (v.serviceUntil !== undefined) unit.serviceUntil = whole(v.serviceUntil, '.serviceUntil', 0);
+  if (v.fault !== undefined) {
+    unit.fault = FAULT_KINDS.includes(v.fault as FaultKind)
+      ? (v.fault as FaultKind)
+      : bad('.fault');
+  }
+  if (v.riskS !== undefined) unit.riskS = whole(v.riskS, '.riskS', 0);
   return unit;
 }
 

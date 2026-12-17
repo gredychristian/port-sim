@@ -44,6 +44,7 @@ import {
   type Stretch,
 } from '../rail';
 import type { World } from '../world';
+import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
 import { quayFrame, quayOf, type Quay } from './tugs';
 
@@ -54,14 +55,17 @@ export function isCrane(u: Unit): boolean {
   return equipmentItem(u.equipmentId)?.kind === 'hmc';
 }
 
-/** HMCs posted to a quay that have arrived there (working or not). */
+/**
+ * HMCs posted to a quay that have arrived there (working or not, broken or
+ * being serviced too: they still stand on the quay, and the others cannot pass them).
+ */
 export function cranesOn(w: World, quayId: number): Unit[] {
   return w.units.filter(
     (u) =>
       isCrane(u) &&
       u.post?.at === 'quay' &&
       u.post.quayId === quayId &&
-      (u.state === 'idle' || u.state === 'working'),
+      (u.state === 'idle' || u.state === 'working' || isDown(u)),
   );
 }
 

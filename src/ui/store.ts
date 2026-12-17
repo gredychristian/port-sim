@@ -60,6 +60,7 @@ export interface GameState {
   equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
   fleet: FleetView; // the player's units and the orders on their way
   equipmentOpen: boolean; // the equipment screen is shown
+  maintenanceOpen: boolean; // the maintenance screen is shown (GDD 7.3)
   prices: PricesData | null; // prices.json (from the sim); null until the sim has started
 
   // ---- Finance (GDD 5.1 and 5.2) ----
@@ -108,8 +109,9 @@ export const useGameStore = create<GameState>()(() => ({
   ships: [],
   shippingLines: [],
   equipment: [],
-  fleet: { units: [], orders: [] },
+  fleet: { units: [], orders: [], incidents: [] },
   equipmentOpen: false,
+  maintenanceOpen: false,
   prices: null,
   finance: null,
   financeOpen: false,

@@ -78,6 +78,7 @@ import {
   truckSpotAt,
 } from './cranes';
 import { dealerEntry } from './gate';
+import { isDown, takesWork } from './maintenance';
 import type { ShipWork } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { startNode } from './units';
@@ -95,11 +96,13 @@ export function isTerminalTruck(u: Unit): boolean {
   return equipmentItem(u.equipmentId)?.kind === 'terminalTruck';
 }
 
-/** Terminal trucks of the pool that have arrived (working or not). */
+/** Terminal trucks of the pool that have arrived (working or not, broken or being serviced too). */
 function poolTrucks(w: World): Unit[] {
   return w.units.filter(
     (u) =>
-      isTerminalTruck(u) && u.post?.at === 'pool' && (u.state === 'idle' || u.state === 'working'),
+      isTerminalTruck(u) &&
+      u.post?.at === 'pool' &&
+      (u.state === 'idle' || u.state === 'working' || isDown(u)),
   );
 }
 
@@ -108,7 +111,7 @@ function freeTruck(w: World, p: Vec2): Unit | undefined {
   let best: Unit | undefined;
   let bestDist = Infinity;
   for (const u of poolTrucks(w)) {
-    if (u.state !== 'idle' || u.jobId !== undefined) continue;
+    if (u.state !== 'idle' || u.jobId !== undefined || !takesWork(u)) continue;
     const d = dist(u.pos, p);
     if (d < bestDist) {
       best = u;
@@ -238,7 +241,7 @@ function startDischarges(w: World): void {
   const stacks = new Map<ContainerSize, ReturnType<typeof chooseStack>>();
   for (const crane of w.units) {
     if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
-    if (crane.post?.at !== 'quay') continue;
+    if (crane.post?.at !== 'quay' || !takesWork(crane)) continue;
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
     const ships = new Set(w.ships.filter((s) => s.berthId === quay.id).map((s) => s.id));
@@ -313,7 +316,8 @@ function startLoads(w: World): void {
   let heights: Map<string, number> | null = null;
   for (const crane of w.units) {
     if (!isCrane(crane) || crane.post?.at !== 'quay') continue;
-    if (crane.state !== 'idle' && crane.state !== 'working') continue; // not there yet
+    if (crane.state !== 'idle' && crane.state !== 'working') continue; // not there yet, or down
+    if (!takesWork(crane)) continue; // waiting for its service
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
     for (const ship of w.ships) {
@@ -652,10 +656,12 @@ export function shipWork(w: World): ShipWork {
 export function workHeld(w: World, ship: Ship): string | null {
   const quay = quayOf(w, ship.berthId);
   if (!quay) return null;
-  if (cranesOn(w, quay.id).length === 0) {
-    return 'Belum ada HMC yang ditugaskan di dermaga ini.';
-  }
-  if (poolTrucks(w).length === 0) return 'Belum ada truk terminal yang ditugaskan ke pool.';
+  const cranes = cranesOn(w, quay.id);
+  if (cranes.length === 0) return 'Belum ada HMC yang ditugaskan di dermaga ini.';
+  if (cranes.every(isDown)) return 'Semua HMC di dermaga ini sedang rusak atau diservis.';
+  const trucks = poolTrucks(w);
+  if (trucks.length === 0) return 'Belum ada truk terminal yang ditugaskan ke pool.';
+  if (trucks.every(isDown)) return 'Semua truk terminal sedang rusak atau diservis.';
   if (discharging(w).has(ship.id)) {
     if (blocksFor(w, 'import', quay.center).length === 0) {
       return 'Belum ada container yard impor yang tersambung jalan dan punya RTG atau reach stacker.';

@@ -2,7 +2,8 @@
 // For now it holds the clock, money, structures, the road graph and the
 // vehicles on it, containers, yard blocks, ships, units (the equipment the
 // player owns), equipment orders, the job queue, the KPI of the finished
-// ship visits, the ledger, and the contracts; later tasks add weather and so on.
+// ship visits, the ledger, the contracts, and the equipment incidents
+// (breakdowns, accidents); later tasks add weather and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
@@ -11,6 +12,7 @@ import type {
   ContractsState,
   EquipmentOrder,
   GameMode,
+  Incident,
   Job,
   LedgerEntry,
   MapPreset,
@@ -66,6 +68,7 @@ export interface World {
   visits: ShipVisit[]; // KPI of the finished ship visits, oldest first (sim/kpi.ts)
   contracts: ContractsState; // offers, accepted contracts, closed ones (systems/contracts.ts)
   contractsKey: string; // the contracts sent in the last snapshot (JSON), to send them only when they changed
+  incidents: Incident[]; // breakdowns and work accidents, oldest first (systems/maintenance.ts)
   fleetKey: string; // the fleet sent in the last snapshot (JSON), to send it only when it changed
   containerChanges: ContainerChange[]; // since the last snapshot
   events: SimEvent[]; // since the last snapshot
@@ -106,6 +109,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     visits: [],
     contracts: { offers: [], active: [], history: [], nextOfferAt: FIRST_OFFER_AT },
     contractsKey: '',
+    incidents: [],
     fleetKey: '',
     containerChanges: [],
     events: [],

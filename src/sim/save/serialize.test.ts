@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Unit } from '../../shared/types';
 import { stepWorld } from '../clock';
 import { yardBlocksOf } from '../build';
 import { acceptContract, makeOffer } from '../systems/contracts';
@@ -596,5 +597,89 @@ describe('contracts in the save (version 11)', () => {
       '"contracts.history[0].outcome"',
     );
     expect(bad((d) => delete d.contracts.nextOfferAt)).toThrow('"contracts.nextOfferAt"');
+  });
+});
+
+describe('maintenance in the save (version 12)', () => {
+  /** playedWorld with a broken unit, one in service, one waiting for it, and incidents. */
+  function maintenanceWorld(): World {
+    const w = playedWorld();
+    const [working, traveling] = w.units as [Unit, Unit];
+    // The sim sets these fields in another order than the type: the save puts them in order.
+    working.riskS = 5400;
+    working.serviceAsked = true;
+    traveling.fault = 'accident';
+    traveling.state = 'inService';
+    traveling.serviceUntil = 9_000;
+    w.units.push({
+      id: 38,
+      equipmentId: 'tug-asd-28',
+      state: 'broken',
+      pos: { x: 3000, z: -1800 },
+      heading: 0,
+      condition: 0.2125,
+      hoursUsed: 310.25,
+      boughtAt: 0,
+      fault: 'breakdown',
+    });
+    w.incidents = [
+      {
+        kind: 'accident',
+        unitId: 36,
+        equipmentId: 'tug-asd-28',
+        at: 120,
+        condition: 0.31,
+        fine: 500_000_000,
+      },
+      {
+        kind: 'breakdown',
+        unitId: 38,
+        equipmentId: 'tug-asd-28',
+        at: 450,
+        condition: 0.2125,
+        fine: 0,
+      },
+    ];
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with faults, services, and incidents', () => {
+    const original = maintenanceWorld();
+    const first = saveWorld(original, SAVED_AT);
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.incidents).toEqual(original.incidents);
+    expect(loaded.units[0]).toMatchObject({ serviceAsked: true, riskS: 5400 });
+    expect(loaded.units[1]).toMatchObject({
+      state: 'inService',
+      serviceUntil: 9_000,
+      fault: 'accident',
+    });
+    expect(Object.keys(JSON.parse(first).units[0]).slice(-2)).toEqual(['serviceAsked', 'riskS']);
+  });
+
+  it('loads a version 11 save (before maintenance) with no incidents, its units as they were', () => {
+    const v11 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    delete v11.incidents;
+    v11.version = 11;
+    const loaded = loadWorld(JSON.stringify(v11));
+    expect(loaded.incidents).toEqual([]);
+    expect(loaded.units.map((u) => u.condition)).toEqual([0.97, 1]);
+  });
+
+  it('names a wrong incident or unit maintenance field', () => {
+    const data = JSON.parse(saveWorld(maintenanceWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.incidents = null))).toThrow('"incidents"');
+    expect(bad((d) => (d.incidents[0].kind = 'fire'))).toThrow('"incidents[0].kind"');
+    expect(bad((d) => (d.incidents[1].condition = 2))).toThrow('"incidents[1].condition"');
+    expect(bad((d) => (d.units[2].fault = 'flat tyre'))).toThrow('"units[2].fault"');
+    expect(bad((d) => (d.units[1].serviceUntil = -5))).toThrow('"units[1].serviceUntil"');
+    expect(bad((d) => (d.units[0].serviceAsked = 'yes'))).toThrow('"units[0].serviceAsked"');
+    expect(bad((d) => (d.units[0].riskS = 1.5))).toThrow('"units[0].riskS"');
   });
 });

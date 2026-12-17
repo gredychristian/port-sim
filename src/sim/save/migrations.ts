@@ -52,6 +52,10 @@ export const migrations: Record<number, Migration> = {
     version: 11,
     contracts: { offers: [], active: [], history: [], nextOfferAt: (s.gameTime as number) + 3600 },
   }),
+  // Version 12 (Task 22, maintenance): breakdowns and work accidents, and
+  // units may wait for a service, be in one, be broken, and carry the risk
+  // they ran up. Older saves had no incidents; their units keep their data.
+  11: (s) => ({ ...s, version: 12, incidents: [] }),
 };
 
 /** Runs the migrations from the save's version up to target. */

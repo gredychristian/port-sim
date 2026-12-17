@@ -14,7 +14,9 @@ import type {
   ContractSla,
   ContainerLoc,
   EquipmentItem,
+  FaultKind,
   GameMode,
+  Incident,
   LedgerKind,
   MapPreset,
   PricesData,
@@ -57,6 +59,7 @@ export type Command =
   // Contracts (GDD 5.3): accept or reject an offer of a shipping line.
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
+  // Maintenance (GDD 3.5): service a unit once it is free, or repair it at once when broken.
   | { type: 'scheduleService'; unitId: number }
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
   | { type: 'devShuffleContainers'; enabled: boolean }
@@ -66,7 +69,9 @@ export type Command =
   // Dev mode only: a contract offer at once, its ship coming soon (Task 21: ships come only from contracts).
   | { type: 'devOfferContract' }
   // Dev mode only: a free tugboat at once at the base, without waiting for a delivery (Task 16).
-  | { type: 'devAddTug' };
+  | { type: 'devAddTug' }
+  // Dev mode only: every unit at the terminal loses half its condition (Task 22).
+  | { type: 'devWearUnits' };
 
 /**
  * The sim's answer to a Command. When rejected, `reason` is shown to the
@@ -146,12 +151,25 @@ export interface ShipVisitKpi {
   craneRate: number | null;
 }
 
-/** One unit of the player's equipment, for the equipment screen and the unit panel. */
+/**
+ * One unit of the player's equipment, for the equipment screen, the
+ * maintenance screen, and the unit panel. The numbers are rounded, so the
+ * fleet is sent again only now and then (systems/maintenance.ts).
+ */
 export interface UnitView {
   id: number;
   equipmentId: string;
   state: UnitState;
   post: UnitPost | null;
+  conditionPct: number; // whole percent, 0..100
+  hoursUsed: number; // whole hours run
+  ageDays: number; // whole game days since bought
+  lifeDays: number; // its life span in game days (equipment.json lifeYears)
+  serviceAsked: boolean; // a service is asked for: it starts once the unit is free
+  serviceUntil: number | null; // inService: gameTime it is done
+  fault: FaultKind | null; // broken, or being repaired: what happened
+  /** What the service button costs now: the repair when broken, else a service (rupiah). */
+  serviceCost: number;
 }
 
 /** One order of bought equipment still to be sent (systems/deliveries.ts). */
@@ -190,6 +208,7 @@ export interface ContractsView {
 export interface FleetView {
   units: UnitView[];
   orders: OrderView[];
+  incidents: Incident[]; // the last breakdowns and accidents, newest first
 }
 
 /**
