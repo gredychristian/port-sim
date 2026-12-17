@@ -18,6 +18,7 @@
 //
 // Runs last of these systems (docs/architecture.md section 6). No random
 // numbers here.
+import { equipmentPrice } from '../../shared/prices';
 import type { CommandResult } from '../../shared/protocol';
 import { SECONDS_PER_DAY, SECONDS_PER_HOUR } from '../../shared/time';
 import type {
@@ -28,10 +29,11 @@ import type {
   Unit,
   Vec2,
 } from '../../shared/types';
-import { knotsToMs } from '../../shared/units';
+import { formatMoney, knotsToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
 import { equipmentItem } from '../equipment';
 import type { World } from '../world';
+import { pay } from './economy';
 import { CARRIER_CLASS, laneOutside, spawnShip } from './ships';
 import { chooseBerth, quayFrame, quayOf, sailLeg, sendTug, towInRoute } from './tugs';
 import { freeSpot } from './units';
@@ -89,9 +91,14 @@ export function buyEquipment(w: World, equipmentId: string, count: number): Comm
   if (!Number.isInteger(count) || count < 1 || count > max) {
     return { ok: false, reason: `Jumlah harus 1 sampai ${max} unit.` };
   }
-  const cost = item.price * count;
-  if (cost > w.money) return { ok: false, reason: 'Uang tidak cukup.' };
-  w.money -= cost;
+  const cost = equipmentPrice(equipmentId).price * count;
+  if (cost > w.money) {
+    return {
+      ok: false,
+      reason: `Uang tidak cukup: butuh ${formatMoney(cost)}, ada ${formatMoney(w.money)}.`,
+    };
+  }
+  pay(w, 'equipment', cost);
   const order: EquipmentOrder = {
     id: w.nextId++,
     equipmentId,

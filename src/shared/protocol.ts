@@ -11,6 +11,7 @@ import type {
   ContainerLoc,
   EquipmentItem,
   GameMode,
+  LedgerKind,
   MapPreset,
   ShipState,
   ShipClass,
@@ -155,6 +156,20 @@ export interface OrderView {
   held: string | null;
 }
 
+/** One line of the finance screen: the money of one kind today and in the last days. */
+export interface FinanceRow {
+  kind: LedgerKind;
+  today: number; // rupiah: positive = income, negative = cost
+  period: number; // the last FinanceView.periodDays game days, today included
+}
+
+/** The ledger summed up for the finance screen (sim/systems/economy.ts). */
+export interface FinanceView {
+  day: number; // today: whole game days since the start
+  periodDays: number;
+  rows: FinanceRow[]; // every LedgerKind, income first
+}
+
 /** The player's equipment and orders. */
 export interface FleetView {
   units: UnitView[];
@@ -209,6 +224,8 @@ export interface Snapshot {
   pathWarnings: PathWarning[] | null;
   // The player's equipment and orders, but only when they changed. null = no change.
   fleet: FleetView | null;
+  // The ledger summed up (finance screen), but only when it changed. null = no change.
+  finance: FinanceView | null;
   events: SimEvent[];
 }
 
@@ -234,6 +251,7 @@ export interface FullState {
   containers: Container[];
   ships: ShipView[];
   fleet: FleetView;
+  finance: FinanceView;
 }
 
 /** Details for the inspector panel. Basic shape for now. */

@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
+import { equipmentPrice } from '../../shared/prices';
 import type { OrderView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
 import type { EquipmentItem } from '../../shared/types';
@@ -22,6 +23,7 @@ function BuyRow({ item }: { item: EquipmentItem }) {
   const [count, setCount] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const price = equipmentPrice(item.id);
 
   const buy = async () => {
     if (busy) return;
@@ -44,7 +46,10 @@ function BuyRow({ item }: { item: EquipmentItem }) {
         {specText(item)}
         <div className="equipment-muted">{deliveryText(item)}</div>
       </td>
-      <td className="equipment-number">{formatMoney(item.price)}</td>
+      <td className="equipment-number">
+        {formatMoney(price.price)}
+        <div className="equipment-muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>
+      </td>
       <td>
         <div className="equipment-buy">
           <input

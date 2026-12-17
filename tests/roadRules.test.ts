@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
 import { checkPlan, shapeCost, shapePolygon, type PlanItem } from '../src/shared/plan';
+import { BUILD_COST } from '../src/shared/prices';
 import { buildRoadNetwork, targetNode } from '../src/shared/roadGraph';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type {
@@ -50,7 +51,7 @@ const reasons = (shapes: StructureShape[], structures: Structure[] = []) =>
 describe('road rules', () => {
   it('accepts a road on land and prices it by area', () => {
     expect(reasons([road(500, -500)])).toEqual([]);
-    expect(shapeCost(road(500, -500), rules.buildCost)).toBe(200 * 10 * rules.buildCost.roadPerM2);
+    expect(shapeCost(road(500, -500))).toBe(200 * 10 * BUILD_COST.roadPerM2);
   });
 
   it('rejects a road too narrow or too wide', () => {

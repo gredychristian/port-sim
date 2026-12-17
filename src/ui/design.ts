@@ -408,7 +408,7 @@ export const focusInfoOf = memo(
     return {
       title,
       shape,
-      cost: rules && key !== null ? shapeCost(shape, rules.buildCost) : 0,
+      cost: key !== null ? shapeCost(shape) : 0,
       problem:
         key === null
           ? null

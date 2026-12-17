@@ -6,6 +6,7 @@ import { PerfPanel } from './hud/PerfPanel';
 import { TopBar } from './hud/TopBar';
 import { DesignPanel } from './panels/DesignPanel';
 import { EquipmentPanel } from './panels/EquipmentPanel';
+import { FinancePanel } from './panels/FinancePanel';
 import { ShipPanel } from './panels/ShipPanel';
 import { UnitPanel } from './panels/UnitPanel';
 import { YardPanel } from './panels/YardPanel';
@@ -20,6 +21,7 @@ export function App() {
       <TopBar />
       {designMode && <DesignPanel />}
       <EquipmentPanel />
+      <FinancePanel />
       <Attribution />
       {perf && <PerfPanel />}
       {/* Right column: dev tools (dev server only), then the selected ship, unit, or container yard. */}

@@ -14,6 +14,7 @@ import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
 import { cranes } from './systems/cranes';
 import { deliveries } from './systems/deliveries';
+import { economy } from './systems/economy';
 import { gate } from './systems/gate';
 import { jobs } from './systems/jobs';
 import { ships } from './systems/ships';
@@ -107,6 +108,7 @@ export function stepWorld(w: World): void {
   yard(w, SIM_DT);
   gate(w);
   deliveries(w, SIM_DT);
+  economy(w, SIM_DT); // after every system that pays or earns
   w.gameTime += SIM_DT;
   w.step++;
 }

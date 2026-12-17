@@ -37,6 +37,13 @@ export const migrations: Record<number, Migration> = {
   // outside), receive and load jobs, ships' KPI tally, and the KPI of the
   // finished ship visits. Older saves had none of them.
   8: (s) => ({ ...s, version: 9, visits: [] }),
+  // Version 10 (Task 20, economy): the ledger (money in and out per game
+  // day and kind) and the running cost not paid yet. Older saves had none.
+  9: (s) => ({
+    ...s,
+    version: 10,
+    economy: { ...(s.economy as Record<string, unknown>), ledger: [], opCostDue: 0 },
+  }),
 };
 
 /** Runs the migrations from the save's version up to target. */

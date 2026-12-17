@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
 import { checkPlan, shapeCost, type PlanItem } from '../src/shared/plan';
+import { BUILD_COST } from '../src/shared/prices';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { QuayShape, Structure, TrestleShape } from '../src/shared/types';
 
@@ -101,12 +102,8 @@ describe('quay and trestle rules', () => {
     ).toEqual([]);
   });
 
-  it('prices quays and trestles per m² (rules.json)', () => {
-    expect(shapeCost(quay(2000, -1500, 200, 30), rules.buildCost)).toBe(
-      200 * 30 * rules.buildCost.quayPerM2,
-    );
-    expect(shapeCost(trestle(2120, -1500, 260, 10), rules.buildCost)).toBe(
-      260 * 10 * rules.buildCost.trestlePerM2,
-    );
+  it('prices quays and trestles per m² (shared/prices.ts)', () => {
+    expect(shapeCost(quay(2000, -1500, 200, 30))).toBe(200 * 30 * BUILD_COST.quayPerM2);
+    expect(shapeCost(trestle(2120, -1500, 260, 10))).toBe(260 * 10 * BUILD_COST.trestlePerM2);
   });
 });

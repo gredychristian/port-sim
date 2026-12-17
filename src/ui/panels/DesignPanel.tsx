@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { shapeCost, type PlanItem } from '../../shared/plan';
 import type { BerthRules, RectShape, ShipClass, Vec2 } from '../../shared/types';
-import { formatMoney } from '../../shared/units';
+import { formatMoney, formatNumber } from '../../shared/units';
 import {
   TEST_BOX_SIZE,
   approvePlan,
@@ -89,7 +89,7 @@ function shipText(ship: ShipClass): string {
 
 /** Whole numbers with dots between thousands: "12.500". */
 function count(v: number): string {
-  return formatMoney(v);
+  return formatNumber(v);
 }
 
 /**
@@ -199,8 +199,7 @@ export function DesignPanel() {
                 item.action !== 'build' &&
                 item.structureId === selection.id);
             const label = itemLabel(item);
-            const itemCost =
-              item.action === 'build' && rules ? shapeCost(item.shape, rules.buildCost) : 0;
+            const itemCost = item.action === 'build' ? shapeCost(item.shape) : 0;
             return (
               <li key={item.key}>
                 <button

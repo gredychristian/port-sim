@@ -101,7 +101,8 @@ port-sim/
 │  ├─ shared/                 ← dipakai sim DAN thread utama (tanpa Three.js/React/DOM)
 │  │  ├─ types.ts             ← tipe data: Container, Ship, Equipment, ...
 │  │  ├─ protocol.ts          ← SimApi, Command, Snapshot, SimEvent
-│  │  ├─ units.ts             ← konversi knot↔m/s, km/jam↔m/s, TEU
+│  │  ├─ units.ts             ← konversi knot↔m/s, km/jam↔m/s, TEU, format angka dan Rupiah
+│  │  ├─ prices.ts            ← SEMUA harga dan tarif (Rupiah): modal awal, bangun, alat, tarif
 │  │  ├─ time.ts              ← konstanta waktu, format tanggal game
 │  │  ├─ roadGraph.ts         ← graph jalan dan cek path (dipakai sim dan preview UI)
 │  │  └─ geometry.ts          ← cek poligon, tumpang tindih (dipakai sim untuk validasi
@@ -255,7 +256,7 @@ Semua pembangunan lewat mode desain (GDD 4.5).
 
 Letak kodenya:
 
-- `shared/plan.ts`: tipe `Plan` (objek bangun dan bongkar), `checkPlan` (validasi dan biaya), `shapePolygon`. Bentuk struktur (`StructureShape`, `Structure`) ada di `shared/types.ts`. Harga bangun dan modal awal ada di `rules.json` (`buildCost`, `startingMoney`: 100.000.000 untuk sementara, dibalans di Tugas 20).
+- `shared/plan.ts`: tipe `Plan` (objek bangun dan bongkar), `checkPlan` (validasi dan biaya), `shapePolygon`. Bentuk struktur (`StructureShape`, `Structure`) ada di `shared/types.ts`. Harga bangun dan modal awal ada di `shared/prices.ts` (`BUILD_COST` per m², `STARTING_MONEY`: Rp 1 triliun untuk sementara, Tugas 20).
 - `sim/build.ts`: `applyPlan`, dipanggil langsung oleh command `applyPlan` (bukan lewat antrean), agar bisa menjawab daftar kesalahan dan tetap jalan saat pause.
 - `bridge/design.ts`: perantara `render/` dan `ui/`: mode desain nyala atau mati, preview rencana (ui ke render), dan klik di peta 2D (render ke ui).
 - `ui/design.ts` dan `ui/panels/DesignPanel.tsx`: aksi rencana dan panel rencana. Tombol B pindah mode, Escape atau klik kanan kembali ke alat Pilih, Delete = Hapus objek.
@@ -357,6 +358,7 @@ export interface Snapshot {
   structures: Structure[] | null;       // semua struktur, hanya bila berubah; null = tidak berubah
   pathWarnings: PathWarning[] | null;   // tempat tanpa jalan ({ targetId, at, reason }), hanya bila berubah
   fleet: FleetView | null;              // alat milik pemain dan pesanan alat, hanya bila berubah
+  finance: FinanceView | null;          // buku besar diringkas (layar keuangan), hanya bila berubah
   events: SimEvent[];
 }
 
@@ -461,7 +463,7 @@ function step(w: World, dt: number) {
 
 Urutan sistem di `step()` tetap dan tercatat di sini. Jangan diubah tanpa alasan, karena urutan memengaruhi hasil.
 
-Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan. `units` (Tugas 17) juga berjalan di sana, sebelum alat dev. Urutan yang sudah ada di kode: `ships`, `tugs`, `units`, `jobs`, `cranes`, (alat dev), `vehicles`, `yard`, `gate`, `deliveries`.
+Alat dev (`perfStep` untuk `?perf=1` dan `debugTrucksStep` untuk truk debug) bukan sistem game. Keduanya berjalan sebelum `vehicles`, di tempat `jobs` nanti: memberi tujuan ke kendaraan. `units` (Tugas 17) juga berjalan di sana, sebelum alat dev. Urutan yang sudah ada di kode: `ships`, `tugs`, `units`, `jobs`, `cranes`, (alat dev), `vehicles`, `yard`, `gate`, `deliveries`, `economy`.
 
 ### Kehalusan gerak di layar
 
@@ -491,7 +493,7 @@ Di dalam kode semua angka memakai satuan SI agar tidak tertukar:
 | Kecepatan | m/s | knot (kapal), km/jam (darat) |
 | Waktu | detik game | jam:menit, hari |
 | Berat | ton | ton |
-| Uang | angka bulat (satuan terkecil) | format mata uang |
+| Uang | angka bulat Rupiah | `Rp 1.500.000` (`formatMoney`), di bar atas disingkat `Rp 1,25 T` (`formatMoneyShort`) |
 
 Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai saat membaca data JSON atau saat menampilkan angka.
 
@@ -631,6 +633,17 @@ Aturannya di GDD 3.3, 3.7, 4.3, dan 5.4. Arah kebalikan Tugas 18, memakai sistem
 10. **Tampilan.** `ShipView.exports` = container ekspor yang belum dimuat. `ShipView.kpi` (sejak sandar): berth time, bongkar, muat, dan `craneRate` (semua moves / semua jam kerja crane). Panel kapal menampilkan "Container muat", berth time, moves, dan moves per jam per crane. Truk pemilik barang ekspor memakai `MoverKind.externalTruck` dengan container di atasnya sampai container diangkat. Container di kapal belum digambar satu per satu. Daftar kunjungan yang selesai belum ditampilkan (panel statistik di Tugas 26).
 11. **Test.** `sim/cargo.test.ts` (booking ekspor, rencana susun), `sim/systems/jobs.test.ts` (batas `loadsPerCrane`, truk dan tempat sendiri per job), `tests/shipVisit.test.ts` (satu kunjungan lengkap: ekspor masuk sebelum kapal, bongkar, muat, berangkat, KPI; kapal menunggu ekspor dengan alasan; kapal pergi marah; save dan load di tengah muat).
 
+### Ekonomi (Tugas 20)
+
+Aturannya di GDD 5.1 dan 5.2. Mata uang Rupiah: uang di kode berupa bilangan bulat Rupiah.
+
+1. **Satu file harga.** Semua harga dan tarif ada di `src/shared/prices.ts`: `STARTING_MONEY` (Rp 1 triliun), `BUILD_COST` (per m²: dermaga Rp 10 juta, jadi sekitar Rp 300 juta per meter dermaga selebar 30 m), `EQUIPMENT_PRICES` (harga beli dan biaya operasional per jam per id alat, contoh HMC Rp 80 miliar, tugboat Rp 50 miliar, truk Rp 1,5 miliar), dan `TARIFFS` (bongkar muat per box 20 ft dan 40 ft, penumpukan per TEU per hari dengan `storageFreeDays` hari gratis, jasa dermaga per meter panjang kapal per jam). File ini ada di `shared/` karena dipakai sim (bayar dan terima) dan UI (harga di mode desain dan layar alat). Semua angka sementara, dibalans setelah playtest.
+2. **Buku besar.** Semua uang lewat `post(w, kind, amount)` di `sim/systems/economy.ts`: `world.money` berubah, dan jumlahnya ditambahkan ke baris hari itu untuk jenis itu (`LedgerEntry`: `day`, `kind`, `amount`; positif = pemasukan, negatif = biaya). Hanya `LEDGER_DAYS` (30) hari terakhir yang disimpan. Jenis: `stevedoring`, `storage`, `berth` (pemasukan), `build`, `equipment`, `operations` (biaya).
+3. **Pemasukan.** Bongkar muat dibayar saat crane selesai menurunkan container ke truk atau menaruhnya di kapal (`cranes.ts`, di samping `countMove`). Penumpukan dibayar saat container diangkat dari tumpukannya untuk keluar (ke truk pemilik barang atau ke kapal, `yard.ts`), dihitung dari `arrivedAt`: hari dimulai dibulatkan ke atas, dikurangi hari gratis, kali TEU. Jasa dermaga dibayar saat tugboat menarik kapal dari dermaga (`tugs.ts`, setelah `closeVisit`): panjang kapal × jam sandar (dibulatkan ke atas). Kapal angkut alat tidak membayar.
+4. **Biaya.** Bangun (`build.ts`, total rencana) dan beli alat (`deliveries.ts`, harga × jumlah) dibayar langsung lewat `pay`. Operasional: sistem `economy` (setelah `deliveries` di `stepWorld`) menambah `opCostPerHour × dt` untuk tiap alat yang `working` atau `traveling` ke `world.opCostDue` (bilangan bulat dalam 1/3600 Rupiah, jadi tidak ada pembulatan), lalu menagihnya tiap jam game penuh. Gaji tidak masuk MVP (GDD 10.3). Perawatan dan biaya tetap bulanan menyusul (Tugas 22 dan setelahnya). Mode Sandbox belum dibedakan (Tugas 23).
+5. **Tampilan.** `Snapshot.finance` (`FinanceView`: tiap jenis, hari ini dan 30 hari terakhir) dikirim hanya bila buku besar berubah atau hari berganti, dan sekali lewat `FullState.finance`. Store menyimpannya sampai update UI berikutnya. Bar atas menampilkan uang disingkat (`formatMoneyShort`: jt, M, T, dibulatkan ke bawah, angka lengkap di tooltip). Layar Keuangan (`ui/panels/FinancePanel.tsx`, tombol Keuangan di bar atas) menampilkan pemasukan, biaya, dan laba bersih. Layar alat menampilkan harga dan biaya operasional per jam.
+6. **Test.** `sim/systems/economy.test.ts` (tiap jenis pemasukan, biaya operasional, beli dan bangun, buku besar, harga lengkap), `shared/units.test.ts` (format Rupiah), `tests/shipVisit.test.ts` (bongkar muat dan jasa dermaga satu kunjungan), `sim/save/serialize.test.ts` (save versi 10 dan migrasi dari versi 9).
+
 ---
 
 ## 9. Skema data JSON
@@ -708,8 +721,6 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "brand": "Liebhurr",
       "model": "LHM 420",
       "refModel": "Liebherr LHM 420",
-      "price": 0,                        // diisi saat balancing ekonomi (minggu 4)
-      "opCostPerHour": 0,
       "lifeYears": 25,
       "delivery": { "by": "sea", "leadDays": 30, "batch": 1 },
       "specs": {
@@ -727,8 +738,6 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "brand": "Kalmor",
       "model": "DRG 450",
       "refModel": "Kalmar DRG450",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 12,
       "delivery": { "by": "road", "leadDays": 7, "batch": 2 },
       "specs": { "maxLiftT": 45, "stackTiers": 5, "travelSpeedKmh": 25, "cycleSec": 120 },
@@ -741,8 +750,6 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "brand": "Terbereh",
       "model": "TT-1",
       "refModel": "Terberg YT223",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 10,
       "delivery": { "by": "road", "leadDays": 5, "batch": 4 },
       "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
@@ -755,8 +762,6 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "brand": "Damsun",
       "model": "ASD 2810",
       "refModel": "Damen ASD Tug 2810",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 30,
       "delivery": { "by": "self", "leadDays": 14, "batch": 1 },
       "specs": { "bollardPullT": 60, "speedKn": 13 },
@@ -767,7 +772,7 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
 }
 ```
 
-Isi file saat ini (version 4, Tugas 17): `hmc-lhm-420` (Liebhurr LHM 420), `rtg-6-1` (Konekrane RTG 6+1), `reach-stacker-45` (Kalmor DRG 450), `terminal-truck` (Terbereh TT-1), dan `tug-asd-28` (Damsun ASD 2810), semuanya tanpa `model` (render memakai bentuk sederhana). Harga masih 0 sampai Tugas 20. Semua alat darat memakai `specs.maxSpeedKmh` (bukan `travelSpeedKmh`) untuk kecepatan di jalan, dan panjang badan dari `footprint.lengthM`. Kecepatan tugboat dibaca dari `specs.speedKn`. `leadDays` sengaja pendek agar bisa dimainkan (0,5 sampai 2 hari game), dan boleh pecahan. Angka ini dibalans ulang saat playtest.
+Isi file saat ini (version 5, Tugas 20): `hmc-lhm-420` (Liebhurr LHM 420), `rtg-6-1` (Konekrane RTG 6+1), `reach-stacker-45` (Kalmor DRG 450), `terminal-truck` (Terbereh TT-1), dan `tug-asd-28` (Damsun ASD 2810), semuanya tanpa `model` (render memakai bentuk sederhana). Harga beli dan biaya operasional per jam tidak ada di file ini lagi: sejak Tugas 20 keduanya ada di `shared/prices.ts` (`EQUIPMENT_PRICES`, dicari dengan `equipmentPrice(id)`), dan test memastikan tiap item punya harga. Semua alat darat memakai `specs.maxSpeedKmh` (bukan `travelSpeedKmh`) untuk kecepatan di jalan, dan panjang badan dari `footprint.lengthM`. Kecepatan tugboat dibaca dari `specs.speedKn`. `leadDays` sengaja pendek agar bisa dimainkan (0,5 sampai 2 hari game), dan boleh pecahan. Angka ini dibalans ulang saat playtest.
 
 `delivery.by`: `"road"` = datang lewat gate dari dealer dalam batch, `"sea"` = datang dengan kapal pengangkut dan butuh dermaga kosong, `"self"` = berlayar sendiri (tugboat).
 
@@ -824,7 +829,7 @@ Aturan tumpukan:
 ### 9.4 Lainnya (singkat)
 
 - `shipping-lines.json`: `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`).
-- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `startingMoney`, `buildCost` (harga per m²), `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`debugShipTeu`: TEU di kapal debug, `highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `exports` (`debugShipTeu`: TEU ekspor yang dipesan untuk kapal debug, `debugArriveH`: rentang jam sejak kapal debug dibuat saat truk pemilik barang ekspor datang), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus), dan `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang). Detail diisi saat sistemnya dibuat.
+- `rules.json`: angka aturan seperti jarak aman dermaga, margin kedalaman, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `checkDepth` yang `false` di MVP, `depthMarginM`, `depthSampleOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`debugShipTeu`: TEU di kapal debug, `highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `exports` (`debugShipTeu`: TEU ekspor yang dipesan untuk kapal debug, `debugArriveH`: rentang jam sejak kapal debug dibuat saat truk pemilik barang ekspor datang), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus), dan `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang). Detail diisi saat sistemnya dibuat.
 
 ---
 
@@ -855,7 +860,11 @@ MVP: save ke file lokal dan load dari file lokal.
   "step": 1234567,
   "speed": 1,
   "nextId": 50213,                    // penghitung ID berikutnya
-  "economy": { "money": 0, "ledger": [] },
+  "economy": {                        // uang dalam Rupiah (bilangan bulat)
+    "money": 1000000000000,
+    "ledger": [ { "day": 0, "kind": "build", "amount": -90000000000 } ],
+    "opCostDue": 0                    // biaya operasional yang belum ditagih, dalam 1/3600 Rupiah
+  },
   "reputation": { "value": 63, "below20Since": null },
   "structures": [ /* dermaga, trestle, blok yard, jalan, gate, gedung */ ],
   "units": [ /* Unit[] */ ],
@@ -882,7 +891,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19); 10 = `economy.ledger` (buku besar harian per jenis) dan `economy.opCostDue` (Tugas 20). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---
@@ -967,7 +976,7 @@ Aturan model 3D:
 2. Semua satuan di kode SI (meter, detik, m/s). Konversi hanya di `shared/units.ts`.
 3. ID objek di sim berupa angka dari satu penghitung `world.nextId`.
 4. Setiap sistem baru di `sim/systems/` punya minimal satu test Vitest.
-5. Data game (angka spesifikasi, tarif) ditaruh di `src/data/*.json`, bukan ditulis langsung di kode.
+5. Data game (angka spesifikasi, aturan) ditaruh di `src/data/*.json`, bukan ditulis langsung di kode. Pengecualian (Tugas 20): semua harga dan tarif ada di satu file konstanta, `src/shared/prices.ts`.
 
 ### Alur git (sesuai kebiasaan proyek)
 

@@ -29,6 +29,7 @@ import type { Container, ContainerSize, Job, Unit, Vec2 } from '../../shared/typ
 import { moveContainer, shipBayAlongM } from '../cargo';
 import { equipmentItem } from '../equipment';
 import { addCraneTime, countMove } from '../kpi';
+import { earnStevedoring } from './economy';
 import {
   alongOf,
   atAlong,
@@ -222,6 +223,7 @@ export function cranes(w: World, dt: number): void {
       moveContainer(w, c, { at: 'unit', unitId: job.truckId });
       freeUnit(crane);
       countMove(w, job.shipId, crane.id, 'discharge');
+      earnStevedoring(w, c);
       delete job.craneId;
       delete job.truckParked;
       job.stage = 'toYard';
@@ -264,5 +266,6 @@ function loadStep(w: World, job: Job, crane: Unit, c: Container, half: number): 
   moveContainer(w, c, { at: 'ship', shipId: job.shipId!, bay, row, tier });
   freeUnit(crane);
   countMove(w, job.shipId, crane.id, 'load');
+  earnStevedoring(w, c);
   return true;
 }

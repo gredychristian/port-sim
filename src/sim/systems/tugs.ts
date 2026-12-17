@@ -49,6 +49,7 @@ import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
 import { queueDischarge, shipsAtWork } from '../cargo';
 import { closeVisit, startTally } from '../kpi';
+import { earnBerthFee } from './economy';
 import type { World } from '../world';
 import { laneOutside, sail, shipClassOf } from './ships';
 
@@ -424,6 +425,7 @@ function startTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     const out = quay && w.map ? quayFrame(quay, w.map).out : dirOf(ship.heading);
     const off = add(ship.pos, out, rules.ships.approachOffsetM);
     closeVisit(w, ship);
+    earnBerthFee(w, ship);
     ship.state = 'departing';
     delete ship.berthedSince;
     ship.route = base ? [off, base.at] : [off];

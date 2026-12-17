@@ -53,7 +53,7 @@
 
 ### 2.1 Core loop
 
-1. **Mulai**: pilih site (awal: Surabaya atau Batam), lalu mulai dengan lahan kosong dan modal terbatas.
+1. **Mulai**: pilih site (awal: Surabaya atau Batam), lalu mulai dengan lahan kosong dan modal awal Rp 1.000.000.000.000 (1 triliun).
 2. **Bangun dasar**: dermaga pertama, blok yard, jalan, gate, truk, dan alat bongkar muat pertama.
 3. **Ambil kontrak**: terima tawaran kontrak dari shipping line sesuai kapasitas terminal.
 4. **Layani kapal**: kapal tiba di anchorage, pemain mengirim tugboat untuk menjemput, lalu sandar dan bongkar muat berjalan otomatis. Pemain mengatur alokasi yard dan merawat alat.
@@ -241,6 +241,8 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
    5. Bonus kontrak dari shipping line bila target produktivitas tercapai.
 
 ### 5.2 Biaya
+
+Mata uang game adalah Rupiah (Rp). Harga dan tarif dibuat mirip harga asli di Indonesia, tetapi tidak harus persis. Modal awal Rp 1.000.000.000.000 (1 triliun). Angka modal awal ini sementara dan akan dibalans setelah playtest.
 
 1. Biaya bangun: dermaga, yard, jalan, gedung, reklamasi, pengerukan.
 2. Biaya beli alat.
@@ -453,7 +455,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 9. **Kontrak**: terima atau tolak tawaran kontrak sekali sandar dari shipping line.
 10. **Perawatan alat**: kondisi alat turun seiring pemakaian, pemain menjadwalkan servis, alat yang tidak dirawat bisa rusak.
 11. **Upgrade**: upgrade alat dan kapasitas terminal.
-12. **Ekonomi**: 3 pemasukan (bongkar muat, penumpukan, jasa dermaga) dan biaya (bangun, beli alat, operasional, perawatan).
+12. **Ekonomi**: mata uang Rupiah, modal awal Rp 1.000.000.000.000 (1 triliun). 3 pemasukan (bongkar muat, penumpukan, jasa dermaga) dan biaya (bangun, beli alat, operasional, perawatan).
 13. **Reputasi**: skor 0 sampai 100 dengan peringatan.
 14. **Event (mudah)**: cuaca musiman, serta kerusakan dan kecelakaan akibat kurang perawatan. Early game hanya cuaca.
 15. **Waktu**: pause, 1x (60 kali waktu nyata, default), 5x, 10x. Tampilan selalu siang.

@@ -54,6 +54,7 @@ import type {
 } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
 import { moveContainer } from '../cargo';
+import { earnStorage } from './economy';
 import { equipmentItem } from '../equipment';
 import {
   alongOf,
@@ -390,6 +391,7 @@ function work(w: World, job: Job, u: Unit, c: Container): void {
       delete job.rehandleTo;
     } else {
       moveContainer(w, c, { at: 'unit', unitId: u.id });
+      earnStorage(w, c); // off its stack for good: to its owner's truck or to its ship
     }
     return;
   }

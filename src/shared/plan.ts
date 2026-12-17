@@ -39,7 +39,8 @@ import {
   segmentCrossing,
 } from './geometry';
 import { isPolygonOnLand, polygonTouchesLand } from './map';
-import { formatMoney } from './units';
+import { BUILD_COST } from './prices';
+import { formatMoney, formatNumber } from './units';
 import { yardLayout } from './yard';
 import type {
   BuildCosts,
@@ -106,14 +107,14 @@ const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
 const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 
 /** Build cost of one shape. A shape with broken numbers costs 0 (it is rejected anyway). */
-export function shapeCost(shape: StructureShape, costs: BuildCosts): number {
+export function shapeCost(shape: StructureShape, costs: BuildCosts = BUILD_COST): number {
   const perM2 = costs[COST_PER_M2[shape.type]];
   const cost = Math.round(shape.lengthM * shape.widthM * perM2);
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
 
 /** Total build cost of a plan. Demolishing and changing a yard block's use are free for now. */
-export function planCost(plan: Plan, costs: BuildCosts): number {
+export function planCost(plan: Plan, costs: BuildCosts = BUILD_COST): number {
   let total = 0;
   for (const item of plan.items) {
     if (item.action === 'build') total += shapeCost(item.shape, costs);
@@ -188,7 +189,7 @@ interface Placed {
  */
 export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
   const issues: PlanIssue[] = [];
-  const cost = planCost(plan, ctx.rules.buildCost);
+  const cost = planCost(plan);
 
   const keys = new Set<number>();
   for (const item of plan.items) {
@@ -337,7 +338,7 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
     case 'trestle': {
       const max = ctx.rules.build.trestleMaxLengthM;
       if (Math.max(shape.lengthM, shape.widthM) > max) {
-        return `Trestle terlalu panjang: paling panjang ${formatMoney(max)} m.`;
+        return `Trestle terlalu panjang: paling panjang ${formatNumber(max)} m.`;
       }
       if (map && !polygonTouchesLand(map, poly)) return 'Trestle harus berpangkal di daratan.';
       if (map && isPolygonOnLand(map, poly)) return 'Trestle harus menjorok ke laut.';

@@ -116,6 +116,22 @@ export interface ShipVisit {
   leftBerthAt: number; // gameTime
 }
 
+/**
+ * What money came in or went out for (GDD 5.1 and 5.2, sim/systems/economy.ts):
+ * income = stevedoring, storage, berth; costs = build, equipment, operations.
+ */
+export type LedgerKind = 'stevedoring' | 'storage' | 'berth' | 'build' | 'equipment' | 'operations';
+
+/**
+ * The ledger: the total of one kind on one game day (runtime state, saved
+ * in economy.ledger). amount is in rupiah: positive = income, negative = cost.
+ */
+export interface LedgerEntry {
+  day: number; // whole game days since the start: floor(gameTime / 86400)
+  kind: LedgerKind;
+  amount: number;
+}
+
 /** Equipment on board a carrier. */
 export interface ShipCargo {
   equipmentId: string; // item in equipment.json
@@ -283,8 +299,6 @@ export interface RulesData {
   containerMix: {
     teuShare40ft: number; // part of all TEU in 40 ft containers, 0..1 (GDD 3.3)
   };
-  startingMoney: number; // money at the start of a new game (GDD 4.5)
-  buildCost: BuildCosts;
   build: BuildLimits;
   berth: BerthRules;
   yard: YardRules;
@@ -399,10 +413,7 @@ export interface TrafficRules {
   routeCacheS: number;
 }
 
-/**
- * Build prices, per m² of area or per m of length (rules.json buildCost).
- * Placeholder numbers until the economy is balanced (Task 20).
- */
+/** Build prices in rupiah per m² of area (shared/prices.ts BUILD_COST). */
 export interface BuildCosts {
   testBoxPerM2: number; // test object of the design mode (Task 10)
   quayPerM2: number;
@@ -413,10 +424,7 @@ export interface BuildCosts {
 }
 
 /** The parts of rules.json the design mode needs (sent to the UI in FullState). */
-export type BuildRules = Pick<
-  RulesData,
-  'buildCost' | 'build' | 'berth' | 'yard' | 'road' | 'gate'
->;
+export type BuildRules = Pick<RulesData, 'build' | 'berth' | 'yard' | 'road' | 'gate'>;
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -481,9 +489,7 @@ export interface EquipmentItem {
   brand: string;
   model: string;
   refModel: string;
-  price: number;
-  opCostPerHour: number;
-  lifeYears: number;
+  lifeYears: number; // price and running cost: shared/prices.ts
   delivery: EquipmentDelivery;
   specs: {
     teuCapacity?: number; // terminal truck

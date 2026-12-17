@@ -6,7 +6,8 @@
 // For now the save holds what World already has: clock, seed, RNG state,
 // speed, ID counter, money, reputation, structures, ships, units (the
 // equipment the player owns), equipment orders, containers, the job
-// queue, and the KPI of the finished ship visits. Later tasks add contracts and so on (raise SAVE_VERSION and add a
+// queue, the KPI of the finished ship visits, and the ledger with the
+// running cost not paid yet. Later tasks add contracts and so on (raise SAVE_VERSION and add a
 // migration when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
@@ -22,6 +23,8 @@ import type {
   Job,
   JobKind,
   JobStage,
+  LedgerEntry,
+  LedgerKind,
   Ship,
   ShipState,
   ShipVisit,
@@ -37,13 +40,14 @@ import type {
 import { yardBlocksOf } from '../build';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
 import { Rng } from '../rng';
+import { LEDGER_KINDS } from '../systems/economy';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
 
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -59,7 +63,7 @@ export interface SaveData {
   step: number;
   speed: Speed;
   nextId: number;
-  economy: { money: number };
+  economy: { money: number; ledger: LedgerEntry[]; opCostDue: number }; // ledger, opCostDue since 10
   reputation: { value: number };
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
   ships: Ship[]; // since version 5
@@ -85,7 +89,11 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     step: w.step,
     speed: w.speed,
     nextId: w.nextId,
-    economy: { money: w.money },
+    economy: {
+      money: w.money,
+      ledger: w.ledger.map((e, i) => checkLedgerEntry(e, `economy.ledger[${i}]`)),
+      opCostDue: w.opCostDue,
+    },
     reputation: { value: w.reputation },
     structures: w.structures,
     // Through the load checks: the fields come out in the order of their
@@ -115,6 +123,8 @@ export function loadWorld(json: string): World {
   w.speed = data.speed;
   w.nextId = data.nextId;
   w.money = data.economy.money;
+  w.ledger = data.economy.ledger;
+  w.opCostDue = data.economy.opCostDue;
   w.reputation = data.reputation.value;
   w.structures = data.structures;
   w.ships = data.ships;
@@ -178,6 +188,10 @@ function check(s: RawSave): SaveData {
   const economy = isObject(s.economy) ? s.economy : bad('economy');
   const reputation = isObject(s.reputation) ? s.reputation : bad('reputation');
   const money = isWholeNumber(economy.money) ? economy.money : bad('economy.money');
+  const ledger = Array.isArray(economy.ledger)
+    ? economy.ledger.map((v, i) => checkLedgerEntry(v, `economy.ledger[${i}]`))
+    : bad('economy.ledger');
+  const opCostDue = whole(economy.opCostDue, 'economy.opCostDue');
   const rep =
     typeof reputation.value === 'number' && reputation.value >= 0 && reputation.value <= 100
       ? reputation.value
@@ -196,7 +210,7 @@ function check(s: RawSave): SaveData {
     step: whole(s.step, 'step'),
     speed: SPEEDS.includes(s.speed as Speed) ? (s.speed as Speed) : bad('speed'),
     nextId: whole(s.nextId, 'nextId', 1),
-    economy: { money },
+    economy: { money, ledger, opCostDue },
     reputation: { value: rep },
     structures: Array.isArray(s.structures)
       ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
@@ -233,6 +247,19 @@ function checkCranes(v: unknown, bad: (name: string) => never, name: string): Cr
       workS: n(t.workS, 'workS', 0),
     };
   });
+}
+
+/** Checks one saved ledger line and copies its known fields. */
+function checkLedgerEntry(v: unknown, field: string): LedgerEntry {
+  const bad = (name: string): never => {
+    throw new Error(`File save rusak: isi "${field}${name}" tidak valid.`);
+  };
+  if (!isObject(v)) return bad('');
+  return {
+    day: isWholeNumber(v.day) && v.day >= 0 ? v.day : bad('.day'),
+    kind: LEDGER_KINDS.includes(v.kind as LedgerKind) ? (v.kind as LedgerKind) : bad('.kind'),
+    amount: isWholeNumber(v.amount) ? v.amount : bad('.amount'),
+  };
 }
 
 /** Checks one saved ship visit (KPI) and copies its known fields. */

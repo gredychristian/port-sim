@@ -1,31 +1,29 @@
 // World object: the whole game state. Lives only in the worker.
 // For now it holds the clock, money, structures, the road graph and the
 // vehicles on it, containers, yard blocks, ships, units (the equipment the
-// player owns), equipment orders, the job queue, and the KPI of the
-// finished ship visits; later tasks add contracts and so on.
+// player owns), equipment orders, the job queue, the KPI of the finished
+// ship visits, and the ledger; later tasks add contracts and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
+import { STARTING_MONEY } from '../shared/prices';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import type {
   Container,
   EquipmentOrder,
   GameMode,
   Job,
+  LedgerEntry,
   MapPreset,
-  RulesData,
   Ship,
   ShipVisit,
   Structure,
   Unit,
   YardBlock,
 } from '../shared/types';
-import rulesJson from '../data/rules.json';
 import type { DebugTrucks } from './debugTrucks';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import { Rng } from './rng';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
-
-const rules: RulesData = rulesJson;
 
 export interface World {
   mapId: string;
@@ -36,7 +34,10 @@ export interface World {
   gameTime: number; // whole game seconds since start
   step: number; // number of sim steps run so far
   speed: Speed;
-  money: number; // whole money units; starts at rules.json startingMoney
+  money: number; // whole rupiah; starts at STARTING_MONEY (shared/prices.ts)
+  ledger: LedgerEntry[]; // money in and out per game day and kind, oldest first (systems/economy.ts)
+  opCostDue: number; // running cost (rupiah, may be a fraction) not paid yet: paid every game hour
+  financeChanged: boolean; // send the ledger summed up in the next snapshot
   reputation: number; // 0..100, filled by the reputation system later
   nextId: number; // single counter for every object ID
   structures: Structure[]; // built by the design mode (applyPlan)
@@ -71,7 +72,10 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     gameTime: 0,
     step: 0,
     speed: 1, // GDD 3.2: the game starts at 1x
-    money: rules.startingMoney,
+    money: STARTING_MONEY,
+    ledger: [],
+    opCostDue: 0,
+    financeChanged: false,
     reputation: 0,
     nextId: 1,
     structures: [],

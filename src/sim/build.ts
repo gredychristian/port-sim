@@ -20,6 +20,7 @@ import type { RulesData, Structure, StructureShape, YardBlock } from '../shared/
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
+import { pay } from './systems/economy';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -70,7 +71,7 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     };
   }
 
-  w.money -= check.cost;
+  pay(w, 'build', check.cost);
   const demolish = new Set<number>();
   for (const item of plan.items) {
     if (item.action === 'demolish') demolish.add(item.structureId);

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
 import { checkPlan, planCost, shapeCost, type PlanItem } from '../src/shared/plan';
+import { BUILD_COST } from '../src/shared/prices';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { Structure, YardBlockShape } from '../src/shared/types';
 
@@ -34,9 +35,7 @@ const built: Structure = { id: 9, ...yard(1000, -1000) };
 describe('yard block rules', () => {
   it('accepts a block on land and prices it by area', () => {
     expect(reasons([build(yard(1000, -1000))])).toEqual([]);
-    expect(shapeCost(yard(1000, -1000), rules.buildCost)).toBe(
-      200 * 40 * rules.buildCost.yardPerM2,
-    );
+    expect(shapeCost(yard(1000, -1000))).toBe(200 * 40 * BUILD_COST.yardPerM2);
   });
 
   it('rejects a block that reaches over the sea', () => {
@@ -65,7 +64,7 @@ describe('yard block rules', () => {
   it('changes the use of a built block for free', () => {
     const items = [setUse(9, 'export')];
     expect(reasons(items, [built])).toEqual([]);
-    expect(planCost({ items }, rules.buildCost)).toBe(0);
+    expect(planCost({ items })).toBe(0);
   });
 
   it('rejects a use change of something that is not a standing yard block', () => {

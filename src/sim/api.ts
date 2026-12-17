@@ -15,6 +15,7 @@ import { perfShuffle, setupPerf } from './perf';
 import { loadWorld, saveWorld } from './save/serialize';
 import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
+import { financeView } from './systems/economy';
 import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { createWorld, type World } from './world';
@@ -94,7 +95,6 @@ export function createSimApi(): SimApi {
         reputation: w.reputation,
         shippingLines: lines.lines,
         buildRules: {
-          buildCost: rules.buildCost,
           build: rules.build,
           berth: rules.berth,
           yard: rules.yard,
@@ -110,6 +110,7 @@ export function createSimApi(): SimApi {
         containers: [...w.containers.values()],
         ships: shipViews(w, shipWork(w)),
         fleet: fleetView(w),
+        finance: financeView(w),
       };
     },
 

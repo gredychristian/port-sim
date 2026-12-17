@@ -4,6 +4,7 @@ import { equipmentItem } from './equipment';
 import { perfMovers } from './perf';
 import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
+import { financeView } from './systems/economy';
 import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
@@ -57,6 +58,8 @@ export function buildSnapshot(w: World): Snapshot {
   w.containerChanges = [];
   w.structuresChanged = false;
   w.pathWarningsChanged = false;
+  const finance = w.financeChanged ? financeView(w) : null;
+  w.financeChanged = false;
   // The fleet only when it changed: units and orders change rarely.
   const fleet = fleetView(w);
   const fleetKey = JSON.stringify(fleet);
@@ -75,6 +78,7 @@ export function buildSnapshot(w: World): Snapshot {
     yardBlocks,
     pathWarnings,
     fleet: fleetChanged ? fleet : null,
+    finance,
     events,
   };
 }

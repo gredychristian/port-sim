@@ -1,3 +1,140 @@
-// System: Income and costs.
-// Placeholder: filled in a later task.
-export {};
+// System: income and costs (GDD 5.1 and 5.2, Task 20).
+//
+// All money goes through post(): it changes world.money and adds the amount
+// to the ledger (world.ledger, saved): one total per game day and kind, kept
+// for the last LEDGER_DAYS days. Prices and tariffs are in shared/prices.ts.
+//
+// Income (MVP):
+// - stevedoring: per container a crane takes off or puts on board, by size
+//   (paid by systems/cranes.ts when the move is done);
+// - storage: per TEU per started day in the yard, after the free days
+//   (paid by systems/yard.ts when the container leaves its stack);
+// - berth fee: per meter of ship length per started hour at the quay
+//   (paid by systems/tugs.ts when the tugboat pulls the ship off).
+// Costs:
+// - build (sim/build.ts) and equipment (systems/deliveries.ts), at once;
+// - operations: fuel and power of every unit that is working or on its
+//   way, added up each step and paid every whole game hour (this system).
+// Maintenance and fixed monthly costs come with later tasks.
+// No random numbers here.
+import type { FinanceView } from '../../shared/protocol';
+import { TARIFFS, equipmentPrice } from '../../shared/prices';
+import { SECONDS_PER_DAY, SECONDS_PER_HOUR } from '../../shared/time';
+import type { Container, LedgerKind, Ship, UnitState } from '../../shared/types';
+import { teu } from '../../shared/units';
+import type { World } from '../world';
+import { shipClassOf } from './ships';
+
+/** Days of ledger kept (and summed up on the finance screen), today included. */
+export const LEDGER_DAYS = 30;
+
+/** Every ledger kind, income first, in the order of the finance screen. */
+export const LEDGER_KINDS: readonly LedgerKind[] = [
+  'stevedoring',
+  'storage',
+  'berth',
+  'build',
+  'equipment',
+  'operations',
+];
+
+/** Units in these states run their engines: they pay their running cost. */
+const RUNNING: readonly UnitState[] = ['working', 'traveling'];
+
+/** Today: whole game days since the start. */
+export function gameDay(gameTime: number): number {
+  return Math.floor(gameTime / SECONDS_PER_DAY);
+}
+
+/**
+ * Money in (amount > 0) or out (amount < 0): changes the money and adds it
+ * to today's ledger line of that kind. The amount is rounded to whole rupiah.
+ */
+export function post(w: World, kind: LedgerKind, amount: number): void {
+  const a = Math.round(amount);
+  if (a === 0) return;
+  w.money += a;
+  const day = gameDay(w.gameTime);
+  let entry: (typeof w.ledger)[number] | undefined;
+  for (let i = w.ledger.length - 1; i >= 0 && w.ledger[i]!.day === day; i--) {
+    if (w.ledger[i]!.kind === kind) entry = w.ledger[i];
+  }
+  if (entry) entry.amount += a;
+  else w.ledger.push({ day, kind, amount: a });
+  const first = w.ledger.findIndex((e) => e.day > day - LEDGER_DAYS);
+  if (first > 0) w.ledger.splice(0, first);
+  w.financeChanged = true;
+}
+
+/** Stevedoring fee of one container taken off or put on board. */
+export function stevedoringFee(c: Pick<Container, 'size'>): number {
+  return TARIFFS.stevedoringPerBox[c.size];
+}
+
+/** Storage fee of a container that stayed dwellS game seconds in the yard. */
+export function storageFee(c: Pick<Container, 'size'>, dwellS: number): number {
+  const days = Math.ceil(Math.max(0, dwellS) / SECONDS_PER_DAY);
+  const paidDays = Math.max(0, days - TARIFFS.storageFreeDays);
+  return paidDays * teu(c.size) * TARIFFS.storagePerTeuDay;
+}
+
+/** Berth fee of a ship of lengthM meters that lay berthS game seconds at the quay. */
+export function berthFee(lengthM: number, berthS: number): number {
+  const hours = Math.ceil(Math.max(0, berthS) / SECONDS_PER_HOUR);
+  return Math.round(lengthM * hours * TARIFFS.berthPerMeterHour);
+}
+
+/** A crane took the container off a ship or put it on board. */
+export function earnStevedoring(w: World, c: Container): void {
+  post(w, 'stevedoring', stevedoringFee(c));
+}
+
+/** The container leaves its yard stack (to its owner's truck, or to its ship). */
+export function earnStorage(w: World, c: Container): void {
+  if (c.arrivedAt === undefined) return;
+  post(w, 'storage', storageFee(c, w.gameTime - c.arrivedAt));
+}
+
+/** The tugboat pulls the ship off the quay: the time it lay there is paid. */
+export function earnBerthFee(w: World, ship: Ship): void {
+  const cls = shipClassOf(ship.classId);
+  if (!cls || ship.berthedSince === undefined) return;
+  post(w, 'berth', berthFee(cls.lengthM, w.gameTime - ship.berthedSince));
+}
+
+/** Pays for something bought now (build, equipment). */
+export function pay(w: World, kind: 'build' | 'equipment', cost: number): void {
+  post(w, kind, -cost);
+}
+
+/**
+ * One step of the economy system: the running cost of the units that
+ * run. opCostDue counts 1/3600 rupiah (a whole number), so a cost per
+ * hour times seconds adds up without rounding; it is paid every whole
+ * game hour.
+ */
+export function economy(w: World, dt: number): void {
+  for (const u of w.units) {
+    if (RUNNING.includes(u.state)) w.opCostDue += equipmentPrice(u.equipmentId).opCostPerHour * dt;
+  }
+  const next = w.gameTime + dt;
+  if (next % SECONDS_PER_DAY === 0) w.financeChanged = true; // a new day: "today" starts at 0
+  if (next % SECONDS_PER_HOUR !== 0) return;
+  const due = Math.floor(w.opCostDue / SECONDS_PER_HOUR);
+  w.opCostDue -= due * SECONDS_PER_HOUR;
+  post(w, 'operations', -due);
+}
+
+/** The ledger summed up for the finance screen: today and the last LEDGER_DAYS days. */
+export function financeView(w: World): FinanceView {
+  const day = gameDay(w.gameTime);
+  const rows = LEDGER_KINDS.map((kind) => ({ kind, today: 0, period: 0 }));
+  for (const e of w.ledger) {
+    if (e.day <= day - LEDGER_DAYS) continue;
+    const row = rows[LEDGER_KINDS.indexOf(e.kind)];
+    if (!row) continue;
+    row.period += e.amount;
+    if (e.day === day) row.today += e.amount;
+  }
+  return { day, periodDays: LEDGER_DAYS, rows };
+}

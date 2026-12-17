@@ -605,3 +605,20 @@ body {
   background: #fff;
   font: inherit;
 }
+
+/* ---- Finance screen (ui/panels/FinancePanel.tsx): uses the equipment screen look ---- */
+.finance-table td.equipment-number,
+.finance-table th:not(:first-child) {
+  text-align: right;
+}
+
+.finance-group th {
+  padding-top: 12px;
+  color: #1f2328;
+  font-weight: 600;
+}
+
+.finance-net td {
+  font-weight: 600;
+  border-top: 1px solid #d4d8dc;
+}

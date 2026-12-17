@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon, rectCorners } from '../../shared/geometry';
+import { equipmentPrice } from '../../shared/prices';
 import type { EquipmentOrder, Ship } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyCommand } from '../commands';
@@ -40,7 +41,7 @@ describe('buying equipment', () => {
         sent: 0,
       },
     ]);
-    expect(w.money).toBe(money - 3 * equipmentItem('terminal-truck')!.price);
+    expect(w.money).toBe(money - 3 * equipmentPrice('terminal-truck').price);
   });
 
   it('refuses unknown equipment and a wrong count', () => {

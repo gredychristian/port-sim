@@ -12,7 +12,7 @@ import { isDesignMode, onDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type { FleetView, PathWarning, ShipView, Speed } from '../shared/protocol';
+import type { FinanceView, FleetView, PathWarning, ShipView, Speed } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
@@ -52,6 +52,10 @@ export interface GameState {
   equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
   fleet: FleetView; // the player's units and the orders on their way
   equipmentOpen: boolean; // the equipment screen is shown
+
+  // ---- Finance (GDD 5.1 and 5.2) ----
+  finance: FinanceView | null; // the ledger summed up (from the sim); null until the sim has started
+  financeOpen: boolean; // the finance screen is shown
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
@@ -93,6 +97,8 @@ export const useGameStore = create<GameState>()(() => ({
   equipment: [],
   fleet: { units: [], orders: [] },
   equipmentOpen: false,
+  finance: null,
+  financeOpen: false,
   map: null,
   buildRules: null,
   shipClasses: [],
@@ -119,8 +125,12 @@ onDesignMode((designMode) => useGameStore.setState({ designMode }));
 
 const UI_UPDATE_MS = 250; // at most 4 updates per second
 let lastUpdate = -Infinity;
+// The ledger comes only when it changed, but often: kept here until the
+// next store update instead of forcing one.
+let pendingFinance: FinanceView | null = null;
 
 onFullState((full) => {
+  pendingFinance = null;
   useGameStore.setState({
     startDate: full.startDate,
     perf: full.perf,
@@ -135,6 +145,7 @@ onFullState((full) => {
     shippingLines: full.shippingLines,
     equipment: full.equipment,
     fleet: full.fleet,
+    finance: full.finance,
     map: full.map,
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
@@ -154,8 +165,11 @@ onSnapshot((s) => {
   // Structures, path warnings, and the fleet come only in the snapshot
   // right after a change: never skip it.
   const changed = s.structures !== null || s.pathWarnings !== null || s.fleet !== null;
+  if (s.finance) pendingFinance = s.finance;
   if (!speedChanged && !changed && now - lastUpdate < UI_UPDATE_MS) return;
   lastUpdate = now;
+  const finance = pendingFinance;
+  pendingFinance = null;
   useGameStore.setState({
     gameTime: s.gameTime,
     speed: s.speed,
@@ -166,5 +180,6 @@ onSnapshot((s) => {
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
     ...(s.fleet && { fleet: s.fleet }),
+    ...(finance && { finance }),
   });
 });

@@ -6,6 +6,7 @@ import { isYardPlacementValid } from '../src/shared/geometry';
 import type { Container, ContainerLoc, Ship } from '../src/shared/types';
 import { bookExports } from '../src/sim/cargo';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
+import { berthFee, stevedoringFee } from '../src/sim/systems/economy';
 import { shipClassOf } from '../src/sim/systems/ships';
 import { workHeld } from '../src/sim/systems/jobs';
 import {
@@ -62,6 +63,7 @@ describe('ship visit', () => {
     const { w, yardId, exportYardId, hmc } = exportTerminal(3);
     const ship = incomingShip(w, 10);
     const imports = w.containers.size;
+    const importBoxes = all(w);
     bookExports(w, ship, 10, w.gameTime, w.gameTime + 1200);
     const exports = exportsOf(w);
     expect(exports.length).toBeGreaterThan(4);
@@ -113,6 +115,12 @@ describe('ship visit', () => {
       leftBerthAt: w.gameTime - 1,
     });
     expect(visit.berthS).toBeGreaterThan(0);
+    // Income (Task 20): every crane move, and the time at the quay.
+    const ledger = (kind: string) =>
+      w.ledger.filter((e) => e.kind === kind).reduce((n, e) => n + e.amount, 0);
+    const boxes = [...importBoxes, ...exports];
+    expect(ledger('stevedoring')).toBe(boxes.reduce((n, c) => n + stevedoringFee(c), 0));
+    expect(ledger('berth')).toBe(berthFee(shipClassOf(ship.classId)!.lengthM, visit.berthS));
     expect(visit.cranes).toHaveLength(1);
     const crane = visit.cranes[0]!;
     expect(crane).toMatchObject({ unitId: hmc.id, moves: imports + exports.length });

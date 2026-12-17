@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -7,8 +7,6 @@
       "brand": "Liebhurr",
       "model": "LHM 420",
       "refModel": "Liebherr LHM 420",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 25,
       "delivery": { "by": "sea", "leadDays": 2, "batch": 1 },
       "specs": { "movesPerHour": 25, "outreachM": 48, "maxLiftT": 124, "maxSpeedKmh": 5 },
@@ -20,8 +18,6 @@
       "brand": "Konekrane",
       "model": "RTG 6+1",
       "refModel": "Konecranes RTG (6+1 rows, 1-over-5)",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 20,
       "delivery": { "by": "sea", "leadDays": 2, "batch": 2 },
       "specs": {
@@ -39,8 +35,6 @@
       "brand": "Kalmor",
       "model": "DRG 450",
       "refModel": "Kalmar DRG450-65S5",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 12,
       "delivery": { "by": "road", "leadDays": 1, "batch": 2 },
       "specs": { "movesPerHour": 20, "maxLiftT": 45, "stackTiers": 5, "maxSpeedKmh": 25 },
@@ -52,8 +46,6 @@
       "brand": "Terbereh",
       "model": "TT-1",
       "refModel": "Terberg YT223",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 10,
       "delivery": { "by": "road", "leadDays": 0.5, "batch": 4 },
       "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
@@ -65,8 +57,6 @@
       "brand": "Damsun",
       "model": "ASD 2810",
       "refModel": "Damen ASD Tug 2810",
-      "price": 0,
-      "opCostPerHour": 0,
       "lifeYears": 30,
       "delivery": { "by": "self", "leadDays": 1, "batch": 1 },
       "specs": { "bollardPullT": 60, "speedKn": 13 },

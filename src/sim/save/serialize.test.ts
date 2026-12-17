@@ -14,6 +14,11 @@ function playedWorld(): World {
   w.speed = 5;
   w.nextId = 42;
   w.money = -1_500_000;
+  w.ledger = [
+    { day: 0, kind: 'stevedoring', amount: 2_750_000 },
+    { day: 0, kind: 'operations', amount: -1_100_000 },
+  ];
+  w.opCostDue = 123_456;
   w.reputation = 63;
   w.structures = [
     {
@@ -195,7 +200,14 @@ describe('save', () => {
       step: 500,
       speed: 5,
       nextId: 42,
-      economy: { money: -1_500_000 },
+      economy: {
+        money: -1_500_000,
+        ledger: [
+          { day: 0, kind: 'stevedoring', amount: 2_750_000 },
+          { day: 0, kind: 'operations', amount: -1_100_000 },
+        ],
+        opCostDue: 123_456,
+      },
       reputation: { value: 63 },
       structures: [
         { id: 40, type: 'testBox', lengthM: 100, widthM: 60 },
@@ -227,6 +239,38 @@ describe('save', () => {
       'towing',
       'berthed',
     ]);
+  });
+
+  it('a loaded game has the same ledger and running cost not paid yet', () => {
+    const loaded = loadWorld(saveWorld(playedWorld(), SAVED_AT));
+    expect(loaded.ledger).toEqual(playedWorld().ledger);
+    expect(loaded.opCostDue).toBe(123_456);
+  });
+
+  it('loads a version 9 save (before the ledger) with an empty ledger', () => {
+    const v9 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    v9.economy = { money: v9.economy.money };
+    v9.version = 9;
+    const loaded = loadWorld(JSON.stringify(v9));
+    expect(loaded.money).toBe(-1_500_000);
+    expect(loaded.ledger).toEqual([]);
+    expect(loaded.opCostDue).toBe(0);
+  });
+
+  it('rejects a ledger line of an unknown kind or with a broken amount', () => {
+    const json = saveWorld(playedWorld(), SAVED_AT);
+    const economy = JSON.parse(json).economy;
+    const line = { day: 0, kind: 'stevedoring', amount: 1 };
+    const withLine = (l: unknown) => withField(json, 'economy', { ...economy, ledger: [l] });
+    expect(() => parseSave(withLine({ ...line, kind: 'lottery' }))).toThrow(
+      '"economy.ledger[0].kind"',
+    );
+    expect(() => parseSave(withLine({ ...line, amount: 0.5 }))).toThrow(
+      '"economy.ledger[0].amount"',
+    );
+    expect(() => parseSave(withField(json, 'economy', { ...economy, opCostDue: -1 }))).toThrow(
+      '"economy.opCostDue"',
+    );
   });
 
   it('loads a version 4 save (before ships) with no ships', () => {
