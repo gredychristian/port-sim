@@ -435,6 +435,41 @@ export interface RulesData {
   jobs: JobRules;
   gateTrucks: GateTruckRules;
   maintenance: MaintenanceRules;
+  reputation: ReputationRules;
+}
+
+/** Reputation and the Career lose rules (GDD 2.3, systems/reputation.ts). Points on the 0..100 scale. */
+export interface ReputationRules {
+  /** Reputation of a new game. */
+  start: number;
+  /** Points per contract closed within its SLA (outcome met). */
+  contractMet: number;
+  /** Points per contract served late (outcome late): slow service. */
+  contractLate: number;
+  /** Points per contract whose ship left tired of waiting (outcome missed). */
+  contractMissed: number;
+  /** Points per equipment breakdown. */
+  breakdown: number;
+  /** Points per work accident. */
+  accident: number;
+  /** Career: reputation below this is low: a warning, then a reminder every game month. */
+  warnBelow: number;
+  /** Career: low for this many game months in a row loses the operating license. */
+  loseAfterMonths: number;
+}
+
+/** Why a Career game was lost (GDD 2.3): out of money, or the license revoked for low reputation. */
+export type GameOverReason = 'bankrupt' | 'reputation';
+
+/**
+ * The reputation state (saved). lowSince is the gameTime the reputation
+ * last went below warnBelow (Career only), null while it is not low;
+ * warnedMonths counts the monthly reminders sent since then.
+ */
+export interface ReputationState {
+  value: number; // 0..100
+  lowSince: number | null;
+  warnedMonths: number;
 }
 
 /**

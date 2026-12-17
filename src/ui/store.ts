@@ -7,8 +7,11 @@
 //
 // The design mode's plan also lives here (GDD 4.5): the sim knows nothing
 // about it until the player approves it. Its actions are in design.ts.
+//
+// Events are read from every snapshot, even one skipped for React: the
+// reputation warning (Career, GDD 2.3) and the game over must not be lost.
 import { create } from 'zustand';
-import { isDesignMode, onDesignMode } from '../bridge/design';
+import { isDesignMode, onDesignMode, setDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
@@ -24,8 +27,11 @@ import type { GameStartDate } from '../shared/time';
 import type {
   BuildRules,
   EquipmentItem,
+  GameMode,
+  GameOverReason,
   MapPreset,
   PricesData,
+  ReputationRules,
   ShipClass,
   ShippingLine,
   Structure,
@@ -42,9 +48,17 @@ export type AngleMode = 'step' | 'fixed' | 'free';
 export type PlanSelection =
   { kind: 'item'; key: number } | { kind: 'structure'; id: number } | null;
 
+/** The last reputation warning (Career), shown until the player closes it. */
+export interface ReputationAlert {
+  value: number;
+  monthsLow: number; // 0 = it just went low; n = reminder after n game months
+}
+
 export interface GameState {
+  newGameOpen: boolean; // the new game screen is shown (pick the site and the mode)
   startDate: GameStartDate | null; // null until the sim has started
   perf: boolean; // perf test mode (?perf=1)
+  mode: GameMode; // Sandbox: unlimited money, cannot be lost (GDD 2.4)
   attribution: string[]; // map data sources, shown in a corner
   containerCount: number;
   gameTime: number;
@@ -52,6 +66,10 @@ export interface GameState {
   lastRunningSpeed: Exclude<Speed, 0>; // speed to resume at after pause
   money: number;
   reputation: number;
+  licenseRevokeAt: number | null; // Career: when the license goes if the reputation stays low
+  gameOver: GameOverReason | null; // Career: the game was lost
+  reputationAlert: ReputationAlert | null;
+  reputationRules: ReputationRules | null; // null until the sim has started
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
@@ -96,8 +114,10 @@ export interface GameState {
 }
 
 export const useGameStore = create<GameState>()(() => ({
+  newGameOpen: true,
   startDate: null,
   perf: false,
+  mode: 'sandbox',
   attribution: [],
   containerCount: 0,
   gameTime: 0,
@@ -105,6 +125,10 @@ export const useGameStore = create<GameState>()(() => ({
   lastRunningSpeed: 1,
   money: 0,
   reputation: 0,
+  licenseRevokeAt: null,
+  gameOver: null,
+  reputationAlert: null,
+  reputationRules: null,
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
@@ -150,8 +174,10 @@ let pendingFinance: FinanceView | null = null;
 onFullState((full) => {
   pendingFinance = null;
   useGameStore.setState({
+    newGameOpen: false,
     startDate: full.startDate,
     perf: full.perf,
+    mode: full.mode,
     attribution: full.map?.attribution ?? [],
     containerCount: full.containers.length,
     gameTime: full.gameTime,
@@ -159,6 +185,10 @@ onFullState((full) => {
     ...(full.speed !== 0 && { lastRunningSpeed: full.speed }),
     money: full.money,
     reputation: full.reputation,
+    licenseRevokeAt: full.licenseRevokeAt,
+    gameOver: full.gameOver,
+    reputationAlert: null,
+    reputationRules: full.reputationRules,
     ships: full.ships,
     shippingLines: full.shippingLines,
     equipment: full.equipment,
@@ -180,6 +210,14 @@ onFullState((full) => {
 });
 
 onSnapshot((s) => {
+  for (const e of s.events) {
+    if (e.type === 'reputationWarning') {
+      useGameStore.setState({ reputationAlert: { value: e.value, monthsLow: e.monthsLow } });
+    } else if (e.type === 'gameOver') {
+      setDesignMode(false); // the game over screen is shown in the 3D view
+      useGameStore.setState({ gameOver: e.reason, reputationAlert: null });
+    }
+  }
   const now = performance.now();
   const speedChanged = s.speed !== useGameStore.getState().speed;
   // Structures, path warnings, the fleet, and the contracts come only in
@@ -197,6 +235,8 @@ onSnapshot((s) => {
     ...(s.speed !== 0 && { lastRunningSpeed: s.speed }),
     money: s.money,
     reputation: s.reputation,
+    licenseRevokeAt: s.licenseRevokeAt,
+    gameOver: s.gameOver,
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),

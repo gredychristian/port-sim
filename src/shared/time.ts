@@ -48,6 +48,27 @@ export function gameTimeToDate(gameTime: number, start: GameStartDate): GameDate
   };
 }
 
+/**
+ * gameTime the same calendar moment `months` game months after gameTime,
+ * e.g. 15 Jan 10:00 + 1 month = 15 Feb 10:00. A day past the end of the
+ * target month becomes its last day (31 Jan + 1 month = 28 Feb).
+ */
+export function addGameMonths(gameTime: number, months: number, start: GameStartDate): number {
+  const startMs = Date.UTC(start.year, start.month - 1, start.day, start.hour, start.minute);
+  const d = new Date(startMs + Math.floor(gameTime) * 1000);
+  const monthIndex = d.getUTCMonth() + months;
+  const lastDay = new Date(Date.UTC(d.getUTCFullYear(), monthIndex + 1, 0)).getUTCDate();
+  const target = Date.UTC(
+    d.getUTCFullYear(),
+    monthIndex,
+    Math.min(d.getUTCDate(), lastDay),
+    d.getUTCHours(),
+    d.getUTCMinutes(),
+    d.getUTCSeconds(),
+  );
+  return (target - startMs) / 1000;
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 const pad2 = (n: number) => String(n).padStart(2, '0');

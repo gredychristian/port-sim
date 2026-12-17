@@ -8,8 +8,9 @@
 // equipment the player owns), equipment orders, containers, the job
 // queue, the KPI of the finished ship visits, the ledger with the
 // running cost not paid yet, the contracts (offers, accepted, closed,
-// and when the next offer comes), and the equipment incidents (breakdowns,
-// work accidents). Later tasks add weather and so on (raise
+// and when the next offer comes), the equipment incidents (breakdowns,
+// work accidents), the reputation with its low streak, and whether the
+// Career game was lost. Later tasks add weather and so on (raise
 // SAVE_VERSION and add a migration when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
 // again after load (systems/units.ts, systems/jobs.ts). The dev perf test
@@ -29,12 +30,14 @@ import type {
   EquipmentOrder,
   FaultKind,
   GameMode,
+  GameOverReason,
   Incident,
   Job,
   JobKind,
   JobStage,
   LedgerEntry,
   LedgerKind,
+  ReputationState,
   Ship,
   ShipState,
   ShipVisit,
@@ -57,7 +60,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 /** The save file, version SAVE_VERSION. */
 export interface SaveData {
@@ -74,7 +77,8 @@ export interface SaveData {
   speed: Speed;
   nextId: number;
   economy: { money: number; ledger: LedgerEntry[]; opCostDue: number }; // ledger, opCostDue since 10
-  reputation: { value: number };
+  reputation: ReputationState; // lowSince, warnedMonths since 13
+  gameOver: GameOverReason | null; // since version 13
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
   ships: Ship[]; // since version 5
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
@@ -106,7 +110,12 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
       ledger: w.ledger.map((e, i) => checkLedgerEntry(e, `economy.ledger[${i}]`)),
       opCostDue: w.opCostDue,
     },
-    reputation: { value: w.reputation },
+    reputation: {
+      value: w.reputation,
+      lowSince: w.reputationLowSince,
+      warnedMonths: w.reputationWarnedMonths,
+    },
+    gameOver: w.gameOver,
     structures: w.structures,
     // Through the load checks: the fields come out in the order of their
     // type, whatever order the sim set them in, so save, load, and save
@@ -140,6 +149,9 @@ export function loadWorld(json: string): World {
   w.ledger = data.economy.ledger;
   w.opCostDue = data.economy.opCostDue;
   w.reputation = data.reputation.value;
+  w.reputationLowSince = data.reputation.lowSince;
+  w.reputationWarnedMonths = data.reputation.warnedMonths;
+  w.gameOver = data.gameOver;
   w.structures = data.structures;
   w.ships = data.ships;
   w.units = data.units;
@@ -180,6 +192,7 @@ export function parseSave(json: string): SaveData {
 
 const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
+const GAME_OVER_REASONS: readonly GameOverReason[] = ['bankrupt', 'reputation'];
 // Every structure is a rectangle with these fields; only the type differs,
 // a yard block also has its use, and a road whether it is one-way.
 const STRUCTURE_TYPES: readonly StructureType[] = [
@@ -212,6 +225,13 @@ function check(s: RawSave): SaveData {
     typeof reputation.value === 'number' && reputation.value >= 0 && reputation.value <= 100
       ? reputation.value
       : bad('reputation.value');
+  const lowSince =
+    reputation.lowSince === null ? null : whole(reputation.lowSince, 'reputation.lowSince');
+  const warnedMonths = whole(reputation.warnedMonths, 'reputation.warnedMonths');
+  const gameOver =
+    s.gameOver === null || GAME_OVER_REASONS.includes(s.gameOver as GameOverReason)
+      ? (s.gameOver as GameOverReason | null)
+      : bad('gameOver');
 
   return {
     format: SAVE_FORMAT,
@@ -227,7 +247,8 @@ function check(s: RawSave): SaveData {
     speed: SPEEDS.includes(s.speed as Speed) ? (s.speed as Speed) : bad('speed'),
     nextId: whole(s.nextId, 'nextId', 1),
     economy: { money, ledger, opCostDue },
-    reputation: { value: rep },
+    reputation: { value: rep, lowSince, warnedMonths },
+    gameOver,
     structures: Array.isArray(s.structures)
       ? s.structures.map((v, i) => checkStructure(v, `structures[${i}]`))
       : bad('structures'),

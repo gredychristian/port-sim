@@ -2,8 +2,9 @@
 // For now it holds the clock, money, structures, the road graph and the
 // vehicles on it, containers, yard blocks, ships, units (the equipment the
 // player owns), equipment orders, the job queue, the KPI of the finished
-// ship visits, the ledger, the contracts, and the equipment incidents
-// (breakdowns, accidents); later tasks add weather and so on.
+// ship visits, the ledger, the contracts, the equipment incidents
+// (breakdowns, accidents), and the reputation with the Career lose state;
+// later tasks add weather and so on.
 import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
@@ -12,6 +13,7 @@ import type {
   ContractsState,
   EquipmentOrder,
   GameMode,
+  GameOverReason,
   Incident,
   Job,
   LedgerEntry,
@@ -49,7 +51,10 @@ export interface World {
   ledger: LedgerEntry[]; // money in and out per game day and kind, oldest first (systems/economy.ts)
   opCostDue: number; // running cost (rupiah, may be a fraction) not paid yet: paid every game hour
   financeChanged: boolean; // send the ledger summed up in the next snapshot
-  reputation: number; // 0..100, filled by the reputation system later
+  reputation: number; // 0..100 (systems/reputation.ts); starts at rules.json reputation.start
+  reputationLowSince: number | null; // Career: gameTime it went below warnBelow; null while not low
+  reputationWarnedMonths: number; // Career: monthly reminders sent since reputationLowSince
+  gameOver: GameOverReason | null; // Career: the game was lost (bankrupt, or license revoked)
   nextId: number; // single counter for every object ID
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot
@@ -90,7 +95,10 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     ledger: [],
     opCostDue: 0,
     financeChanged: false,
-    reputation: 0,
+    reputation: rules.reputation.start,
+    reputationLowSince: null,
+    reputationWarnedMonths: 0,
+    gameOver: null,
     nextId: 1,
     structures: [],
     structuresChanged: false,

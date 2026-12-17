@@ -131,6 +131,7 @@ export function DesignPanel() {
   const guide = useGameStore((s) => draftOf(s).guide);
   const selection = useGameStore((s) => s.planSelection);
   const money = useGameStore((s) => s.money);
+  const sandbox = useGameStore((s) => s.mode === 'sandbox');
   const rules = useGameStore((s) => s.buildRules);
   const shipClasses = useGameStore((s) => s.shipClasses);
   const busy = useGameStore((s) => s.planBusy);
@@ -224,11 +225,15 @@ export function DesignPanel() {
         <dt>Total biaya</dt>
         <dd>{formatMoney(cost)}</dd>
         <dt>Uang</dt>
-        <dd>{formatMoney(money)}</dd>
-        <dt>Uang tersisa</dt>
-        <dd className={money - cost < 0 ? 'design-negative' : undefined}>
-          {formatMoney(money - cost)}
-        </dd>
+        <dd>{sandbox ? 'Tak terbatas (Sandbox)' : formatMoney(money)}</dd>
+        {!sandbox && (
+          <>
+            <dt>Uang tersisa</dt>
+            <dd className={money - cost < 0 ? 'design-negative' : undefined}>
+              {formatMoney(money - cost)}
+            </dd>
+          </>
+        )}
       </dl>
 
       {planIssues.map((i) => (

@@ -230,7 +230,7 @@ function memo<T>(inputsOf: (s: GameState) => unknown[], f: (s: GameState) => T) 
 function check(s: GameState, plan: Plan): PlanCheck | null {
   if (!s.buildRules) return null;
   return checkPlan(plan, {
-    money: s.money,
+    money: s.mode === 'sandbox' ? Number.POSITIVE_INFINITY : s.money,
     structures: s.structures,
     map: s.map,
     rules: s.buildRules,
@@ -239,7 +239,7 @@ function check(s: GameState, plan: Plan): PlanCheck | null {
 
 /** The plan checked against the world as the UI knows it. null before the sim has started. */
 export const planCheckOf = memo(
-  (s) => [s.plan, s.money, s.structures, s.map, s.buildRules],
+  (s) => [s.plan, s.money, s.mode, s.structures, s.map, s.buildRules],
   (s) => check(s, s.plan),
 );
 
@@ -437,6 +437,9 @@ const set = useGameStore.setState;
 const get = useGameStore.getState;
 
 export function toggleDesignMode(): void {
+  // No design mode on the new game screen, or after a lost game.
+  const { newGameOpen, gameOver } = useGameStore.getState();
+  if (!isDesignMode() && (newGameOpen || gameOver)) return;
   setDesignMode(!isDesignMode());
 }
 

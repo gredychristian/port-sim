@@ -210,7 +210,8 @@ describe('save', () => {
         ],
         opCostDue: 123_456,
       },
-      reputation: { value: 63 },
+      reputation: { value: 63, lowSince: null, warnedMonths: 0 },
+      gameOver: null,
       structures: [
         { id: 40, type: 'testBox', lengthM: 100, widthM: 60 },
         { id: 41, type: 'trestle' },
@@ -681,5 +682,60 @@ describe('maintenance in the save (version 12)', () => {
     expect(bad((d) => (d.units[1].serviceUntil = -5))).toThrow('"units[1].serviceUntil"');
     expect(bad((d) => (d.units[0].serviceAsked = 'yes'))).toThrow('"units[0].serviceAsked"');
     expect(bad((d) => (d.units[0].riskS = 1.5))).toThrow('"units[0].riskS"');
+  });
+});
+
+describe('reputation and game over in the save (version 13)', () => {
+  /** playedWorld with a low reputation streak, two reminders sent, and the game lost. */
+  function lowWorld(): World {
+    const w = playedWorld();
+    w.reputation = 12.5;
+    w.reputationLowSince = 200;
+    w.reputationWarnedMonths = 2;
+    w.gameOver = 'reputation';
+    return w;
+  }
+
+  it('save -> load -> save gives the same JSON, with the low streak and the game over', () => {
+    const first = saveWorld(lowWorld(), SAVED_AT);
+    expect(JSON.parse(first)).toMatchObject({
+      reputation: { value: 12.5, lowSince: 200, warnedMonths: 2 },
+      gameOver: 'reputation',
+    });
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded).toMatchObject({
+      reputation: 12.5,
+      reputationLowSince: 200,
+      reputationWarnedMonths: 2,
+      gameOver: 'reputation',
+    });
+  });
+
+  it('loads a version 12 save (placeholder reputation 0) at the start value, not low, not lost', () => {
+    const v12 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    v12.reputation = { value: 0 };
+    delete v12.gameOver;
+    v12.version = 12;
+    const loaded = loadWorld(JSON.stringify(v12));
+    expect(loaded).toMatchObject({
+      reputation: 50,
+      reputationLowSince: null,
+      reputationWarnedMonths: 0,
+      gameOver: null,
+    });
+  });
+
+  it('names a wrong reputation streak or game over', () => {
+    const data = JSON.parse(saveWorld(lowWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.reputation.lowSince = 'now'))).toThrow('"reputation.lowSince"');
+    expect(bad((d) => (d.reputation.warnedMonths = -1))).toThrow('"reputation.warnedMonths"');
+    expect(bad((d) => (d.gameOver = 'bored'))).toThrow('"gameOver"');
+    expect(bad((d) => delete d.gameOver)).toThrow('"gameOver"');
   });
 });

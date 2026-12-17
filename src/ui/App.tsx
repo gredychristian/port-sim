@@ -3,12 +3,15 @@ import { useDesignKeys } from './design';
 import { Attribution } from './hud/Attribution';
 import { DevPanel } from './hud/DevPanel';
 import { PerfPanel } from './hud/PerfPanel';
+import { ReputationAlert } from './hud/ReputationAlert';
 import { TopBar } from './hud/TopBar';
 import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
 import { EquipmentPanel } from './panels/EquipmentPanel';
 import { FinancePanel } from './panels/FinancePanel';
+import { GameOverScreen } from './panels/GameOverScreen';
 import { MaintenancePanel } from './panels/MaintenancePanel';
+import { NewGameScreen } from './panels/NewGameScreen';
 import { ShipPanel } from './panels/ShipPanel';
 import { UnitPanel } from './panels/UnitPanel';
 import { YardPanel } from './panels/YardPanel';
@@ -17,10 +20,14 @@ import { useGameStore } from './store';
 export function App() {
   const perf = useGameStore((s) => s.perf);
   const designMode = useGameStore((s) => s.designMode);
+  const newGameOpen = useGameStore((s) => s.newGameOpen);
   useDesignKeys();
+  // The new game screen first (not in the perf test): no HUD before a game starts.
+  if (newGameOpen && !perf) return <NewGameScreen />;
   return (
     <>
       <TopBar />
+      <ReputationAlert />
       {designMode && <DesignPanel />}
       <ContractPanel />
       <EquipmentPanel />
@@ -35,6 +42,7 @@ export function App() {
         <UnitPanel />
         <YardPanel />
       </div>
+      <GameOverScreen />
     </>
   );
 }

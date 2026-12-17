@@ -16,10 +16,12 @@ import type {
   EquipmentItem,
   FaultKind,
   GameMode,
+  GameOverReason,
   Incident,
   LedgerKind,
   MapPreset,
   PricesData,
+  ReputationRules,
   ShipState,
   ShipClass,
   ShippingLine,
@@ -89,11 +91,13 @@ export type SimEvent =
   | { type: 'breakdown'; unitId: number }
   | { type: 'accident'; unitId: number }
   | { type: 'contractOffer'; offerId: number }
-  | { type: 'reputationWarning'; value: number }
+  // Career (GDD 2.3): the reputation went below the warning line (monthsLow 0),
+  // or a reminder after each whole game month it stayed there.
+  | { type: 'reputationWarning'; value: number; monthsLow: number }
   | { type: 'weatherChanged'; state: WeatherState }
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number } // for sound
-  | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
+  | { type: 'gameOver'; reason: GameOverReason };
 
 /**
  * A quay, yard block, or gate that trucks cannot use because no road
@@ -243,8 +247,11 @@ export interface Snapshot {
   step: number; // last sim step number
   gameTime: number; // game seconds since start
   speed: Speed;
-  money: number;
+  money: number; // in Sandbox it never changes: the money is unlimited (GDD 2.4)
   reputation: number; // 0..100
+  // Career: gameTime the license is revoked if the reputation stays low; null while not low.
+  licenseRevokeAt: number | null;
+  gameOver: GameOverReason | null; // Career: the game was lost; the sim stays paused
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
@@ -277,6 +284,9 @@ export interface FullState {
   speed: Speed;
   money: number;
   reputation: number;
+  licenseRevokeAt: number | null;
+  gameOver: GameOverReason | null;
+  reputationRules: ReputationRules; // rules.json reputation: the warning line and the months to lose
   shippingLines: ShippingLine[]; // container colors
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay

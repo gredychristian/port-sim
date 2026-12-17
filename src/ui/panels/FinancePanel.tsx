@@ -56,6 +56,7 @@ export function FinancePanel() {
   const designMode = useGameStore((s) => s.designMode);
   const finance = useGameStore((s) => s.finance);
   const money = useGameStore((s) => s.money);
+  const sandbox = useGameStore((s) => s.mode === 'sandbox');
   if (!open || designMode || !finance) return null;
 
   const income = finance.rows.filter((r) => INCOME.includes(r.kind));
@@ -71,7 +72,11 @@ export function FinancePanel() {
           ×
         </button>
       </div>
-      <div className="equipment-muted">Uang sekarang: {formatMoney(money)}</div>
+      <div className="equipment-muted">
+        {sandbox
+          ? 'Sandbox: uang tak terbatas. Semua transaksi tetap dicatat, termasuk denda, tetapi tidak mengurangi uang.'
+          : `Uang sekarang: ${formatMoney(money)}`}
+      </div>
 
       <table className="equipment-table finance-table">
         <thead>

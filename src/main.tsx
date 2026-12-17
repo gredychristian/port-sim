@@ -8,7 +8,7 @@ import { connectAudio } from './audio/routes';
 import { onSnapshot, startSim } from './bridge/simClient';
 import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
-import './ui/store'; // starts listening to snapshots before the sim starts
+import { useGameStore } from './ui/store'; // starts listening to snapshots before the sim starts
 import './ui/theme.css';
 
 // Sounds for sim events. Browsers allow sound only after the first click
@@ -32,13 +32,18 @@ createRoot(root).render(
   </StrictMode>,
 );
 
-// The seed may come from Math.random() here: only sim/ must be repeatable.
-// Called once at module level (not in a React effect), so StrictMode does
-// not start the game twice. ?perf=1 in the URL opens the perf test (Task 6).
+// A game starts from the new game screen (ui/panels/NewGameScreen.tsx),
+// except the perf test (?perf=1 in the URL, Task 6): it starts at once, in
+// Sandbox. The seed may come from Math.random() here: only sim/ must be
+// repeatable. Called at module level (not in a React effect), so
+// StrictMode does not start the game twice.
 const perf = new URLSearchParams(window.location.search).get('perf') === '1';
-void startSim({
-  mapId: 'surabaya',
-  mode: 'sandbox',
-  seed: Math.floor(Math.random() * 2 ** 31),
-  perf,
-});
+if (perf) {
+  useGameStore.setState({ newGameOpen: false });
+  void startSim({
+    mapId: 'surabaya',
+    mode: 'sandbox',
+    seed: Math.floor(Math.random() * 2 ** 31),
+    perf,
+  });
+}

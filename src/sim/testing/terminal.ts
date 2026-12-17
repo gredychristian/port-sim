@@ -106,9 +106,12 @@ export function build(w: World, ...shapes: StructureShape[]): number[] {
   return shapes.map((_, i) => first + i);
 }
 
-/** An empty world on TERMINAL_MAP with plenty of money. */
+/**
+ * An empty world on TERMINAL_MAP with plenty of money. Career, so the money
+ * moves (in Sandbox it never changes) and tests can check what was paid.
+ */
 export function seaWorld(): World {
-  const w = createWorld({ mapId: 'terminal-test', mode: 'sandbox', seed: 7 });
+  const w = createWorld({ mapId: 'terminal-test', mode: 'career', seed: 7 });
   w.map = TERMINAL_MAP;
   w.money = 1e12;
   return w;

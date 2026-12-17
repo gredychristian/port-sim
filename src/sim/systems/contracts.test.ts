@@ -55,8 +55,9 @@ describe('offers', () => {
     expect(w.contracts.offers).toHaveLength(1);
     expect(w.events).toContainEqual({ type: 'contractOffer', offerId: w.contracts.offers[0]!.id });
     const gap = w.contracts.nextOfferAt - FIRST_OFFER_AT;
-    expect(gap).toBeGreaterThanOrEqual(offerGapS(0) * (1 - R.offerGapJitter) - 1);
-    expect(gap).toBeLessThanOrEqual(offerGapS(0) * (1 + R.offerGapJitter) + 1);
+    const base = offerGapS(w.reputation); // a new game starts at rules.json reputation.start
+    expect(gap).toBeGreaterThanOrEqual(base * (1 - R.offerGapJitter) - 1);
+    expect(gap).toBeLessThanOrEqual(base * (1 + R.offerGapJitter) + 1);
   });
 
   it('do not come on a map without a shipping lane', () => {
@@ -294,6 +295,8 @@ describe('SLA and penalties', () => {
     expect(record.waitedS).toBe(MAX_ANCHOR_WAIT_S + 1);
     expect(record.waitOverS).toBe(record.waitedS - c.sla.maxWaitS);
     expect(w.money).toBe(money - c.missPenalty);
+    // The ship left tired of waiting: the reputation drops in the same step (systems/reputation.ts).
+    expect(w.reputation).toBe(rules.reputation.start + rules.reputation.contractMissed);
     // The exports still at their shippers go (the jobs are checked every few seconds).
     runTo(w, w.gameTime + 10);
     expect(containersOf(w, c.id).filter((x) => x.flow === 'export')).toHaveLength(0);

@@ -8,6 +8,7 @@ import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
 import { financeView } from './systems/economy';
 import { ageDays, serviceCost } from './systems/maintenance';
 import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
+import { licenseRevokeAt } from './systems/reputation';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
 import { unitMovers } from './systems/units';
@@ -93,6 +94,8 @@ export function buildSnapshot(w: World): Snapshot {
     speed: w.speed,
     money: w.money,
     reputation: w.reputation,
+    licenseRevokeAt: licenseRevokeAt(w),
+    gameOver: w.gameOver,
     movers: movers(w),
     ships: shipViews(w, shipWork(w)),
     containerChanges,

@@ -21,7 +21,7 @@ import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
 import { PRICES } from './prices';
-import { pay } from './systems/economy';
+import { pay, spendable } from './systems/economy';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -38,7 +38,7 @@ export const BUILD_RULES: BuildRules = {
 
 export function applyPlan(w: World, plan: Plan): CommandResult {
   const check = checkPlan(plan, {
-    money: w.money,
+    money: spendable(w),
     structures: w.structures,
     map: w.map,
     rules: BUILD_RULES,

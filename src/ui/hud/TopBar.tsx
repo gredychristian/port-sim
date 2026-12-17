@@ -1,5 +1,6 @@
-// Top bar of the HUD: game date and clock, money (short, in rupiah), the
-// speed buttons, a warning when trucks cannot reach some places (no road),
+// Top bar of the HUD: game date and clock, money (short, in rupiah;
+// "Tak terbatas" in Sandbox), the reputation (red while it is low in
+// Career, with the date the license goes), the speed buttons, a warning when trucks cannot reach some places (no road),
 // the contract screen (with the number of offers waiting), the equipment
 // screen (buy and post equipment), the maintenance screen (with the number
 // of broken units), the finance screen, and the switch between the 3D view
@@ -55,6 +56,9 @@ export function TopBar() {
   const gameTime = useGameStore((s) => s.gameTime);
   const speed = useGameStore((s) => s.speed);
   const money = useGameStore((s) => s.money);
+  const sandbox = useGameStore((s) => s.mode === 'sandbox');
+  const reputation = useGameStore((s) => s.reputation);
+  const revokeAt = useGameStore((s) => s.licenseRevokeAt);
   const designMode = useGameStore((s) => s.designMode);
   const pathWarnings = useGameStore((s) => s.pathWarnings.length);
   const equipmentOpen = useGameStore((s) => s.equipmentOpen);
@@ -66,6 +70,13 @@ export function TopBar() {
   useSpeedKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
+  const revokeDate =
+    startDate && revokeAt !== null ? formatGameDate(gameTimeToDate(revokeAt, startDate)) : null;
+  const reputationTitle = revokeDate
+    ? `Reputasi rendah. Izin operasi dicabut pada ${revokeDate} bila reputasi tidak naik lagi.`
+    : sandbox
+      ? 'Reputasi (0 sampai 100). Sandbox: tidak bisa kalah.'
+      : 'Reputasi (0 sampai 100). Naik dari kontrak tepat SLA, turun karena keterlambatan, kapal pergi, kerusakan, dan kecelakaan.';
 
   return (
     <div className="topbar">
@@ -73,8 +84,20 @@ export function TopBar() {
         <span>{date ? formatGameDate(date) : '…'}</span>
         <span className="topbar-clock">{date ? formatGameClock(date) : '--:--'}</span>
       </div>
-      <div className="topbar-money" title={startDate ? `Uang: ${formatMoney(money)}` : 'Uang'}>
-        {startDate ? formatMoneyShort(money) : '…'}
+      {sandbox ? (
+        <div className="topbar-money" title="Sandbox: uang tak terbatas">
+          Tak terbatas
+        </div>
+      ) : (
+        <div className="topbar-money" title={startDate ? `Uang: ${formatMoney(money)}` : 'Uang'}>
+          {startDate ? formatMoneyShort(money) : '…'}
+        </div>
+      )}
+      <div
+        className={revokeDate ? 'topbar-reputation low' : 'topbar-reputation'}
+        title={reputationTitle}
+      >
+        Reputasi {Math.round(reputation)}
       </div>
       <div className="topbar-speed" role="group" aria-label="Kecepatan">
         {SPEEDS.map((s) => (

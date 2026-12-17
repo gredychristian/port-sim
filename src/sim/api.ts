@@ -19,6 +19,7 @@ import { EQUIPMENT } from './equipment';
 import { buildSnapshot, fleetView } from './snapshot';
 import { contractsView } from './systems/contracts';
 import { financeView } from './systems/economy';
+import { licenseRevokeAt } from './systems/reputation';
 import { shipWork } from './systems/jobs';
 import { shipViews } from './systems/ships';
 import { createWorld, type World } from './world';
@@ -96,6 +97,9 @@ export function createSimApi(): SimApi {
         speed: w.speed,
         money: w.money,
         reputation: w.reputation,
+        licenseRevokeAt: licenseRevokeAt(w),
+        gameOver: w.gameOver,
+        reputationRules: rules.reputation,
         shippingLines: lines.lines,
         buildRules: BUILD_RULES,
         shipClasses: ships.classes,

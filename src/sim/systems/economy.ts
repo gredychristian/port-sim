@@ -21,6 +21,10 @@
 // - penalty: contract SLA missed (systems/contracts.ts), and the fine of a
 //   work accident (systems/maintenance.ts).
 // Fixed monthly costs come with a later task.
+//
+// Sandbox (GDD 2.4 and 5.5.4): the money is unlimited. Every amount is
+// still written in the ledger (fines too), but the money never changes,
+// and nothing is refused for lack of money (spendable() is Infinity).
 // No random numbers here.
 import type { FinanceView } from '../../shared/protocol';
 import { equipmentPrice } from '../../shared/prices';
@@ -60,11 +64,12 @@ export function gameDay(gameTime: number): number {
 /**
  * Money in (amount > 0) or out (amount < 0): changes the money and adds it
  * to today's ledger line of that kind. The amount is rounded to whole rupiah.
+ * In Sandbox only the ledger changes: the money is unlimited.
  */
 export function post(w: World, kind: LedgerKind, amount: number): void {
   const a = Math.round(amount);
   if (a === 0) return;
-  w.money += a;
+  if (w.mode !== 'sandbox') w.money += a;
   const day = gameDay(w.gameTime);
   let entry: (typeof w.ledger)[number] | undefined;
   for (let i = w.ledger.length - 1; i >= 0 && w.ledger[i]!.day === day; i--) {
@@ -75,6 +80,11 @@ export function post(w: World, kind: LedgerKind, amount: number): void {
   const first = w.ledger.findIndex((e) => e.day > day - LEDGER_DAYS);
   if (first > 0) w.ledger.splice(0, first);
   w.financeChanged = true;
+}
+
+/** The most the player can pay now: the money, or no limit in Sandbox. */
+export function spendable(w: World): number {
+  return w.mode === 'sandbox' ? Number.POSITIVE_INFINITY : w.money;
 }
 
 /**

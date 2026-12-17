@@ -13,6 +13,8 @@
 //   assignUnit answer at once too (the equipment screen, the unit panel),
 //   and so do acceptContract and rejectContract (the contract screen), and
 //   scheduleService (the maintenance screen, the unit panel).
+// A lost Career game (systems/reputation.ts) refuses every command: it
+// stays paused on the game over screen.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
 import { addDebugOffer, addDebugTug } from './debugShips';
@@ -25,6 +27,7 @@ import { assignUnit } from './systems/units';
 import type { World } from './world';
 
 export function applyCommand(w: World, cmd: Command): CommandResult {
+  if (w.gameOver) return { ok: false, reason: 'Permainan sudah berakhir. Mulai game baru.' };
   switch (cmd.type) {
     case 'setSpeed':
       w.speed = cmd.speed;

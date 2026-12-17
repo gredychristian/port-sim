@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -61,5 +61,15 @@
     "breakdownPerHour": { "new": 0.0001, "worn": 0.02 },
     "accidentPerHour": { "new": 0.00002, "worn": 0.002 },
     "ageRiskFactor": 1
+  },
+  "reputation": {
+    "start": 50,
+    "contractMet": 3,
+    "contractLate": -4,
+    "contractMissed": -10,
+    "breakdown": -1,
+    "accident": -5,
+    "warnBelow": 20,
+    "loseAfterMonths": 3
   }
 }

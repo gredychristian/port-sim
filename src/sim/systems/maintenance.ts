@@ -42,7 +42,7 @@ import rulesJson from '../../data/rules.json';
 import { equipmentItem } from '../equipment';
 import { PRICES } from '../prices';
 import type { World } from '../world';
-import { pay, post } from './economy';
+import { pay, post, spendable } from './economy';
 
 const rules: RulesData = rulesJson;
 const RULES = rules.maintenance;
@@ -136,7 +136,7 @@ export function scheduleService(w: World, unitId: number): CommandResult {
   if (u.serviceAsked) return no('Servis alat ini sudah dijadwalkan.');
   const repair = u.state === 'broken';
   const cost = serviceCost(u, w.gameTime, repair ? 'repair' : 'service');
-  if (cost > w.money) {
+  if (cost > spendable(w)) {
     return no(`Uang tidak cukup: butuh ${formatMoney(cost)}, ada ${formatMoney(w.money)}.`);
   }
   if (repair || isFree(w, u)) startService(w, u);

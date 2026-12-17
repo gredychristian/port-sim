@@ -4,6 +4,7 @@ import {
   SECONDS_PER_HOUR,
   SIM_DT,
   TIME_SCALE,
+  addGameMonths,
   formatGameClock,
   formatDuration,
   formatGameDate,
@@ -63,5 +64,29 @@ describe('time', () => {
     expect(formatDuration(5 * 3600 + 7 * 60 + 30)).toBe('5 j 07 m');
     expect(formatDuration(24 * 3600)).toBe('24 j 00 m');
     expect(formatDuration(-10)).toBe('0 j 00 m');
+  });
+
+  it('adds calendar months, keeping the day and the clock', () => {
+    expect(addGameMonths(0, 1, START)).toBe(31 * SECONDS_PER_DAY); // 1 Jan -> 1 Feb
+    expect(addGameMonths(0, 3, START)).toBe((31 + 28 + 31) * SECONDS_PER_DAY); // -> 1 Apr
+    const jan15 = 14 * SECONDS_PER_DAY + 4 * SECONDS_PER_HOUR; // 15 Jan 10:00
+    expect(gameTimeToDate(addGameMonths(jan15, 1, START), START)).toMatchObject({
+      month: 2,
+      day: 15,
+      hour: 10,
+    });
+    // 31 Jan + 1 month: February has no 31st, so its last day.
+    const jan31 = 30 * SECONDS_PER_DAY;
+    expect(gameTimeToDate(addGameMonths(jan31, 1, START), START)).toMatchObject({
+      month: 2,
+      day: 28,
+    });
+    // Across the year: 1 Dec 2027 + 2 months = 1 Feb 2028.
+    const dec1 = addGameMonths(0, 11, START);
+    expect(gameTimeToDate(addGameMonths(dec1, 2, START), START)).toMatchObject({
+      year: 2028,
+      month: 2,
+      day: 1,
+    });
   });
 });

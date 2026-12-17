@@ -56,6 +56,16 @@ export const migrations: Record<number, Migration> = {
   // units may wait for a service, be in one, be broken, and carry the risk
   // they ran up. Older saves had no incidents; their units keep their data.
   11: (s) => ({ ...s, version: 12, incidents: [] }),
+  // Version 13 (Task 23, reputation and modes): the reputation's low
+  // streak (Career warnings) and whether a Career game was lost. Before,
+  // the reputation was a placeholder 0 nothing moved: older saves start at
+  // 50 (rules.json reputation.start when this was written), not low, not lost.
+  12: (s) => ({
+    ...s,
+    version: 13,
+    reputation: { value: 50, lowSince: null, warnedMonths: 0 },
+    gameOver: null,
+  }),
 };
 
 /** Runs the migrations from the save's version up to target. */
