@@ -5,16 +5,20 @@
 // floor to just above the land; a trestle is a deck on rows of piles. A
 // yard block is a flat paved slab with its slot grid painted on, a darker
 // drive lane along one side, and an edge colored by its use (import teal,
-// export orange). A road is a thin asphalt strip with a dashed white
-// center line (two-way) or white arrows (one-way, pointing the way to
-// drive). A gate is a slab under a flat canopy roof: low walls close its
+// export orange). A road is a thin asphalt strip, straight or along its
+// curve, with a dashed white center line (two-way) or white arrows
+// (one-way, pointing the way to drive); the markings stop at junctions
+// (where three or more road pieces meet), so the junction area stays
+// plain asphalt. A gate is a slab under a flat canopy roof: low walls close its
 // two long sides, islands with a booth split it into lanes along the
 // driving direction, and both ends are open (where the roads join).
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
 // the plan will demolish are red, the selected one has an orange outline,
-// a yard block whose use the plan changes shows its new use color, and a
-// gate shows its lanes as white lines along the driving direction.
+// a yard block whose use the plan changes shows its new use color, a
+// gate shows its lanes as white lines along the driving direction, and a
+// structure the plan resizes is hidden (the plan preview shows its new
+// size instead).
 // There are few structures, so each is its own mesh, rebuilt on change.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -26,6 +30,8 @@ import {
   rectCorners,
 } from '../../shared/geometry';
 import { shapePolygon } from '../../shared/plan';
+import { cumulative, pathOutline, pointAlong, roadPath } from '../../shared/road';
+import { buildRoadNetwork, junctionsOf, type Junction } from '../../shared/roadGraph';
 import type {
   BuildRules,
   ContainerFlow,
@@ -37,7 +43,6 @@ import type {
   YardBlockShape,
   YardRules,
 } from '../../shared/types';
-import { centerLine } from '../../shared/roadGraph';
 import { yardLayout } from '../../shared/yard';
 import { LAND_HEIGHT_M } from './terrain';
 
@@ -61,6 +66,7 @@ const ROAD_SLAB_M = 0.3;
 const ROAD_DASH_M = 3; // center line: 3 m dash, 6 m gap
 const ROAD_DASH_GAP_M = 6;
 const ROAD_ARROW_SPACING_M = 25; // one-way arrows
+const JUNCTION_MARGIN_M = 1; // markings stop this far past a junction's edge
 const GATE_ROOF_BOTTOM_M = LAND_HEIGHT_M + 6.5; // room for a truck with a high-cube container
 const GATE_ROOF_M = 0.8;
 const GATE_POST_M = 0.6;
@@ -129,6 +135,7 @@ export interface StructureLayer {
     demolishIds: ReadonlySet<number>,
     selectedId: number | null,
     newUses: ReadonlyMap<number, ContainerFlow>,
+    resizedIds: ReadonlySet<number>,
   ): void;
   /** The container yard (yard block) under the cursor in the 3D view, or null. */
   pick(raycaster: THREE.Raycaster): number | null;
@@ -169,6 +176,7 @@ export function createStructureLayer(): StructureLayer {
   let selected: number | null = null;
   let highlight: number | null = null; // selected in the 3D view
   let newUses: ReadonlyMap<number, ContainerFlow> = new Map();
+  let resized: ReadonlySet<number> = new Set();
   let map: MapPreset | null = null;
   let rules: BuildRules | null = null;
 
@@ -199,17 +207,22 @@ export function createStructureLayer(): StructureLayer {
 
   const applyLook = () => {
     for (const d of drawn) {
+      // Resized by the plan: the preview shows the new size instead.
+      const hidden = designMode && resized.has(d.id);
+      d.mesh.visible = !hidden;
+      if (d.yard) d.yard.object.visible = !hidden;
+      if (d.marks) d.marks.visible = !hidden;
       const marked = designMode && demolish.has(d.id);
       d.mesh.material = marked ? demolishMat : mats[d.type];
       const picked3d = !designMode && d.id === highlight;
-      d.lines.visible = designMode || picked3d;
+      d.lines.visible = (designMode || picked3d) && !hidden;
       d.lines.material =
         d.id === selected || picked3d
           ? selectedOutlineMat
           : marked
             ? demolishOutlineMat
             : outlineMat;
-      if (d.front) d.front.visible = designMode;
+      if (d.front) d.front.visible = designMode && !hidden;
       if (d.lanes) d.lanes.visible = designMode;
       if (d.yard) {
         const use = (designMode && newUses.get(d.id)) || d.yard.use;
@@ -226,6 +239,7 @@ export function createStructureLayer(): StructureLayer {
     },
     setStructures(list) {
       clear();
+      const junctions = rules ? junctionsOf(buildRoadNetwork(list, map, rules.road)) : [];
       for (const s of list) {
         const mesh = new THREE.Mesh(structureGeometry(s), mats[s.type]);
         mesh.name = `structure-${s.id}`;
@@ -243,7 +257,7 @@ export function createStructureLayer(): StructureLayer {
         }
         let marks: THREE.LineSegments | null = null;
         if (s.type === 'road') {
-          marks = roadMarkings(s, ROAD_TOP_M + 0.05, roadMarkMat);
+          marks = roadMarkings(s, ROAD_TOP_M + 0.05, roadMarkMat, junctions);
           group.add(marks);
         }
         let lanes: THREE.LineSegments | null = null;
@@ -260,10 +274,11 @@ export function createStructureLayer(): StructureLayer {
       designMode = on;
       applyLook();
     },
-    setMarks(ids, id, uses) {
+    setMarks(ids, id, uses, resizedIds) {
       demolish = ids;
       selected = id;
       newUses = uses;
+      resized = resizedIds;
       applyLook();
     },
     pick(raycaster) {
@@ -311,6 +326,7 @@ function structureGeometry(s: StructureShape): THREE.BufferGeometry {
         YARD_TOP_M - YARD_SLAB_M,
       );
     case 'road':
+      if (s.bend) return ribbonGeometry(roadPath(s), s.widthM, ROAD_TOP_M, ROAD_SLAB_M);
       return placed(
         new THREE.BoxGeometry(s.lengthM, ROAD_SLAB_M, s.widthM),
         s,
@@ -408,44 +424,121 @@ export function createRoadMarkMaterial(): THREE.LineBasicMaterial {
 }
 
 /**
- * White lines painted on a road at height y: a dashed center line on a
- * two-way road, arrows pointing from end A to end B on a one-way road.
+ * White lines painted on a road at height y, along its curve: a dashed
+ * center line on a two-way road, arrows pointing from end A to end B on a
+ * one-way road. No marking inside a junction (shared/roadGraph.ts
+ * junctionsOf): the junction area stays plain.
  */
 export function roadMarkings(
   s: RoadShape,
   y: number,
   material: THREE.LineBasicMaterial,
+  junctions: readonly Junction[] = [],
 ): THREE.LineSegments {
-  const [a] = centerLine(s);
-  const along = angleToDir(s.rotation);
-  const left = angleToDir(s.rotation + Math.PI / 2);
+  const path = roadPath(s);
+  const cum = cumulative(path);
+  const length = cum[cum.length - 1]!;
   // A point t meters along the center line from A and u meters to the left.
-  const at = (t: number, u: number): [number, number, number] => [
-    a.x + along.x * t + left.x * u,
-    y,
-    a.z + along.z * t + left.z * u,
-  ];
+  const at = (t: number, u: number): [number, number, number] => {
+    const { point, dir } = pointAlong(path, cum, t);
+    // Left of a direction (x, z) seen from above (north = -z) is (z, -x).
+    return [point.x + dir.z * u, y, point.z - dir.x * u];
+  };
+  const clear = (...ts: number[]) =>
+    ts.every((t) => {
+      const p = pointAlong(path, cum, t).point;
+      return junctions.every(
+        (j) => Math.hypot(p.x - j.at.x, p.z - j.at.z) > j.radiusM + JUNCTION_MARGIN_M,
+      );
+    });
   const pts: number[] = [];
   if (s.oneWay) {
     const arm = Math.min(s.widthM * 0.3, 3); // half the arrow width
-    const count = Math.max(1, Math.floor(s.lengthM / ROAD_ARROW_SPACING_M));
-    const step = s.lengthM / count;
+    const count = Math.max(1, Math.floor(length / ROAD_ARROW_SPACING_M));
+    const step = length / count;
     for (let i = 0; i < count; i++) {
       const tip = step * (i + 0.5) + arm / 2;
-      if (tip > s.lengthM) continue;
+      const tail = Math.max(0, tip - 3 * arm);
+      if (tip > length || !clear(tip, tail)) continue;
       pts.push(...at(tip, 0), ...at(tip - arm, arm));
       pts.push(...at(tip, 0), ...at(tip - arm, -arm));
-      pts.push(...at(tip, 0), ...at(Math.max(0, tip - 3 * arm), 0));
+      pts.push(...at(tip, 0), ...at(tail, 0));
     }
   } else {
     const period = ROAD_DASH_M + ROAD_DASH_GAP_M;
-    for (let t = ROAD_DASH_GAP_M / 2; t < s.lengthM; t += period) {
-      pts.push(...at(t, 0), ...at(Math.min(t + ROAD_DASH_M, s.lengthM), 0));
+    for (let t = ROAD_DASH_GAP_M / 2; t < length; t += period) {
+      const end = Math.min(t + ROAD_DASH_M, length);
+      if (!clear(t, (t + end) / 2, end)) continue;
+      pts.push(...at(t, 0), ...at(end, 0));
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   return new THREE.LineSegments(geo, material);
+}
+
+/**
+ * A slab along a polyline (a curved road): flat top at topY, slabM thick,
+ * with side walls and end caps, faces pointing out (flat shading).
+ */
+function ribbonGeometry(
+  path: readonly Vec2[],
+  widthM: number,
+  topY: number,
+  slabM: number,
+): THREE.BufferGeometry {
+  const ring = pathOutline(path, widthM);
+  const n = path.length;
+  const right = ring.slice(0, n);
+  const left = ring.slice(n).reverse();
+  const bottomY = topY - slabM;
+  const pos: number[] = [];
+  const v = (p: Vec2, y: number) => new THREE.Vector3(p.x, y, p.z);
+  // One triangle, turned so its face points toward `want`.
+  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, want: THREE.Vector3) => {
+    const normal = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+    const [p, q] = normal.dot(want) >= 0 ? [b, c] : [c, b];
+    pos.push(a.x, a.y, a.z, p.x, p.y, p.z, q.x, q.y, q.z);
+  };
+  const quad = (
+    a: THREE.Vector3,
+    b: THREE.Vector3,
+    c: THREE.Vector3,
+    d: THREE.Vector3,
+    want: THREE.Vector3,
+  ) => {
+    tri(a, b, c, want);
+    tri(a, c, d, want);
+  };
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i + 1 < n; i++) {
+    const [r0, r1, l0, l1] = [right[i]!, right[i + 1]!, left[i]!, left[i + 1]!];
+    quad(v(r0, topY), v(r1, topY), v(l1, topY), v(l0, topY), up);
+    const dir = new THREE.Vector3(path[i + 1]!.x - path[i]!.x, 0, path[i + 1]!.z - path[i]!.z);
+    const outRight = new THREE.Vector3(-dir.z, 0, dir.x); // right of the direction
+    quad(v(r0, bottomY), v(r1, bottomY), v(r1, topY), v(r0, topY), outRight);
+    quad(v(l0, bottomY), v(l1, bottomY), v(l1, topY), v(l0, topY), outRight.clone().negate());
+  }
+  const capOf = (i: number, outward: THREE.Vector3) =>
+    quad(
+      v(right[i]!, bottomY),
+      v(left[i]!, bottomY),
+      v(left[i]!, topY),
+      v(right[i]!, topY),
+      outward,
+    );
+  const first = new THREE.Vector3(path[0]!.x - path[1]!.x, 0, path[0]!.z - path[1]!.z);
+  const last = new THREE.Vector3(
+    path[n - 1]!.x - path[n - 2]!.x,
+    0,
+    path[n - 1]!.z - path[n - 2]!.z,
+  );
+  capOf(0, first);
+  capOf(n - 1, last);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**

@@ -52,6 +52,16 @@ export type AngleMode = 'step' | 'fixed' | 'free';
 export type PlanSelection =
   { kind: 'item'; key: number } | { kind: 'structure'; id: number } | null;
 
+/**
+ * A side of a quay or container yard being moved (resize): of a built
+ * structure or a planned one. edge: 0 = end B (along its rotation),
+ * 1 = end A, 2 = the left side, 3 = the right side (drawn first).
+ */
+export interface Resizing {
+  target: { kind: 'item'; key: number } | { kind: 'structure'; id: number };
+  edge: 0 | 1 | 2 | 3;
+}
+
 /** The last reputation warning (Career), shown until the player closes it. */
 export interface ReputationAlert {
   value: number;
@@ -111,13 +121,15 @@ export interface GameState {
   plan: Plan;
   planTool: PlanTool;
   planSelection: PlanSelection;
-  draftPoints: Vec2[]; // corners clicked so far for the rectangle being drawn (0 to 2)
+  draftPoints: Vec2[]; // points clicked so far for the rectangle or road being drawn (0 to 2)
+  resizing: Resizing | null; // a side being moved with the select tool
   hover: Vec2 | null; // ground point under the cursor in the design view
   hoverMpp: number; // zoom of the design view at the last pointer event (meters per CSS pixel)
   angleMode: AngleMode;
   fixedAngleDeg: number; // typed angle of the drawn side, degrees, 0 = east, counter-clockwise
   roadWidthM: number; // width of the next road drawn
   roadOneWay: boolean; // the next road drawn is one-way (from its first click to its second)
+  roadCurve: boolean; // the next road drawn is curved: start, bend point, end
   gateAngleDeg: number; // turn of the next gate placed, degrees, 0 = east, counter-clockwise
   planBusy: boolean; // waiting for the sim's answer to Setujui
   planMessage: string | null; // why the sim rejected the last Setujui
@@ -167,12 +179,14 @@ export const useGameStore = create<GameState>()(() => ({
   planTool: 'select',
   planSelection: null,
   draftPoints: [],
+  resizing: null,
   hover: null,
   hoverMpp: 1,
   angleMode: 'step',
   fixedAngleDeg: 0,
   roadWidthM: 10, // a UI default: two lanes of a terminal road
   roadOneWay: false,
+  roadCurve: false,
   gateAngleDeg: 0,
   planBusy: false,
   planMessage: null,
@@ -227,6 +241,7 @@ onFullState((full) => {
     plan: { items: [] },
     planSelection: null,
     draftPoints: [],
+    resizing: null,
     planMessage: null,
   }));
 });

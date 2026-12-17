@@ -20,7 +20,12 @@ import type {
 } from './types';
 
 // shared/ may not import data/: the road rules of these tests.
-const ROAD_RULES: RoadRules = { minWidthM: 4, maxWidthM: 30, joinToleranceM: 1 };
+const ROAD_RULES: RoadRules = {
+  minWidthM: 4,
+  maxWidthM: 30,
+  joinToleranceM: 1,
+  minCurveRadiusM: 12,
+};
 const TOL = ROAD_RULES.joinToleranceM;
 
 /** A straight road from (ax, az) to (bx, bz). */

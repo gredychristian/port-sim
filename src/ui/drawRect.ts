@@ -97,11 +97,33 @@ export function snapEnd(a: Vec2, p: Vec2, snap: AngleSnap): Vec2 {
 export function rectFromPoints(a: Vec2, b: Vec2, cursor: Vec2): RectShape | null {
   const lengthM = roundM(Math.hypot(b.x - a.x, b.z - a.z));
   if (lengthM < MIN_SIDE_M) return null;
+  const side = sideOf(a, b, cursor);
+  return rectFromSide(a, b, lengthM, Math.sign(side) * roundM(Math.abs(side)));
+}
+
+/** Left of the direction a -> b (unit vector, direction + 90 degrees). */
+export function leftOf(a: Vec2, b: Vec2): Vec2 {
   const direction = angleOf(a, b);
-  // Left of the direction a -> b (direction + 90 degrees).
-  const left = { x: -Math.sin(direction), z: -Math.cos(direction) };
-  const side = (cursor.x - a.x) * left.x + (cursor.z - a.z) * left.z;
-  const widthM = roundM(Math.abs(side));
+  return { x: -Math.sin(direction), z: -Math.cos(direction) };
+}
+
+/** Distance of p from line A-B, meters: > 0 on its left, < 0 on its right. */
+export function sideOf(a: Vec2, b: Vec2, p: Vec2): number {
+  const left = leftOf(a, b);
+  return (p.x - a.x) * left.x + (p.z - a.z) * left.z;
+}
+
+/**
+ * The rectangle with side A-B (lengthM long) as its right side and the
+ * width `side` meters to the left of A-B (< 0: to the right), taken as it
+ * is (no rounding: a width snapped to a line stays on it). null while a
+ * side is shorter than MIN_SIDE_M.
+ */
+export function rectFromSide(a: Vec2, b: Vec2, lengthM: number, side: number): RectShape | null {
+  if (lengthM < MIN_SIDE_M) return null;
+  const direction = angleOf(a, b);
+  const left = leftOf(a, b);
+  const widthM = Math.abs(side);
   if (widthM < MIN_SIDE_M) return null;
   const sign = side < 0 ? -1 : 1;
   return {

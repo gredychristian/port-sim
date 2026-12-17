@@ -7,6 +7,12 @@
 // world.nextId. Rejected = nothing changes, and the answer lists the
 // problem of each plan object.
 //
+// A resize gives a built quay or container yard a new rectangle (same id,
+// a new object: structures are never changed in place). Only what is not
+// in use may be resized: no ship holding a berth on the quay, no equipment
+// posted there, no containers in the yard or on their way to it. Its
+// YardBlock is made again for the new slot grid (it is empty).
+//
 // Yard structures also have a YardBlock in world.yardBlocks (same id),
 // which the yard systems work with. It is kept in step here, and rebuilt
 // from the structures after load (yardBlocksOf).
@@ -14,7 +20,7 @@
 // After an applied plan the road graph is rebuilt when road pieces
 // (roads, gates, trestles) came or went, and the path warnings are found
 // again (nav/roadGraph.ts).
-import { checkPlan, type Plan } from '../shared/plan';
+import { checkPlan, resizedShape, type Plan } from '../shared/plan';
 import type { CommandResult } from '../shared/protocol';
 import type { BuildRules, RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
 import { yardBlockOf } from '../shared/yard';
@@ -48,7 +54,7 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
   // so does a quay or container yard equipment is posted to, and a container
   // yard with containers in it (or on their way there).
   for (const item of plan.items) {
-    if (item.action !== 'demolish') continue;
+    if (item.action !== 'demolish' && item.action !== 'resize') continue;
     const id = item.structureId;
     if (w.ships.some((s) => s.berthId === id)) {
       check.issues.push({
@@ -87,9 +93,10 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
   for (const item of plan.items) {
     if (item.action === 'demolish') demolish.add(item.structureId);
   }
+  // A resized quay or yard gets new service points on the roads it touches.
   const roadsChanged =
     w.structures.some((s) => demolish.has(s.id) && isRoadPiece(s)) ||
-    plan.items.some((i) => i.action === 'build' && isRoadPiece(i.shape));
+    plan.items.some((i) => (i.action === 'build' && isRoadPiece(i.shape)) || i.action === 'resize');
   w.structures = w.structures.filter((s) => !demolish.has(s.id));
   w.yardBlocks = w.yardBlocks.filter((b) => !demolish.has(b.id));
   for (const item of plan.items) {
@@ -100,6 +107,18 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     );
     const block = w.yardBlocks.find((b) => b.id === item.structureId);
     if (block) block.use = item.use;
+  }
+  for (const item of plan.items) {
+    if (item.action !== 'resize') continue;
+    const old = w.structures.find((s) => s.id === item.structureId);
+    if (!old) continue; // checked above
+    const structure = toStructure(old.id, resizedShape(old, item.rect));
+    w.structures = w.structures.map((s) => (s.id === old.id ? structure : s));
+    if (structure.type === 'yardBlock') {
+      w.yardBlocks = w.yardBlocks.map((b) =>
+        b.id === old.id ? yardBlockOfStructure(structure) : b,
+      );
+    }
   }
   for (const item of plan.items) {
     if (item.action !== 'build') continue;
@@ -144,7 +163,15 @@ function toStructure(id: number, shape: StructureShape): Structure {
     case 'yardBlock':
       return { id, type: shape.type, ...rect, use: shape.use };
     case 'road':
-      return { id, type: shape.type, ...rect, oneWay: shape.oneWay };
+      return shape.bend
+        ? {
+            id,
+            type: shape.type,
+            ...rect,
+            oneWay: shape.oneWay,
+            bend: { x: shape.bend.x, z: shape.bend.z },
+          }
+        : { id, type: shape.type, ...rect, oneWay: shape.oneWay };
     default:
       return { id, type: shape.type, ...rect };
   }

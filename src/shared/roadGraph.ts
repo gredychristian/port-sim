@@ -5,9 +5,13 @@
 //   roads in the world and warns about places no road reaches;
 // - by the UI, for the same warnings while the player draws a plan.
 //
-// Road pieces ("links") are the straight center lines of roads, gates
-// (trucks drive through them along their length), and trestles (the
-// bridge to a quay out at sea). Each link has a width.
+// Road pieces ("links") are the center lines of roads, gates (trucks
+// drive through them along their length), and trestles (the bridge to a
+// quay out at sea). Each link has a width. A link is a polyline: straight
+// (two points), or a curved road cut into short pieces (shared/road.ts).
+// Points on a link are named by t, the fraction of its length from end a.
+// An edge along a curve keeps the curve's points between its two nodes
+// (RoadEdge.path), so vehicles follow the curve.
 //
 // Building the graph:
 // 1. The two ends of every link are points on it.
@@ -30,26 +34,21 @@
 // from the city to it and leave again. A quay or yard block is fine when
 // trucks can drive to it from a good gate and back. Roads may be one-way,
 // so both directions are searched (BFS).
-import {
-  angleToDir,
-  closestOnSegment,
-  convexPolygonsTouch,
-  rectCorners,
-  segmentCrossing,
-  segmentDistance,
-} from './geometry';
+import { convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
+import { closestOnPath, cumulative, pathCrossings, pathPieces, rectEnds, roadPath } from './road';
 import type { MapPreset, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
 
 /** Points on one link closer than this (meters) are one node. */
 export const MERGE_M = 0.01;
 
-/** One straight road piece: its center line from a to b, and its width. */
+/** One road piece: its center line from a to b (path), and its width. */
 export interface RoadLink {
-  a: Vec2;
-  b: Vec2;
+  a: Vec2; // first point of path
+  b: Vec2; // last point of path
+  path: Vec2[]; // center line, a to b: two points when straight
   widthM: number;
   oneWay: boolean; // drive only from a to b
-  poly: Vec2[]; // outline on the ground
+  pieces: Vec2[][]; // convex pieces it covers on the ground
 }
 
 export interface RoadNode {
@@ -61,9 +60,12 @@ export interface RoadNode {
 export interface RoadEdge {
   from: number; // node index
   to: number;
-  lengthM: number;
+  lengthM: number; // along the road (the curve, on a curved road)
   widthM: number; // of the road piece it lies on
   oneWay: boolean; // no edge back: vehicles drive in the middle
+  /** Along a curve: the points from node `from` to node `to`, and their distances (cumulative). */
+  path?: Vec2[];
+  cum?: number[];
 }
 
 export interface RoadGraph {
@@ -77,12 +79,7 @@ export interface RoadGraph {
 
 /** Ends A and B of a shape's center line along its length (direction of rotation). */
 export function centerLine(shape: RectShape): [Vec2, Vec2] {
-  const d = angleToDir(shape.rotation);
-  const h = shape.lengthM / 2;
-  return [
-    { x: shape.center.x - d.x * h, z: shape.center.z - d.z * h },
-    { x: shape.center.x + d.x * h, z: shape.center.z + d.z * h },
-  ];
+  return rectEnds(shape);
 }
 
 /** The road piece of a road, gate, or trestle; null for anything else. */
@@ -90,12 +87,20 @@ export function linkOf(shape: StructureShape): RoadLink | null {
   const poly = rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
   switch (shape.type) {
     case 'road': {
-      const [a, b] = centerLine(shape);
-      return { a, b, widthM: shape.widthM, oneWay: shape.oneWay, poly };
+      const path = roadPath(shape);
+      const pieces = shape.bend ? pathPieces(path, shape.widthM) : [poly];
+      return {
+        a: path[0]!,
+        b: path[path.length - 1]!,
+        path,
+        widthM: shape.widthM,
+        oneWay: shape.oneWay,
+        pieces,
+      };
     }
     case 'gate': {
       const [a, b] = centerLine(shape);
-      return { a, b, widthM: shape.widthM, oneWay: false, poly };
+      return { a, b, path: [a, b], widthM: shape.widthM, oneWay: false, pieces: [poly] };
     }
     case 'trestle': {
       // Along its long side, which may have been drawn as the width.
@@ -110,7 +115,14 @@ export function linkOf(shape: StructureShape): RoadLink | null {
               widthM: shape.lengthM,
             },
       );
-      return { a, b, widthM: Math.min(shape.lengthM, shape.widthM), oneWay: false, poly };
+      return {
+        a,
+        b,
+        path: [a, b],
+        widthM: Math.min(shape.lengthM, shape.widthM),
+        oneWay: false,
+        pieces: [poly],
+      };
     }
     default:
       return null;
@@ -138,9 +150,24 @@ export function buildRoadGraph(
 ): RoadGraph {
   const points: Point[] = [];
   const parent: number[] = [];
+  const cums = links.map((l) => cumulative(l.path));
+  const lengths = cums.map((c) => c[c.length - 1]!);
+  /** The point t (fraction of the length) along a link. */
+  const posAt = (link: number, t: number): Vec2 => {
+    const path = links[link]!.path;
+    const cum = cums[link]!;
+    const s = t * lengths[link]!;
+    let i = 0;
+    while (i < path.length - 2 && cum[i + 1]! < s) i++;
+    const p = path[i]!;
+    const q = path[i + 1]!;
+    const len = cum[i + 1]! - cum[i]!;
+    const f = len > 0 ? Math.min(1, Math.max(0, (s - cum[i]!) / len)) : 0;
+    return { x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f };
+  };
   const add = (link: number, t: number, entry = false): number => {
-    const { a, b } = links[link]!;
-    points.push({ link, t, pos: { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, entry });
+    const pos = t <= 0 ? links[link]!.a : t >= 1 ? links[link]!.b : posAt(link, t);
+    points.push({ link, t, pos: { ...pos }, entry });
     parent.push(parent.length);
     return parent.length - 1;
   };
@@ -170,8 +197,9 @@ export function buildRoadGraph(
     for (let j = i + 1; j < links.length; j++) {
       const li = links[i]!;
       const lj = links[j]!;
-      const crossing = segmentCrossing(li.a, li.b, lj.a, lj.b);
-      if (crossing) union(add(i, crossing.ta), add(j, crossing.tb));
+      for (const crossing of pathCrossings(li.path, lj.path)) {
+        union(add(i, crossing.ta), add(j, crossing.tb));
+      }
       for (const [k, other] of [
         [i, j],
         [j, i],
@@ -179,7 +207,7 @@ export function buildRoadGraph(
         const lk = links[k]!;
         const lo = links[other]!;
         [lk.a, lk.b].forEach((end, e) => {
-          const c = closestOnSegment(end, lo.a, lo.b);
+          const c = closestOnPath(end, lo.path);
           if (c.dist <= lo.widthM / 2 + tolM) union(2 * k + e, add(other, c.t));
         });
       }
@@ -198,8 +226,8 @@ export function buildRoadGraph(
   // 4b. Service points of the targets.
   for (const target of targets) {
     links.forEach((link, i) => {
-      if (!convexPolygonsTouch(target.poly, link.poly, tolM)) return;
-      add(i, closestOnSegment(target.center, link.a, link.b).t);
+      if (!linkTouches(link, target.poly, tolM)) return;
+      add(i, closestOnPath(target.center, link.path).t);
     });
   }
 
@@ -207,8 +235,7 @@ export function buildRoadGraph(
   const byLink: number[][] = links.map(() => []);
   points.forEach((p, idx) => byLink[p.link]!.push(idx));
   byLink.forEach((idxs, i) => {
-    const link = links[i]!;
-    const len = Math.hypot(link.b.x - link.a.x, link.b.z - link.a.z);
+    const len = lengths[i]!;
     idxs.sort((p, q) => points[p]!.t - points[q]!.t || p - q);
     for (let k = 1; k < idxs.length; k++) {
       const prev = idxs[k - 1]!;
@@ -237,31 +264,52 @@ export function buildRoadGraph(
   const edges: RoadEdge[] = [];
   const out: number[][] = nodes.map(() => []);
   const inn: number[][] = nodes.map(() => []);
-  const addEdge = (from: number, to: number, link: RoadLink) => {
+  /** An edge; inner = the link's own points between the two nodes (a curve), in driving order. */
+  const addEdge = (from: number, to: number, link: RoadLink, inner: Vec2[]) => {
     const a = nodes[from]!.pos;
     const b = nodes[to]!.pos;
     out[from]!.push(edges.length);
     inn[to]!.push(edges.length);
+    if (inner.length === 0) {
+      edges.push({
+        from,
+        to,
+        lengthM: Math.hypot(b.x - a.x, b.z - a.z),
+        widthM: link.widthM,
+        oneWay: link.oneWay,
+      });
+      return;
+    }
+    const path = [a, ...inner, b];
+    const cum = cumulative(path);
     edges.push({
       from,
       to,
-      lengthM: Math.hypot(b.x - a.x, b.z - a.z),
+      lengthM: cum[cum.length - 1]!,
       widthM: link.widthM,
       oneWay: link.oneWay,
+      path,
+      cum,
     });
   };
   const graphLinks = byLink.map((idxs, i) => {
     const link = links[i]!;
-    const along: number[] = [];
+    const cum = cums[i]!;
+    const len = lengths[i]!;
+    const along: { node: number; t: number }[] = [];
     for (const idx of idxs) {
       const node = nodeAt(idx);
-      if (along[along.length - 1] !== node) along.push(node);
+      if (along[along.length - 1]?.node !== node) along.push({ node, t: points[idx]!.t });
     }
     for (let k = 1; k < along.length; k++) {
-      addEdge(along[k - 1]!, along[k]!, link);
-      if (!link.oneWay) addEdge(along[k]!, along[k - 1]!, link);
+      // The link's own points strictly between the two nodes.
+      const s0 = along[k - 1]!.t * len + MERGE_M;
+      const s1 = along[k]!.t * len - MERGE_M;
+      const inner = link.path.filter((_, p) => cum[p]! > s0 && cum[p]! < s1);
+      addEdge(along[k - 1]!.node, along[k]!.node, link, inner);
+      if (!link.oneWay) addEdge(along[k]!.node, along[k - 1]!.node, link, [...inner].reverse());
     }
-    return { link, nodes: along };
+    return { link, nodes: along.map((x) => x.node) };
   });
 
   return { nodes, edges, out, in: inn, links: graphLinks };
@@ -272,21 +320,39 @@ export function buildRoadGraph(
  * if that is within reach meters; null otherwise.
  */
 function closestToPolyline(link: RoadLink, road: MapRoad, reach: number): number | null {
-  const minX = Math.min(link.a.x, link.b.x) - reach;
-  const maxX = Math.max(link.a.x, link.b.x) + reach;
-  const minZ = Math.min(link.a.z, link.b.z) - reach;
-  const maxZ = Math.max(link.a.z, link.b.z) + reach;
-  let best: { dist: number; ta: number } | null = null;
+  const xs = link.path.map((p) => p.x);
+  const zs = link.path.map((p) => p.z);
+  const minX = Math.min(...xs) - reach;
+  const maxX = Math.max(...xs) + reach;
+  const minZ = Math.min(...zs) - reach;
+  const maxZ = Math.max(...zs) + reach;
+  const cum = cumulative(link.path);
+  const total = cum[cum.length - 1]!;
+  let best: { dist: number; t: number } | null = null;
   for (let k = 0; k + 1 < road.points.length; k++) {
     const [ax, az] = road.points[k]!;
     const [bx, bz] = road.points[k + 1]!;
     // Quick skip: the city segment is nowhere near the link.
     if (Math.max(ax, bx) < minX || Math.min(ax, bx) > maxX) continue;
     if (Math.max(az, bz) < minZ || Math.min(az, bz) > maxZ) continue;
-    const d = segmentDistance(link.a, link.b, { x: ax, z: az }, { x: bx, z: bz });
-    if (d.dist <= reach && (!best || d.dist < best.dist)) best = d;
+    for (let i = 0; i + 1 < link.path.length; i++) {
+      const d = segmentDistance(
+        link.path[i]!,
+        link.path[i + 1]!,
+        { x: ax, z: az },
+        { x: bx, z: bz },
+      );
+      if (d.dist > reach || (best && d.dist >= best.dist)) continue;
+      const s = cum[i]! + d.ta * (cum[i + 1]! - cum[i]!);
+      best = { dist: d.dist, t: total > 0 ? s / total : 0 };
+    }
   }
-  return best ? best.ta : null;
+  return best ? best.t : null;
+}
+
+/** True when a link comes within tolM meters of a convex polygon. */
+export function linkTouches(link: RoadLink, poly: readonly Vec2[], tolM: number): boolean {
+  return link.pieces.some((piece) => convexPolygonsTouch(poly, piece, tolM));
 }
 
 /** The graph of the road pieces among these shapes (roads, gates, trestles), in their order. */
@@ -347,7 +413,7 @@ export function targetNode(graph: RoadGraph, shape: StructureShape, tolM: number
   let best: number | null = null;
   let bestDist = Infinity;
   for (const { link, nodes } of graph.links) {
-    if (!convexPolygonsTouch(poly, link.poly, tolM)) continue;
+    if (!linkTouches(link, poly, tolM)) continue;
     for (const n of nodes) {
       const p = graph.nodes[n]!.pos;
       const d = Math.hypot(p.x - shape.center.x, p.z - shape.center.z);
@@ -414,4 +480,32 @@ export function pathProblems<T>(
 /** True when the map has city roads a gate can connect to. */
 export function mapHasCityRoads(map: MapPreset | null): boolean {
   return map !== null && map.roads.length > 0;
+}
+
+/** Where three or more road pieces meet (a T-junction or a crossroads), and how far it reaches. */
+export interface Junction {
+  at: Vec2;
+  radiusM: number; // half the width of the widest road there
+}
+
+/**
+ * The junctions of a graph: nodes with three or more neighbouring nodes.
+ * Road markings stop there (render/), so the junction area stays plain.
+ */
+export function junctionsOf(graph: RoadGraph): Junction[] {
+  const out: Junction[] = [];
+  graph.nodes.forEach((node, i) => {
+    const neighbours = new Set<number>();
+    let half = 0;
+    for (const e of graph.out[i]!) {
+      neighbours.add(graph.edges[e]!.to);
+      half = Math.max(half, graph.edges[e]!.widthM / 2);
+    }
+    for (const e of graph.in[i]!) {
+      neighbours.add(graph.edges[e]!.from);
+      half = Math.max(half, graph.edges[e]!.widthM / 2);
+    }
+    if (neighbours.size >= 3) out.push({ at: { ...node.pos }, radiusM: half });
+  });
+  return out;
 }

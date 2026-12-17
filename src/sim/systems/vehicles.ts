@@ -35,7 +35,8 @@
 // saved, and after load it finds the road again from where it was (the
 // whole vehicle state joins the save in Task 27). The dev debug trucks
 // are vehicles only.
-import { angleToDir, closestOnSegment } from '../../shared/geometry';
+import { angleToDir } from '../../shared/geometry';
+import { closestOnPath, pointAlong } from '../../shared/road';
 import { MOVER_STRIDE } from '../../shared/protocol';
 import type { RoadGraph } from '../../shared/roadGraph';
 import type { RectShape, RulesData, Vec2 } from '../../shared/types';
@@ -397,14 +398,22 @@ function occupancy(w: World): Map<number, Span[]> {
   return occ;
 }
 
-/** A point s meters along an edge, in its right-hand lane when the road is two-way. */
+/**
+ * A point s meters along an edge, in its right-hand lane when the road is
+ * two-way. Along a curve (edge.path) it follows the curve's points.
+ */
 function lanePoint(t: TrafficState, edge: number, s: number): Vec2 {
   const e = t.graph.edges[edge]!;
+  const offset = e.oneWay ? 0 : e.widthM / 4;
+  if (e.path && e.cum) {
+    const { point, dir } = pointAlong(e.path, e.cum, s);
+    // Right of a direction (x, z) seen from above (north = -z) is (-z, x).
+    return { x: point.x - dir.z * offset, z: point.z + dir.x * offset };
+  }
   const a = t.graph.nodes[e.from]!.pos;
   const b = t.graph.nodes[e.to]!.pos;
   const f = e.lengthM > 0 ? Math.min(1, Math.max(0, s / e.lengthM)) : 0;
   const right = angleToDir(Math.atan2(a.z - b.z, b.x - a.x) - Math.PI / 2);
-  const offset = e.oneWay ? 0 : e.widthM / 4;
   return {
     x: a.x + (b.x - a.x) * f + right.x * offset,
     z: a.z + (b.z - a.z) * f + right.z * offset,
@@ -598,13 +607,11 @@ function remapVehicles(w: World): void {
     let best: { edge: number; s: number; score: number } | null = null;
     for (let i = 0; i < g.edges.length; i++) {
       const e = g.edges[i]!;
-      const a = g.nodes[e.from]!.pos;
-      const b = g.nodes[e.to]!.pos;
-      const c = closestOnSegment(v.pos, a, b);
+      const c = closestOnPath(v.pos, e.path ?? [g.nodes[e.from]!.pos, g.nodes[e.to]!.pos]);
       if (c.dist > REMAP_REACH_M) continue;
-      const along = (b.x - a.x) * dir.x + (b.z - a.z) * dir.z > 0;
+      const along = c.dir.x * dir.x + c.dir.z * dir.z > 0;
       const score = c.dist + (along ? 0 : REMAP_REACH_M);
-      if (!best || score < best.score) best = { edge: i, s: c.t * e.lengthM, score };
+      if (!best || score < best.score) best = { edge: i, s: c.s, score };
     }
     if (!best) continue;
     v.edge = best.edge;

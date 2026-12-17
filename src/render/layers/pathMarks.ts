@@ -5,15 +5,18 @@
 //   signs that keep the same size on screen at any zoom, drawn over
 //   everything.
 // - Design view: the warnings after the plan (from ui/ through
-//   bridge/design.ts, so they follow the drawing), plus a blue ring where
-//   a road end snapped. The design camera is orthographic, so the size on
-//   screen is kept by update() with the zoom.
+//   bridge/design.ts, so they follow the drawing), a blue ring where a
+//   road end snapped, and white square handles on the sides of the
+//   selected quay or container yard (click one to resize). The design
+//   camera is orthographic, so the size on screen is kept by update()
+//   with the zoom.
 import * as THREE from 'three';
 import type { Vec2 } from '../../shared/types';
 import { LAND_HEIGHT_M } from './terrain';
 
 const MARK_PX = 26; // size on screen in the design view, CSS pixels
 const SNAP_PX = 14;
+const HANDLE_PX = 14;
 const MARK_3D_SCALE = 0.04; // part of the view height in the 3D view
 const MARK_3D_Y_M = LAND_HEIGHT_M + 2; // the sign stands on this, over the place
 const DESIGN_Y_M = LAND_HEIGHT_M + 25; // above the plan preview
@@ -24,8 +27,8 @@ export interface PathMarkLayer {
   object: THREE.Group;
   /** The sim's warnings: shown in the 3D view. */
   setWarnings(points: readonly Vec2[]): void;
-  /** Warnings after the plan and the snap point: shown in the design view. */
-  setPreview(points: readonly Vec2[], snap: Vec2 | null): void;
+  /** Warnings after the plan, the snap point, and the resize handles: shown in the design view. */
+  setPreview(points: readonly Vec2[], snap: Vec2 | null, handles: readonly Vec2[]): void;
   setDesignMode(on: boolean): void;
   /** Call every frame while the design view is on: mpp = meters per CSS pixel. */
   update(mpp: number): void;
@@ -38,16 +41,19 @@ export function createPathMarkLayer(): PathMarkLayer {
 
   const warningTex = canvasTexture(drawWarning);
   const snapTex = canvasTexture(drawSnapRing);
+  const handleTex = canvasTexture(drawHandle);
   const mat = (map: THREE.Texture, sizeAttenuation: boolean) =>
     new THREE.SpriteMaterial({ map, sizeAttenuation, depthTest: false, depthWrite: false });
   const warning3d = mat(warningTex, false);
   const warning2d = mat(warningTex, true);
   const snap2d = mat(snapTex, true);
+  const handle2d = mat(handleTex, true);
 
   let designMode = false;
   let simPoints: readonly Vec2[] = [];
   let previewPoints: readonly Vec2[] = [];
   let snapPoint: Vec2 | null = null;
+  let handles: readonly Vec2[] = [];
   let sprites: { sprite: THREE.Sprite; px: number }[] = [];
   let lastMpp = 1;
 
@@ -65,6 +71,7 @@ export function createPathMarkLayer(): PathMarkLayer {
     if (designMode) {
       for (const p of previewPoints) add(p, warning2d, MARK_PX, DESIGN_Y_M);
       if (snapPoint) add(snapPoint, snap2d, SNAP_PX, DESIGN_Y_M + 1);
+      for (const h of handles) add(h, handle2d, HANDLE_PX, DESIGN_Y_M + 2);
       resize(lastMpp);
     } else {
       for (const p of simPoints) {
@@ -86,9 +93,10 @@ export function createPathMarkLayer(): PathMarkLayer {
       simPoints = points;
       if (!designMode) rebuild();
     },
-    setPreview(points, snap) {
+    setPreview(points, snap, sideHandles) {
       previewPoints = points;
       snapPoint = snap;
+      handles = sideHandles;
       if (designMode) rebuild();
     },
     setDesignMode(on) {
@@ -104,6 +112,8 @@ export function createPathMarkLayer(): PathMarkLayer {
       warning3d.dispose();
       warning2d.dispose();
       snap2d.dispose();
+      handle2d.dispose();
+      handleTex.dispose();
       warningTex.dispose();
       snapTex.dispose();
     },
@@ -151,4 +161,14 @@ function drawSnapRing(ctx: CanvasRenderingContext2D): void {
   ctx.lineWidth = 8;
   ctx.strokeStyle = SNAP_COLOR;
   ctx.stroke();
+}
+
+/** Resize handle: a white square with a dark edge. */
+function drawHandle(ctx: CanvasRenderingContext2D): void {
+  const s = TEX_PX;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(8, 8, s - 16, s - 16);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#2b3035';
+  ctx.strokeRect(8, 8, s - 16, s - 16);
 }

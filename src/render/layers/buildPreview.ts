@@ -3,8 +3,11 @@
 // outline; red when it has a problem; orange outline when selected.
 // A planned quay also shows its berthing front as a dark blue line; a
 // planned yard block its drive lane, use-colored edge, and slot grid; a
-// planned road its center line or one-way arrows; a planned gate its lanes.
-// Structures to demolish are marked by the structures layer instead.
+// planned road its center line or one-way arrows (stopping at junctions);
+// a planned gate its lanes. The line being drawn (a rectangle's first
+// side, a curved road's bend) is a thin blue line, and the lines a side
+// lined up with are dashed. Structures to demolish are marked by the
+// structures layer instead.
 //
 // The plan comes from ui/ through bridge/design.ts (setPlanPreview). The
 // plan is small, so everything is rebuilt on each change.
@@ -29,6 +32,7 @@ const PREVIEW_Y_M = LAND_HEIGHT_M + 20; // above the structures and container st
 const OK_COLOR = 0x2f7de1;
 const PROBLEM_COLOR = 0xd64541;
 const SELECTED_OUTLINE_COLOR = 0xe08a00;
+const SNAP_GUIDE_COLOR = 0xd63384; // dashed lines a side lined up with
 const FILL_OPACITY = 0.35;
 
 export interface BuildPreviewLayer {
@@ -56,6 +60,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const okLine = new THREE.LineBasicMaterial({ color: OK_COLOR });
   const problemLine = new THREE.LineBasicMaterial({ color: PROBLEM_COLOR });
   const selectedLine = new THREE.LineBasicMaterial({ color: SELECTED_OUTLINE_COLOR });
+  const dashedLine = new THREE.LineDashedMaterial({
+    color: SNAP_GUIDE_COLOR,
+    dashSize: 4,
+    gapSize: 3,
+    depthTest: false,
+  });
   const frontLine = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
   const yardMats = createYardMaterials({ seeThrough: true });
   const roadMarkMat = createRoadMarkMaterial();
@@ -85,17 +95,36 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
     setPreview(preview) {
       last = preview;
       clear();
-      if (preview.guide) {
-        const [a, b] = preview.guide;
+      if (preview.guide && preview.guide.length >= 2) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute(
           'position',
-          new THREE.Float32BufferAttribute([a.x, PREVIEW_Y_M, a.z, b.x, PREVIEW_Y_M, b.z], 3),
+          new THREE.Float32BufferAttribute(
+            preview.guide.flatMap((p) => [p.x, PREVIEW_Y_M, p.z]),
+            3,
+          ),
         );
         const guide = new THREE.Line(geo, okLine);
         guide.renderOrder = 2;
         group.add(guide);
         parts.push(guide);
+      }
+      dashedLine.dashSize = preview.dashM;
+      dashedLine.gapSize = preview.dashM * 0.75;
+      for (const [a, b] of preview.guides) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute(
+            [a.x, PREVIEW_Y_M + 0.2, a.z, b.x, PREVIEW_Y_M + 0.2, b.z],
+            3,
+          ),
+        );
+        const line = new THREE.Line(geo, dashedLine);
+        line.computeLineDistances();
+        line.renderOrder = 4;
+        group.add(line);
+        parts.push(line);
       }
       const problems = new Set(preview.problemKeys);
       for (const item of preview.items) {
@@ -136,7 +165,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
           parts.push(yard);
         }
         if (item.shape.type === 'road') {
-          const marks = roadMarkings(item.shape, PREVIEW_Y_M + 0.08, roadMarkMat);
+          const marks = roadMarkings(
+            item.shape,
+            PREVIEW_Y_M + 0.08,
+            roadMarkMat,
+            preview.junctions,
+          );
           marks.renderOrder = 2;
           group.add(marks);
           parts.push(marks);
@@ -156,6 +190,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
       okLine.dispose();
       problemLine.dispose();
       selectedLine.dispose();
+      dashedLine.dispose();
       frontLine.dispose();
       roadMarkMat.dispose();
       disposeYardMaterials(yardMats);

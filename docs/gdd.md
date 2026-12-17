@@ -200,7 +200,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle.
 3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Istilah: **row** adalah garis memanjang blok, searah panjang container. **Lajur slot** adalah satu garis melintang blok, yaitu slot di posisi memanjang yang sama di semua row. Setiap lajur slot hanya berisi satu ukuran: lajur 20 ft atau lajur 40 ft. Ukuran tidak boleh dicampur dalam satu lajur, jadi bila satu slot di lajur itu berisi 20 ft, slot lain di lajur yang sama juga 20 ft, di semua row dan semua tier. Lajur yang bersebelahan boleh beda ukuran. Grid slot tetap dan sama untuk semua lajur: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di lajur 20 ft berisi dua container 20 ft; slot di lajur 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Posisi tumpukan tidak pernah bergeser karena beda panjang container. Jalur alat (untuk truk dan alat yard) selebar 15 m ada di sepanjang satu sisi panjang blok, yaitu sisi yang digambar pertama; slot hanya diisi di sisa lahannya. Kapasitas blok yang ditampilkan dihitung dengan tumpukan 5 tier: setiap slot berisi 2 TEU per tier (dua container 20 ft atau satu container 40 ft). Lebar jalur alat dan tinggi tumpukan ini diatur di data aturan.
-4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain, ujung gate, tepi blok yard dan dermaga, trestle, dan jalan kota. MVP jalan lurus, jalan melengkung setelah MVP.
+4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain, badan jalan lain (jalan otomatis bercabang di situ menjadi pertigaan atau perempatan), ujung gate, tepi blok yard dan dermaga, trestle, dan jalan kota. Jalan bisa lurus (dua klik: titik awal dan titik akhir) atau melengkung (tiga klik: titik awal, titik sudut tikungan, titik akhir). Tikungan tidak boleh lebih tajam dari jari-jari minimum di data aturan. Marka jalan berhenti di bidang persimpangan.
 5. Gedung: ukuran tetap dalam meter, bisa diputar. Gate: truk lewat di sepanjang gate, kedua ujungnya terbuka dan kedua sisinya tertutup. Jalan hanya boleh menyambung ke ujung gate yang terbuka, lurus segaris dengan gate.
 6. Snapping agar mudah merapikan: titik, panjang, dan lebar selalu dibulatkan ke meter. Untuk arah sisi, pemain memilih snap per 15 derajat (bawaan), mengetik sudutnya sendiri (0 derajat = timur, 90 derajat = utara), atau bebas tanpa snap sudut. Jalan yang dimulai dari ujung jalan atau gate juga bisa snap lurus melanjutkannya. Jalan yang menempel ke blok yard, dermaga, trestle, atau jalan kota tetap lurus mengikuti sudutnya, kecuali mode bebas.
 7. Batasan:
@@ -219,9 +219,9 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Semua pembangunan dilakukan lewat mode desain. Permainan dimulai di tampilan 3D dengan modal awal. Saat ingin membangun, pemain pindah ke mode desain.
 2. Mode desain menampilkan peta dari atas dalam 2D, seperti gambar masterplan: garis pantai, kedalaman laut, bangunan yang sudah ada, dan grid ukuran dalam meter. Simulasi tetap berjalan di latar.
-3. Pemain menggambar dermaga dan trestle, blok yard (di layar disebut **container yard**), jalan lurus, dan gate. Gambar ini masih rencana: belum dibangun dan belum membayar.
+3. Pemain menggambar dermaga dan trestle, blok yard (di layar disebut **container yard**), jalan (lurus atau melengkung), dan gate. Gambar ini masih rencana: belum dibangun dan belum membayar.
 4. Selama menggambar, game menampilkan ukuran tiap objek, jumlah slot yard, kapal terbesar yang bisa sandar, peringatan aturan (tumpang tindih, di luar area bangun, jalan tidak tersambung), dan total biaya rencana dibandingkan uang yang dimiliki.
-5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain. Peruntukan blok yard (impor atau ekspor) tidak dipilih saat menggambar: blok baru berperuntukan impor, dan pemain mengubahnya di tampilan 3D dengan mengklik blok itu, tanpa biaya.
+5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain. Panjang dan lebar dermaga dan container yard (yang sudah jadi maupun yang masih rencana) bisa diubah dengan menarik sisinya. Luas yang bertambah dibayar sesuai harga bangun. Luas yang berkurang mendapat pengembalian sebagian harganya (bagiannya diatur di data harga). Dermaga atau container yard yang sedang dipakai (ada kapal sandar, alat yang ditugaskan, atau container) tidak bisa diubah ukurannya. Saat menggambar atau mengubah ukuran, sisi yang digerakkan menempel ke garis sisi bangunan atau jalan lain yang sejajar di dekatnya, dan garis itu tampil putus-putus sebagai bantuan. Peruntukan blok yard (impor atau ekspor) tidak dipilih saat menggambar: blok baru berperuntukan impor, dan pemain mengubahnya di tampilan 3D dengan mengklik blok itu, tanpa biaya.
 6. Tombol **Setujui** (Approve) menjalankan rencana: uang langsung dipotong sebesar total biaya, bangunan langsung muncul, dan pemain tetap di mode desain untuk lanjut merencanakan. Pemain kembali ke tampilan 3D sendiri (tombol Tampilan 3D atau B). Rencana yang melanggar aturan atau melebihi uang tidak bisa disetujui.
 7. Setelah MVP: durasi pembangunan. Bangunan yang disetujui menjadi area konstruksi dulu dan baru bisa dipakai setelah waktu tertentu.
 
@@ -420,7 +420,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
    2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
    3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
    4. Lonjakan volume dan event yang lebih sulit.
-3. **Dunia dan bangunan**: site selain Surabaya dan Batam, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan, jalan melengkung, durasi pembangunan (lihat 4.5).
+3. **Dunia dan bangunan**: site selain Surabaya dan Batam, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan, durasi pembangunan (lihat 4.5).
 4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
 
 ### 9.2 Ide yang ditunda
@@ -446,7 +446,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 
 1. **Mode**: Sandbox dan Career (kalah bila bangkrut atau reputasi di bawah 20 selama 3 bulan game).
 2. **Site**: 2 peta preset, Surabaya dan Batam (keduanya wajib ada).
-3. **Bangun** (ukuran nyata dalam meter): lewat mode desain 2D (lihat 4.5), pemain menggambar dermaga (termasuk trestle), blok yard, jalan lurus, dan gate sebagai rencana, melihat total biaya, lalu menyetujuinya. Uang langsung dipotong dan bangunan langsung jadi.
+3. **Bangun** (ukuran nyata dalam meter): lewat mode desain 2D (lihat 4.5), pemain menggambar dermaga (termasuk trestle), blok yard, jalan (lurus atau melengkung), dan gate sebagai rencana, melihat total biaya, lalu menyetujuinya. Uang langsung dipotong dan bangunan langsung jadi.
 4. **Alokasi yard**: pemain menentukan peruntukan tiap blok (impor atau ekspor).
 5. **Peralatan**: HMC (harbour mobile crane), RTG atau reach stacker, truk internal, tugboat. Alat dikirim setelah dibeli: alat kecil lewat gate, alat besar dan tugboat lewat laut.
 6. **Kapal**: 1 ukuran (feeder). Kapal mengantre di anchorage sampai pemain mengirim tugboat, dan pergi bila menunggu lebih dari 24 jam game. Pemilihan dermaga dan sandar otomatis.
@@ -473,7 +473,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 6. Container kosong.
 7. Transshipment, CFS, reefer.
 8. Shift, jumlah, dan gaji pekerja.
-9. Pilih lokasi bebas, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, jalan melengkung, durasi pembangunan.
+9. Pilih lokasi bebas, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, durasi pembangunan.
 10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
 11. Autosave, cloud save, leaderboard.
 12. File audio (musik dan efek suara).

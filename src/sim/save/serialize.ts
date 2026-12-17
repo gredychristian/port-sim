@@ -64,7 +64,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 
 /** The saved weather: the weather now and the state of its own random numbers. */
 export type WeatherSave = WeatherNow & { rngState: number };
@@ -88,7 +88,7 @@ export interface SaveData {
   gameOver: GameOverReason | null; // since version 13
   weather: WeatherSave; // since version 14
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
-  structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4
+  structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17
   ships: Ship[]; // since version 5
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
   orders: EquipmentOrder[]; // since version 7
@@ -209,7 +209,8 @@ const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
 const GAME_OVER_REASONS: readonly GameOverReason[] = ['bankrupt', 'reputation'];
 // Every structure is a rectangle with these fields; only the type differs,
-// a yard block also has its use, and a road whether it is one-way.
+// a yard block also has its use, and a road whether it is one-way (and
+// its bend point when curved, since version 17).
 const STRUCTURE_TYPES: readonly StructureType[] = [
   'testBox',
   'quay',
@@ -663,7 +664,15 @@ function checkStructure(v: unknown, field: string): Structure {
     }
     case 'road': {
       const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');
-      return { id, type, ...rect, oneWay };
+      if (v.bend === undefined) return { id, type, ...rect, oneWay };
+      const bend = isObject(v.bend) ? v.bend : bad('.bend');
+      return {
+        id,
+        type,
+        ...rect,
+        oneWay,
+        bend: { x: num(bend.x, '.bend.x'), z: num(bend.z, '.bend.z') },
+      };
     }
     default:
       return { id, type, ...rect };

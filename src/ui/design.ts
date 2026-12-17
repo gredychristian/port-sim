@@ -12,10 +12,19 @@
 // A new yard block (container yard) is for import (NEW_YARD_USE); the
 // player sets its use later in the 3D view (ui/panels/YardPanel.tsx).
 //
-// Roads are drawn end to end with two clicks each, and gates placed with
-// one click (drawRoad.ts). The road or gate under the cursor is the draft
-// too. Places no road reaches after the plan are warned about (path
-// warnings, shared/roadGraph.ts): they do not stop the plan.
+// Roads are drawn end to end with two clicks each (straight), or three
+// (curved: start, bend point, end), and gates placed with one click
+// (drawRoad.ts). The road or gate under the cursor is the draft too.
+// Places no road reaches after the plan are warned about (path warnings,
+// shared/roadGraph.ts): they do not stop the plan.
+//
+// Resize: with the select tool, a selected quay or container yard (built
+// or planned) shows a handle in the middle of each side. Click a handle,
+// move the cursor, click again: that side moves (whole meters), the
+// opposite side stays. A built one gets a resize item on the plan (cost
+// or refund, shared/plan.ts); a planned one simply changes. While a side
+// moves, and while the sides of a new rectangle are drawn, the side snaps
+// onto the line of a parallel side nearby, shown dashed (edgeSnap.ts).
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -26,9 +35,12 @@ import {
 } from '../bridge/design';
 import { sendCommand } from '../bridge/simClient';
 import { quayInfo, type QuayInfo } from '../shared/berth';
-import { pointInPolygon } from '../shared/geometry';
+import { angleToDir, pointInPolygon } from '../shared/geometry';
 import {
+  RESIZABLE,
   checkPlan,
+  resizeCost,
+  resizedShape,
   shapeCost,
   shapePolygon,
   type Plan,
@@ -37,15 +49,18 @@ import {
 } from '../shared/plan';
 import {
   buildRoadNetwork,
+  junctionsOf,
   mapHasCityRoads,
   centerLine,
   pathProblems,
   type PathProblem,
   type PathProblemReason,
+  type RoadGraph,
 } from '../shared/roadGraph';
 import type {
   ContainerFlow,
   RectShape,
+  Structure,
   StructureShape,
   StructureType,
   Vec2,
@@ -53,8 +68,11 @@ import type {
 import { yardLayout, type YardLayout } from '../shared/yard';
 import {
   MIN_SIDE_M,
+  leftOf,
   normalizeAngle,
   rectFromPoints,
+  rectFromSide,
+  sideOf,
   snapDirection,
   snapEnd,
   snapPoint,
@@ -66,11 +84,19 @@ import {
   rayToSnap,
   roadEndsOf,
   roadFromPoints,
+  roadPathsOf,
   snapRadiusM,
   snapRoadPoint,
   type MoreSnapTargets,
 } from './drawRoad';
-import { useGameStore, type AngleMode, type GameState, type PlanTool } from './store';
+import { segmentsOf, snapEdgeOffset, type SnapSegment } from './edgeSnap';
+import {
+  useGameStore,
+  type AngleMode,
+  type GameState,
+  type PlanTool,
+  type Resizing,
+} from './store';
 
 /** Size of the test box placed with one click. A UI default, not a game rule. */
 export const TEST_BOX_SIZE = { lengthM: 100, widthM: 60 } as const;
@@ -134,22 +160,40 @@ function hasDraft(tool: PlanTool): boolean {
   return isDrawTool(tool) || tool === 'road' || tool === 'gate';
 }
 
-/** The structures that stand after the plan: built ones not demolished. */
-function keptStructures(s: GameState) {
-  return s.structures.filter((x) => !isMarkedForDemolish(s, x.id));
+/** The structures that stand after the plan: built ones not demolished, with their new size. */
+function keptStructures(s: GameState): Structure[] {
+  return s.structures
+    .filter((x) => !isMarkedForDemolish(s, x.id))
+    .map((x) => {
+      const item = resizeItemOf(s, x.id);
+      return item ? ({ ...resizedShape(x, item.rect), id: x.id } as Structure) : x;
+    });
+}
+
+/** The resize item of a built structure on the plan, if any. */
+function resizeItemOf(s: GameState, structureId: number) {
+  return s.plan.items.find(
+    (i): i is Extract<PlanItem, { action: 'resize' }> =>
+      i.action === 'resize' && i.structureId === structureId,
+  );
+}
+
+/** Everything that stands after the plan: kept structures and the planned objects. */
+function standingShapes(s: GameState): StructureShape[] {
+  const planned = s.plan.items.flatMap((i) => (i.action === 'build' ? [i.shape] : []));
+  return [...keptStructures(s), ...planned];
 }
 
 /** Ends that a road or gate may snap to: of the kept roads and gates, and those on the plan. */
 function snapEnds(s: GameState) {
-  const planned = s.plan.items.flatMap((i) => (i.action === 'build' ? [i.shape] : []));
-  return roadEndsOf([...keptStructures(s), ...planned]);
+  return roadEndsOf(standingShapes(s));
 }
 
-/** Outlines of the kept and planned container yards and quays, and the trestles: road snap targets. */
+/** Kept and planned roads, outlines of container yards and quays, and trestles: road snap targets. */
 function moreSnapTargets(s: GameState): MoreSnapTargets & { outlines: Vec2[][] } {
-  const planned = s.plan.items.flatMap((i) => (i.action === 'build' ? [i.shape] : []));
-  const shapes = [...keptStructures(s), ...planned];
+  const shapes = standingShapes(s);
   return {
+    roads: roadPathsOf(shapes),
     outlines: shapes
       .filter((x) => x.type === 'yardBlock' || x.type === 'quay')
       .map((x) => shapePolygon(x)),
@@ -161,10 +205,71 @@ function moreSnapTargets(s: GameState): MoreSnapTargets & { outlines: Vec2[][] }
   };
 }
 
-/** The road from a to b, its ends fitted to the yards and quays they touch. */
-function roadBetween(s: GameState, a: Vec2, b: Vec2) {
-  const [fa, fb] = fitRoadEnds(a, b, s.roadWidthM, moreSnapTargets(s).outlines);
-  return roadFromPoints(fa, fb, s.roadWidthM, s.roadOneWay);
+/** The road from a to b (curved toward bend), its ends fitted to the yards and quays they touch. */
+function roadBetween(s: GameState, a: Vec2, b: Vec2, bend?: Vec2) {
+  const [fa, fb] = fitRoadEnds(a, b, s.roadWidthM, moreSnapTargets(s).outlines, bend);
+  return roadFromPoints(fa, fb, s.roadWidthM, s.roadOneWay, bend);
+}
+
+/** Sides of everything that stands after the plan, but `skip` (what is being resized). */
+function edgeSegments(s: GameState, skip?: Resizing['target']): SnapSegment[] {
+  const kept = keptStructures(s).filter((x) => !(skip?.kind === 'structure' && skip.id === x.id));
+  const planned = s.plan.items.flatMap((i) =>
+    i.action === 'build' && !(skip?.kind === 'item' && skip.key === i.key) ? [i.shape] : [],
+  );
+  return segmentsOf([...kept, ...planned].map((x) => shapePolygon(x)));
+}
+
+/** Where the side of a rectangle being drawn snaps (edgeSnap.ts), with its dashed guide. */
+function edgeSnapFor(
+  s: GameState,
+  origin: Vec2,
+  dir: Vec2,
+  normal: Vec2,
+  offset: number,
+  span: [number, number],
+  skip?: Resizing['target'],
+) {
+  return snapEdgeOffset(
+    origin,
+    dir,
+    normal,
+    offset,
+    span,
+    edgeSegments(s, skip),
+    snapRadiusM(s.hoverMpp),
+  );
+}
+
+/**
+ * End B of a rectangle's first side for a cursor at p: the angle snap,
+ * then its length snapped to line up with a side across it nearby.
+ */
+function rectEndPoint(s: GameState, a: Vec2, p: Vec2): { at: Vec2; guide: [Vec2, Vec2] | null } {
+  const b = snapEnd(a, p, angleSnapOf(s));
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  if (len < MIN_SIDE_M) return { at: b, guide: null };
+  const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
+  const across = leftOf(a, b);
+  const snap = edgeSnapFor(s, a, across, dir, len, [0, 0]);
+  if (!snap.guide) return { at: b, guide: null };
+  return { at: { x: a.x + dir.x * snap.offset, z: a.z + dir.z * snap.offset }, guide: snap.guide };
+}
+
+/**
+ * The rectangle on side A-B for a cursor at p: its width in whole meters,
+ * or snapped to line up with a parallel side nearby.
+ */
+function rectAt(s: GameState, a: Vec2, b: Vec2, p: Vec2) {
+  const lengthM = Math.hypot(b.x - a.x, b.z - a.z);
+  const raw = sideOf(a, b, p);
+  const sign = raw < 0 ? -1 : 1;
+  const left = leftOf(a, b);
+  const normal = { x: left.x * sign, z: left.z * sign };
+  const dir = { x: (b.x - a.x) / lengthM, z: (b.z - a.z) / lengthM };
+  const snap = edgeSnapFor(s, a, dir, normal, Math.abs(raw), [0, lengthM]);
+  if (!snap.guide) return { rect: rectFromPoints(a, b, p), guide: null };
+  return { rect: rectFromSide(a, b, lengthM, sign * snap.offset), guide: snap.guide };
 }
 
 /**
@@ -212,6 +317,100 @@ function angleSnapOf(s: GameState, from?: Vec2): AngleSnap {
   return end ? { kind: 'step', prefer: end.outward } : { kind: 'step' };
 }
 
+// ---- Resize (moving a side of a quay or container yard) ----
+
+/** Unit vectors along a rectangle (its rotation) and to its left. */
+function axesOf(r: RectShape): { along: Vec2; left: Vec2 } {
+  return { along: angleToDir(r.rotation), left: angleToDir(r.rotation + Math.PI / 2) };
+}
+
+/** Direction out of a rectangle through one of its sides (Resizing.edge), and that side's half size. */
+function edgeFrame(r: RectShape, edge: Resizing['edge']) {
+  const { along, left } = axesOf(r);
+  const axis = edge < 2 ? along : left;
+  const sign = edge % 2 === 0 ? 1 : -1;
+  return {
+    out: { x: axis.x * sign, z: axis.z * sign }, // out of the rectangle through the side
+    side: edge < 2 ? left : along, // along the side
+    half: edge < 2 ? r.lengthM / 2 : r.widthM / 2, // center to the side
+    other: edge < 2 ? r.widthM : r.lengthM, // length of the side
+  };
+}
+
+/** Middles of the four sides, in Resizing.edge order: where the handles are. */
+export function sideHandles(r: RectShape): Vec2[] {
+  return ([0, 1, 2, 3] as const).map((edge) => {
+    const f = edgeFrame(r, edge);
+    return { x: r.center.x + f.out.x * f.half, z: r.center.z + f.out.z * f.half };
+  });
+}
+
+/**
+ * The shape a resize target has now: a planned quay or yard, or a built
+ * one (with the size the plan already gives it). undefined when it cannot
+ * be resized (another type, gone, or to be demolished).
+ */
+function resizableShape(s: GameState, target: Resizing['target']): StructureShape | undefined {
+  if (target.kind === 'item') {
+    const item = s.plan.items.find((i) => i.key === target.key);
+    return item?.action === 'build' && RESIZABLE.includes(item.shape.type) ? item.shape : undefined;
+  }
+  const built = keptStructures(s).find((x) => x.id === target.id);
+  return built && RESIZABLE.includes(built.type) ? built : undefined;
+}
+
+/** The selected thing as a resize target, when it can be resized. */
+function selectedResizable(
+  s: GameState,
+): { target: Resizing['target']; shape: StructureShape } | null {
+  const sel = s.planSelection;
+  if (!sel || s.planTool !== 'select') return null;
+  const target: Resizing['target'] =
+    sel.kind === 'item' ? { kind: 'item', key: sel.key } : { kind: 'structure', id: sel.id };
+  const shape = resizableShape(s, target);
+  return shape ? { target, shape } : null;
+}
+
+/**
+ * The new rectangle while a side follows the cursor: the opposite side
+ * stays, the moving side goes to the cursor (whole meters), or lines up
+ * with a parallel side nearby (with a dashed guide). null when the target
+ * is gone.
+ */
+function resizeAt(
+  s: GameState,
+  r: Resizing,
+  cursor: Vec2,
+): { rect: RectShape; guides: [Vec2, Vec2][] } | null {
+  const shape = resizableShape(s, r.target);
+  if (!shape) return null;
+  const f = edgeFrame(shape, r.edge);
+  // The middle of the side that stays.
+  const origin = { x: shape.center.x - f.out.x * f.half, z: shape.center.z - f.out.z * f.half };
+  const raw = (cursor.x - origin.x) * f.out.x + (cursor.z - origin.z) * f.out.z;
+  const snap = edgeSnapFor(s, origin, f.side, f.out, raw, [-f.other / 2, f.other / 2], r.target);
+  const size = Math.max(MIN_SIDE_M, snap.guide ? snap.offset : Math.round(raw));
+  const rect: RectShape = {
+    center: { x: origin.x + (f.out.x * size) / 2, z: origin.z + (f.out.z * size) / 2 },
+    rotation: shape.rotation,
+    lengthM: r.edge < 2 ? size : shape.lengthM,
+    widthM: r.edge < 2 ? shape.widthM : size,
+  };
+  return { rect, guides: snap.guide && size === snap.offset ? [snap.guide] : [] };
+}
+
+/** True when two rectangles are the same (to float rounding). */
+function sameRect(a: RectShape, b: RectShape): boolean {
+  const eq = (x: number, y: number) => Math.abs(x - y) < 1e-6;
+  return (
+    eq(a.center.x, b.center.x) &&
+    eq(a.center.z, b.center.z) &&
+    eq(a.rotation, b.rotation) &&
+    eq(a.lengthM, b.lengthM) &&
+    eq(a.widthM, b.widthM)
+  );
+}
+
 // ---- Derived values (memoized: same inputs, same answer object) ----
 
 /** Remembers the last answer of f for the same inputs (compared with ===). */
@@ -250,27 +449,39 @@ export function usePlanCheck(): PlanCheck | null {
 
 /**
  * What is being drawn: the rectangle (once two corners are set) or the
- * first side as a line; the road from its first end to the cursor; the
- * gate under the cursor. snap = where a road end snapped to.
+ * first side as a line; the road from its first end (and bend) to the
+ * cursor; the gate under the cursor; or the new size of a quay or yard
+ * whose side is being moved (resize). guide = thin line of the drawing
+ * (a first side, or a road's bend); guides = dashed lines a side lined
+ * up with; snap = where a road end snapped to.
  */
 export interface Draft {
   shape: StructureShape | null;
-  guide: [Vec2, Vec2] | null;
+  guide: Vec2[] | null;
+  guides: [Vec2, Vec2][];
   snap: Vec2 | null;
+  resize: { target: Resizing['target']; rect: RectShape } | null;
 }
 
-const NO_DRAFT: Draft = { shape: null, guide: null, snap: null };
+const NO_DRAFT: Draft = { shape: null, guide: null, guides: [], snap: null, resize: null };
+
+/** A draft with only these fields set. */
+function draft(fields: Partial<Draft>): Draft {
+  return { ...NO_DRAFT, ...fields };
+}
 
 export const draftOf = memo(
   (s) => [
     s.planTool,
     s.draftPoints,
+    s.resizing,
     s.hover,
     s.hoverMpp,
     s.angleMode,
     s.fixedAngleDeg,
     s.roadWidthM,
     s.roadOneWay,
+    s.roadCurve,
     s.gateAngleDeg,
     s.plan,
     s.structures,
@@ -281,29 +492,79 @@ export const draftOf = memo(
     const tool = s.planTool;
     const [a, b] = s.draftPoints;
     if (!s.hover) return NO_DRAFT;
-    if (tool === 'gate') return { shape: gateShapeAt(s, s.hover), guide: null, snap: null };
+    if (s.resizing) {
+      const r = resizeAt(s, s.resizing, s.hover);
+      return r
+        ? draft({ resize: { target: s.resizing.target, rect: r.rect }, guides: r.guides })
+        : NO_DRAFT;
+    }
+    if (tool === 'gate') return draft({ shape: gateShapeAt(s, s.hover) });
     if (tool === 'road') {
-      const end = roadPoint(s, s.hover, a);
+      if (s.roadCurve && a && !b) {
+        // Curved road, second click: the bend point.
+        return draft({ guide: [a, snapEnd(a, s.hover, angleSnapOf(s, a))] });
+      }
+      const from = s.roadCurve ? b : a;
+      const end = roadPoint(s, s.hover, from);
       const snap = end.snapped ? end.at : null;
-      if (!a) return { shape: null, guide: null, snap };
-      return { shape: roadBetween(s, a, end.at), guide: null, snap };
+      if (!a) return draft({ snap });
+      if (s.roadCurve && b) {
+        return draft({ shape: roadBetween(s, a, end.at, b), guide: [a, b, end.at], snap });
+      }
+      return draft({ shape: roadBetween(s, a, end.at), snap });
     }
     if (!isDrawTool(tool) || !a) return NO_DRAFT;
-    if (!b) return { shape: null, guide: [a, snapEnd(a, s.hover, angleSnapOf(s))], snap: null };
-    const rect = rectFromPoints(a, b, s.hover);
+    if (!b) {
+      const end = rectEndPoint(s, a, s.hover);
+      return draft({ guide: [a, end.at], guides: end.guide ? [end.guide] : [] });
+    }
+    const { rect, guide } = rectAt(s, a, b, s.hover);
     return rect
-      ? { shape: shapeOf(tool, rect), guide: null, snap: null }
-      : { shape: null, guide: [a, b], snap: null };
+      ? draft({ shape: shapeOf(tool, rect), guides: guide ? [guide] : [] })
+      : draft({ guide: [a, b] });
+  },
+);
+
+/** The plan with the draft in it: a new object, or the new size of the one being resized. */
+export const previewPlanOf = memo(
+  (s) => [s.plan, draftOf(s)],
+  (s): Plan => {
+    const d = draftOf(s);
+    if (d.resize) {
+      const { target, rect } = d.resize;
+      if (target.kind === 'item') {
+        return {
+          items: s.plan.items.map((i) =>
+            i.key === target.key && i.action === 'build'
+              ? { ...i, shape: resizedShape(i.shape, rect) }
+              : i,
+          ),
+        };
+      }
+      const existing = resizeItemOf(s, target.id);
+      const item: PlanItem = {
+        key: existing?.key ?? DRAFT_KEY,
+        action: 'resize',
+        structureId: target.id,
+        rect,
+      };
+      return existing
+        ? { items: s.plan.items.map((i) => (i === existing ? item : i)) }
+        : { items: [...s.plan.items, item] };
+    }
+    if (d.shape) {
+      return { items: [...s.plan.items, { key: DRAFT_KEY, action: 'build', shape: d.shape }] };
+    }
+    return s.plan;
   },
 );
 
 /** The plan plus the draft, checked together: what the preview shows. */
 export const previewCheckOf = memo(
-  (s) => [planCheckOf(s), draftOf(s)],
+  (s) => [planCheckOf(s), previewPlanOf(s)],
   (s) => {
-    const shape = draftOf(s).shape;
-    if (!shape) return planCheckOf(s);
-    return check(s, { items: [...s.plan.items, { key: DRAFT_KEY, action: 'build', shape }] });
+    const plan = previewPlanOf(s);
+    return plan === s.plan ? planCheckOf(s) : check(s, plan);
   },
 );
 
@@ -314,28 +575,66 @@ export type PathTag = { kind: 'structure'; id: number } | { kind: 'item'; key: n
  * Places no road would reach after the plan, the draft included: the
  * same check the sim makes after Setujui (shared/roadGraph.ts).
  */
-export const previewPathProblemsOf = memo(
-  (s) => [s.structures, s.plan, draftOf(s), s.map, s.buildRules],
-  (s): PathProblem<PathTag>[] => {
-    const rules = s.buildRules;
-    if (!rules) return [];
-    const targets: { tag: PathTag; shape: StructureShape }[] = keptStructures(s).map((x) => ({
-      tag: { kind: 'structure', id: x.id },
-      shape: x,
-    }));
-    for (const item of s.plan.items) {
+/** What stands after the plan with the draft, named for the path warnings. */
+const previewTargetsOf = memo(
+  (s) => [s.structures, previewPlanOf(s)],
+  (s): { tag: PathTag; shape: StructureShape }[] => {
+    const plan = previewPlanOf(s);
+    const demolished = new Set(
+      plan.items.flatMap((i) => (i.action === 'demolish' ? [i.structureId] : [])),
+    );
+    const targets: { tag: PathTag; shape: StructureShape }[] = [];
+    for (const x of s.structures) {
+      if (demolished.has(x.id)) continue;
+      const item = plan.items.find((i) => i.action === 'resize' && i.structureId === x.id);
+      targets.push({
+        tag: { kind: 'structure', id: x.id },
+        shape: item?.action === 'resize' ? resizedShape(x, item.rect) : x,
+      });
+    }
+    for (const item of plan.items) {
       if (item.action === 'build') {
         targets.push({ tag: { kind: 'item', key: item.key }, shape: item.shape });
       }
     }
-    const draft = draftOf(s).shape;
-    if (draft) targets.push({ tag: { kind: 'item', key: DRAFT_KEY }, shape: draft });
-    const graph = buildRoadNetwork(
-      targets.map((t) => t.shape),
+    return targets;
+  },
+);
+
+/** The road graph after the plan with the draft (for the warnings and the junctions). */
+const previewGraphOf = memo(
+  (s) => [previewTargetsOf(s), s.map, s.buildRules],
+  (s): RoadGraph | null => {
+    const rules = s.buildRules;
+    if (!rules) return null;
+    return buildRoadNetwork(
+      previewTargetsOf(s).map((t) => t.shape),
       s.map,
       rules.road,
     );
-    return pathProblems(graph, targets, mapHasCityRoads(s.map), rules.road.joinToleranceM);
+  },
+);
+
+const junctionsPreviewOf = memo(
+  (s) => [previewGraphOf(s)],
+  (s) => {
+    const graph = previewGraphOf(s);
+    return graph ? junctionsOf(graph) : [];
+  },
+);
+
+export const previewPathProblemsOf = memo(
+  (s) => [previewGraphOf(s), previewTargetsOf(s)],
+  (s): PathProblem<PathTag>[] => {
+    const rules = s.buildRules;
+    const graph = previewGraphOf(s);
+    if (!rules || !graph) return [];
+    return pathProblems(
+      graph,
+      previewTargetsOf(s),
+      mapHasCityRoads(s.map),
+      rules.road.joinToleranceM,
+    );
   },
 );
 
@@ -369,6 +668,7 @@ export interface YardInfo {
 export const focusInfoOf = memo(
   (s) => [
     draftOf(s),
+    previewPlanOf(s),
     previewCheckOf(s),
     previewPathProblemsOf(s),
     s.planSelection,
@@ -383,13 +683,46 @@ export const focusInfoOf = memo(
     let shape: StructureShape | undefined;
     let key: number | null = null;
     let tag: PathTag;
+    const rules = s.buildRules;
+    // A built structure with a new size on the plan (or being resized now).
+    const sid = sel?.kind === 'structure' ? sel.id : null;
+    const resize =
+      sid === null
+        ? undefined
+        : previewPlanOf(s).items.find(
+            (i): i is Extract<PlanItem, { action: 'resize' }> =>
+              i.action === 'resize' && i.structureId === sid,
+          );
+    if (resize) {
+      const built = s.structures.find((x) => x.id === resize.structureId);
+      if (!built) return null;
+      shape = resizedShape(built, resize.rect);
+      title = `${shapeLabel(built)} #${built.id} (ubah ukuran)`;
+      const tagged: PathTag = { kind: 'structure', id: built.id };
+      const path = pathProblemOf(s, tagged);
+      return {
+        title,
+        shape,
+        cost: rules ? resizeCost(built, resize.rect, rules.buildCost) : 0,
+        problem: previewCheckOf(s)?.issues.find((i) => i.key === resize.key)?.reason ?? null,
+        pathProblem: path ? pathProblemText(path) : null,
+        quay:
+          shape.type === 'quay' && s.map && rules
+            ? quayInfo(shape, s.map, rules.berth, s.shipClasses)
+            : null,
+        yard:
+          shape.type === 'yardBlock' && rules
+            ? { layout: yardLayout(shape, rules.yard), use: shape.use }
+            : null,
+      };
+    }
     if (draft) {
       title = `${shapeLabel(draft)} (sedang digambar)`;
       shape = draft;
       key = DRAFT_KEY;
       tag = { kind: 'item', key };
     } else if (sel?.kind === 'item') {
-      const item = s.plan.items.find((i) => i.key === sel.key);
+      const item = previewPlanOf(s).items.find((i) => i.key === sel.key);
       if (item?.action !== 'build') return null;
       title = `${shapeLabel(item.shape)} (rencana)`;
       shape = item.shape;
@@ -403,7 +736,6 @@ export const focusInfoOf = memo(
     } else {
       return null;
     }
-    const rules = s.buildRules;
     const path = pathProblemOf(s, tag);
     return {
       title,
@@ -444,7 +776,12 @@ export function toggleDesignMode(): void {
 }
 
 export function setPlanTool(planTool: PlanTool): void {
-  set({ planTool, draftPoints: [] });
+  set({ planTool, draftPoints: [], resizing: null });
+}
+
+/** Straight (two clicks) or curved (three clicks) roads. */
+export function setRoadCurve(roadCurve: boolean): void {
+  set({ roadCurve, draftPoints: [] });
 }
 
 export function setAngleMode(angleMode: AngleMode): void {
@@ -514,11 +851,11 @@ function drawClick(tool: DrawTool, at: Vec2): void {
   if (!a) {
     set({ draftPoints: [snapPoint(at)] });
   } else if (!b) {
-    const end = snapEnd(a, at, angleSnapOf(s));
+    const end = rectEndPoint(s, a, at).at;
     if (Math.hypot(end.x - a.x, end.z - a.z) < MIN_SIDE_M) return;
     set({ draftPoints: [a, end] });
   } else {
-    const rect = rectFromPoints(a, b, at);
+    const rect = rectAt(s, a, b, at).rect;
     if (!rect) return;
     const key = nextKey++;
     addItem({ key, action: 'build', shape: shapeOf(tool, rect) });
@@ -528,18 +865,25 @@ function drawClick(tool: DrawTool, at: Vec2): void {
 }
 
 /**
- * One click of the road tool: sets end A, or ends the road at B and puts
- * it on the plan. The next road starts at B (right click stops).
+ * One click of the road tool: sets end A (and, for a curved road, then
+ * the bend point), or ends the road at B and puts it on the plan. The
+ * next road starts at B (right click stops).
  */
 function roadClick(at: Vec2): void {
   const s = get();
-  const [a] = s.draftPoints;
-  const end = roadPoint(s, at, a);
+  const [a, bend] = s.draftPoints;
   if (!a) {
-    set({ draftPoints: [end.at] });
+    set({ draftPoints: [roadPoint(s, at).at] });
     return;
   }
-  const shape = roadBetween(s, a, end.at);
+  if (s.roadCurve && !bend) {
+    const c = snapEnd(a, at, angleSnapOf(s, a));
+    if (Math.hypot(c.x - a.x, c.z - a.z) < MIN_SIDE_M) return;
+    set({ draftPoints: [a, c] });
+    return;
+  }
+  const end = roadPoint(s, at, s.roadCurve ? bend : a);
+  const shape = roadBetween(s, a, end.at, s.roadCurve ? bend : undefined);
   if (!shape) return;
   const key = nextKey++;
   addItem({ key, action: 'build', shape });
@@ -556,10 +900,73 @@ function gateClick(at: Vec2): void {
   set({ planSelection: { kind: 'item', key } });
 }
 
+/** Grabs a side of the selected quay or yard when the click is on its handle. True if grabbed. */
+function grabHandle(at: Vec2): boolean {
+  const s = get();
+  const found = selectedResizable(s);
+  if (!found) return false;
+  const reach = snapRadiusM(s.hoverMpp);
+  const edge = sideHandles(found.shape).findIndex(
+    (h) => Math.hypot(h.x - at.x, h.z - at.z) <= reach,
+  );
+  if (edge < 0) return false;
+  set({ resizing: { target: found.target, edge: edge as Resizing['edge'] }, hover: at });
+  return true;
+}
+
+/**
+ * The second click of a resize: the new size goes on the plan. A built
+ * structure gets (or changes) its resize item, removed again when the size
+ * is back to the built one; a planned object simply changes.
+ */
+function finishResize(at: Vec2): void {
+  const s = get();
+  const r = s.resizing;
+  if (!r) return;
+  const next = resizeAt(s, r, at);
+  set({ resizing: null });
+  if (!next) return;
+  const { target } = r;
+  if (target.kind === 'item') {
+    set((st) => ({
+      plan: {
+        items: st.plan.items.map((i) =>
+          i.key === target.key && i.action === 'build'
+            ? { ...i, shape: resizedShape(i.shape, next.rect) }
+            : i,
+        ),
+      },
+      planMessage: null,
+    }));
+    return;
+  }
+  const built = s.structures.find((x) => x.id === target.id);
+  if (!built) return;
+  const existing = resizeItemOf(s, target.id);
+  const others = s.plan.items.filter((i) => i !== existing);
+  if (sameRect(built, next.rect)) {
+    set({ plan: { items: others }, planMessage: null });
+    return;
+  }
+  const item: PlanItem = {
+    key: existing?.key ?? nextKey++,
+    action: 'resize',
+    structureId: target.id,
+    rect: next.rect,
+  };
+  set({
+    plan: {
+      items: existing ? s.plan.items.map((i) => (i === existing ? item : i)) : [...others, item],
+    },
+    planMessage: null,
+  });
+}
+
 /** Selects the topmost thing under a ground point: a plan object first, then a structure. */
 function selectAt(at: Vec2): void {
-  const { plan, structures } = get();
-  const builds = plan.items.filter((i) => i.action === 'build');
+  if (grabHandle(at)) return;
+  const s = get();
+  const builds = s.plan.items.filter((i) => i.action === 'build');
   for (let i = builds.length - 1; i >= 0; i--) {
     const item = builds[i]!;
     if (pointInPolygon(at, shapePolygon(item.shape))) {
@@ -567,8 +974,12 @@ function selectAt(at: Vec2): void {
       return;
     }
   }
-  // Built structures: the last built is on top (a quay over its trestle).
-  const hit = [...structures].reverse().find((s) => pointInPolygon(at, shapePolygon(s)));
+  // Built structures (with the size the plan gives them): the last built
+  // is on top (a quay over its trestle).
+  const hit = [...s.structures].reverse().find((x) => {
+    const item = resizeItemOf(s, x.id);
+    return pointInPolygon(at, shapePolygon(item ? resizedShape(x, item.rect) : x));
+  });
   set({ planSelection: hit ? { kind: 'structure', id: hit.id } : null });
 }
 
@@ -607,17 +1018,29 @@ export function canRemoveSelected(s: GameState): boolean {
   return selectedItem(s) !== undefined;
 }
 
-/** Bongkar: marks the selected built structure to be demolished by the plan. */
+/** Bongkar: marks the selected built structure to be demolished by the plan (dropping its resize). */
 export function demolishSelected(): void {
   const s = get();
   const sel = s.planSelection;
   if (sel?.kind !== 'structure' || isMarkedForDemolish(s, sel.id)) return;
+  set((st) => ({
+    plan: {
+      items: st.plan.items.filter((i) => !(i.action === 'resize' && i.structureId === sel.id)),
+    },
+    resizing: null,
+  }));
   addItem({ key: nextKey++, action: 'demolish', structureId: sel.id });
 }
 
 /** Batal: throws the whole plan away. */
 export function cancelPlan(): void {
-  set({ plan: { items: [] }, planSelection: null, draftPoints: [], planMessage: null });
+  set({
+    plan: { items: [] },
+    planSelection: null,
+    draftPoints: [],
+    resizing: null,
+    planMessage: null,
+  });
 }
 
 /**
@@ -647,21 +1070,26 @@ export async function approvePlan(): Promise<void> {
 
 /** Mouse on the design view: click, move, or right click. */
 function onPointer(e: DesignPointer): void {
-  const { planTool, planSelection, draftPoints } = get();
+  const { planTool, planSelection, draftPoints, resizing } = get();
   switch (e.type) {
     case 'move':
-      if (hasDraft(planTool)) set({ hover: e.at, hoverMpp: e.mpp });
+      // The select tool also follows the cursor: for a side being moved,
+      // and to know the zoom when a handle is clicked.
+      if (hasDraft(planTool) || resizing) set({ hover: e.at, hoverMpp: e.mpp });
+      else if (planTool === 'select') set({ hoverMpp: e.mpp });
       return;
     case 'cancel':
-      // Right click: drop the rectangle being drawn, then back to the
-      // select tool, then drop the selection.
-      if (draftPoints.length > 0) set({ draftPoints: [] });
+      // Right click: stop moving a side, drop the rectangle or road being
+      // drawn, then back to the select tool, then drop the selection.
+      if (resizing) set({ resizing: null });
+      else if (draftPoints.length > 0) set({ draftPoints: [] });
       else if (planTool !== 'select') set({ planTool: 'select' });
       else if (planSelection) set({ planSelection: null });
       return;
     case 'click':
       set({ hoverMpp: e.mpp });
-      if (isDrawTool(planTool)) drawClick(planTool, e.at);
+      if (resizing) finishResize(e.at);
+      else if (isDrawTool(planTool)) drawClick(planTool, e.at);
       else if (planTool === 'road') roadClick(e.at);
       else if (planTool === 'gate') gateClick(e.at);
       else if (planTool === 'testBox') placeTestBox(e.at);
@@ -685,20 +1113,39 @@ useGameStore.subscribe((s) => {
     return; // this set() calls the listener again
   }
   const draft = draftOf(s);
+  const plan = previewPlanOf(s);
   const checked = previewCheckOf(s);
   const paths = previewPathProblemsOf(s);
-  const inputs = [s.plan, sel, draft, checked, paths];
+  const junctions = junctionsPreviewOf(s);
+  const resizable = s.resizing ? null : selectedResizable(s);
+  const inputs = [plan, sel, draft, checked, paths, junctions, resizable?.shape, s.hoverMpp];
   if (inputs.every((v, i) => v === shown[i])) return;
   shown = inputs;
+  const resizedIds: number[] = [];
+  const items = plan.items.map((item): PlanItem => {
+    if (item.action !== 'resize') return item;
+    const built = s.structures.find((x) => x.id === item.structureId);
+    if (!built) return item;
+    resizedIds.push(built.id);
+    return { key: item.key, action: 'build', shape: resizedShape(built, item.rect) };
+  });
+  // A resized structure shows as its new shape: the plan item, or the structure when selected.
+  const selectedResize =
+    sel?.kind === 'structure'
+      ? plan.items.find((i) => i.action === 'resize' && i.structureId === sel.id)
+      : undefined;
   setPlanPreview({
-    items: draft.shape
-      ? [...s.plan.items, { key: DRAFT_KEY, action: 'build', shape: draft.shape }]
-      : s.plan.items,
+    items,
     problemKeys: (checked?.issues ?? []).flatMap((i) => (i.key === null ? [] : [i.key])),
-    selectedKey: sel?.kind === 'item' ? sel.key : null,
+    selectedKey: sel?.kind === 'item' ? sel.key : (selectedResize?.key ?? null),
     selectedStructureId: sel?.kind === 'structure' ? sel.id : null,
+    resizedIds,
     guide: draft.guide,
+    guides: draft.guides,
+    dashM: Math.max(1, s.hoverMpp * 8),
     snap: draft.snap,
+    handles: resizable ? sideHandles(resizable.shape) : [],
+    junctions,
     pathWarnings: paths.map((p) => p.at),
   });
 });
@@ -707,7 +1154,8 @@ useGameStore.subscribe((s) => {
 
 /**
  * Design mode keys: B = switch between the 3D view and the design mode,
- * Escape = like a right click, Delete = Hapus objek, R = turn the gate.
+ * Escape = like a right click, Delete = Hapus objek, R = turn the gate,
+ * C = straight or curved road.
  */
 export function useDesignKeys(): void {
   useEffect(() => {
@@ -720,6 +1168,7 @@ export function useDesignKeys(): void {
       else if (e.code === 'Escape') onPointer({ type: 'cancel' });
       else if (e.code === 'Delete' || e.code === 'Backspace') removeSelected();
       else if (e.code === 'KeyR') turnGate();
+      else if (e.code === 'KeyC') setRoadCurve(!get().roadCurve);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);

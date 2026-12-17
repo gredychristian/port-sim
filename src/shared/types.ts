@@ -748,6 +748,8 @@ export interface BuildCosts {
   yardPerM2: number; // yard block: paved ground with the slot grid painted on
   roadPerM2: number;
   gatePerM2: number; // a gate has one fixed size (rules.json gate), so in effect one price
+  /** Share of the build cost paid back for the area a resize takes off a quay or container yard. */
+  resizeRefundShare: number;
 }
 
 /**
@@ -858,6 +860,8 @@ export interface RoadRules {
    * structure it touches (shared/roadGraph.ts).
    */
   joinToleranceM: number;
+  /** Smallest radius of a curved road's center line, meters (a terminal truck's turning circle). */
+  minCurveRadiusM: number;
 }
 
 /** The gate (rules.json gate): one fixed size, trucks drive through it along lengthM. */
@@ -981,13 +985,17 @@ export interface YardBlockShape extends RectShape {
 }
 
 /**
- * A straight road (GDD 4.3.4). Its center line runs along lengthM, from
- * end A to end B in the direction of rotation; widthM is the paved width.
+ * A road (GDD 4.3.4). Its rectangle is the straight line (chord) from end
+ * A to end B in the direction of rotation; widthM is the paved width.
+ * Without bend the road is that straight line. With bend it is curved: a
+ * quadratic Bezier curve from A to B pulled toward the bend point (the
+ * corner point the player clicked), see shared/road.ts.
  * A one-way road may only be driven from A to B (shared/roadGraph.ts).
  */
 export interface RoadShape extends RectShape {
   type: 'road';
   oneWay: boolean;
+  bend?: Vec2;
 }
 
 /**

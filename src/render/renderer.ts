@@ -113,14 +113,14 @@ export function createRenderer(container: HTMLElement): Renderer {
   // Plan of the design mode (from ui/ through bridge/).
   const showPlan = (p: PlanPreview) => {
     preview.setPreview(p);
-    pathMarks.setPreview(p.pathWarnings, p.snap);
+    pathMarks.setPreview(p.pathWarnings, p.snap, p.handles);
     const demolish = new Set<number>();
     const newUses = new Map<number, ContainerFlow>();
     for (const item of p.items) {
       if (item.action === 'demolish') demolish.add(item.structureId);
       else if (item.action === 'setYardUse') newUses.set(item.structureId, item.use);
     }
-    structures.setMarks(demolish, p.selectedStructureId, newUses);
+    structures.setMarks(demolish, p.selectedStructureId, newUses, new Set(p.resizedIds));
   };
   showPlan(getPlanPreview());
   const stopPlan = onPlanPreview(showPlan);

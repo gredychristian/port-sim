@@ -363,6 +363,32 @@ describe('save', () => {
     );
   });
 
+  it('keeps the bend point of a curved road through save and load', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.structures[4].bend = { x: 123.5, z: -456.25 };
+    const json = JSON.stringify(data);
+    const loaded = loadWorld(json);
+    const curved = loaded.structures[4]!;
+    expect(curved.type === 'road' && curved.bend).toEqual({ x: 123.5, z: -456.25 });
+    // save -> load -> save gives the same JSON, the bend included.
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+  });
+
+  it('loads a version 16 save (straight roads only) as it is', () => {
+    const v16 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    v16.version = 16;
+    const loaded = loadWorld(JSON.stringify(v16));
+    expect(loaded.structures.every((s) => s.type !== 'road' || s.bend === undefined)).toBe(true);
+  });
+
+  it('rejects a road with a broken bend point', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.structures[4].bend = { x: 'east', z: 0 };
+    expect(() => loadWorld(JSON.stringify(data))).toThrow(
+      'File save rusak: isi "structures[4].bend.x" tidak valid.',
+    );
+  });
+
   it('loads a version 2 save (before yard blocks) as it is', () => {
     const v2 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
     v2.structures = v2.structures.filter((s: { type: string }) =>

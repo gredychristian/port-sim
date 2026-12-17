@@ -9,6 +9,7 @@
 // - pointer in the design view: render/ turns a click into a ground point,
 //   ui/ decides what it means (place an object, select one).
 import type { PlanItem } from '../shared/plan';
+import type { Junction } from '../shared/roadGraph';
 import type { Vec2 } from '../shared/types';
 
 type Listener<T> = (value: T) => void;
@@ -42,14 +43,24 @@ export const onDesignMode = mode.on;
 
 // ---- Plan preview (ui -> render) ----
 
-/** What render/ draws over the design view. */
+/**
+ * What render/ draws over the design view. A resize is sent as a build
+ * item of the new shape (same key); the structure it changes is listed in
+ * resizedIds, so the structures layer hides it in the design view.
+ */
 export interface PlanPreview {
   items: readonly PlanItem[];
   problemKeys: readonly number[]; // plan items with a problem (drawn red)
   selectedKey: number | null; // selected plan item
   selectedStructureId: number | null; // selected built structure
-  guide: readonly [Vec2, Vec2] | null; // line being drawn (first side of a rectangle)
+  resizedIds: readonly number[]; // built structures the plan gives a new size
+  guide: readonly Vec2[] | null; // line being drawn (a rectangle's first side, a road's bend)
+  guides: readonly (readonly [Vec2, Vec2])[]; // dashed lines a side lined up with
+  dashM: number; // dash length of those lines, meters (a few pixels at this zoom)
   snap: Vec2 | null; // point the road being drawn snapped to (road end, city road)
+  handles: readonly Vec2[]; // where the sides of the selected quay or yard can be grabbed
+  /** Junctions of the roads after the plan: road markings stop there. */
+  junctions: readonly Junction[];
   /** Places no road would reach after the plan (shared/roadGraph.ts): warning marks. */
   pathWarnings: readonly Vec2[];
 }
@@ -59,8 +70,13 @@ const EMPTY_PREVIEW: PlanPreview = {
   problemKeys: [],
   selectedKey: null,
   selectedStructureId: null,
+  resizedIds: [],
   guide: null,
+  guides: [],
+  dashM: 4,
   snap: null,
+  handles: [],
+  junctions: [],
   pathWarnings: [],
 };
 

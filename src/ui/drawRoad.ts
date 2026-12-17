@@ -1,10 +1,15 @@
-// Drawing straight roads and placing gates in the design mode (GDD 4.3).
+// Drawing roads and placing gates in the design mode (GDD 4.3).
 // No React, no DOM, so it is easy to test.
 //
-// Road: click end A, then end B; the next road starts at B, until a right
-// click. Each end snaps (GDD 4.3.4), first to the end of another road or
-// a gate within reach, then onto the outline of a container yard (yard
-// block) or quay, then onto a trestle or a city road of the map. A free
+// Straight road: click end A, then end B; the next road starts at B,
+// until a right click. Curved road: click end A, then the bend point
+// (where the two straight lines from the ends would meet), then end B
+// (shared/road.ts). Each end snaps (GDD 4.3.4), first to the end of
+// another road or a gate within reach, then onto a road under the cursor
+// (anywhere along it: the road graph joins them there, a T-junction or a
+// crossroads), then onto the outline of a container yard (yard block) or
+// quay, then onto a road near the cursor, a trestle, or a city road of
+// the map. A free
 // end is rounded to whole meters, and the direction of A-B snaps like a
 // rectangle's first side (drawRect.ts). A snapped end is used exactly as
 // it is, so the two roads really meet. End B on an outline, a trestle, or
@@ -21,6 +26,13 @@
 // where the snapped gate would stand (or near the road end), because the
 // player lines up the gate's edge with the road, not its middle.
 import { closestOnSegment } from '../shared/geometry';
+import {
+  STRAIGHT_BEND_M,
+  closestOnPath,
+  distanceFromLine,
+  endDirections,
+  roadPath,
+} from '../shared/road';
 import { centerLine } from '../shared/roadGraph';
 import type {
   GateRules,
@@ -50,7 +62,7 @@ export interface RoadEnd {
  */
 export type RoadSnap = {
   at: Vec2;
-  kind: 'end' | 'outline' | 'trestle' | 'city';
+  kind: 'end' | 'road' | 'outline' | 'trestle' | 'city';
   lines?: readonly [Vec2, Vec2][];
 };
 
@@ -61,8 +73,15 @@ export interface SnapLine {
   widthM: number;
 }
 
-/** More things a road end snaps to: outlines of yard blocks and quays, and trestles. */
+/** A road's center line (a polyline when curved), which a road end may snap onto anywhere. */
+export interface SnapPath {
+  path: readonly Vec2[];
+  widthM: number;
+}
+
+/** More things a road end snaps to: roads, outlines of yard blocks and quays, and trestles. */
 export interface MoreSnapTargets {
+  roads?: readonly SnapPath[];
   outlines?: readonly (readonly Vec2[])[];
   trestles?: readonly SnapLine[];
 }
@@ -82,16 +101,45 @@ export function snapRadiusM(metersPerPixel: number): number {
   return Math.max(MIN_SNAP_M, SNAP_PX * metersPerPixel);
 }
 
-/** The ends of the roads and gates among these shapes. */
+/** The ends of the roads and gates among these shapes. A curved road leaves along its curve. */
 export function roadEndsOf(shapes: readonly StructureShape[]): RoadEnd[] {
   const ends: RoadEnd[] = [];
   for (const s of shapes) {
     if (s.type !== 'road' && s.type !== 'gate') continue;
     const [a, b] = centerLine(s);
-    ends.push({ at: a, outward: normalizeAngle(s.rotation + Math.PI) });
-    ends.push({ at: b, outward: normalizeAngle(s.rotation) });
+    const [outA, outB] = endDirections(s);
+    ends.push({ at: a, outward: normalizeAngle(outA) });
+    ends.push({ at: b, outward: normalizeAngle(outB) });
   }
   return ends;
+}
+
+/** Center lines of the roads among these shapes, for snapping onto a road anywhere along it. */
+export function roadPathsOf(shapes: readonly StructureShape[]): SnapPath[] {
+  return shapes.flatMap((s) =>
+    s.type === 'road' ? [{ path: roadPath(s), widthM: s.widthM }] : [],
+  );
+}
+
+/** The nearest point on a road's center line within radiusM of its edge, or null. */
+function nearestOnRoad(
+  p: Vec2,
+  roads: readonly SnapPath[],
+  radiusM: number,
+): { at: Vec2; over: number; road: SnapPath } | null {
+  let best: { at: Vec2; over: number; road: SnapPath } | null = null;
+  for (const road of roads) {
+    const c = closestOnPath(p, road.path);
+    const over = c.dist - road.widthM / 2; // < 0: over the road
+    if (over <= radiusM && (!best || over < best.over)) best = { at: c.point, over, road };
+  }
+  return best;
+}
+
+function roadSnap(found: { at: Vec2; road: SnapPath }): RoadSnap {
+  const pts = found.road.path;
+  const lines = pts.slice(1).map((q, i): [Vec2, Vec2] => [pts[i]!, q]);
+  return { at: found.at, kind: 'road', lines };
 }
 
 /** The nearest road end within radiusM of p, or null. */
@@ -146,6 +194,10 @@ export function snapRoadPoint(
   const end = nearestEnd(p, ends, radiusM);
   if (end) return { at: { ...end.at }, kind: 'end' };
 
+  // A road the cursor is over comes before the outline of a yard or quay it touches.
+  const onRoad = nearestOnRoad(p, more.roads ?? [], radiusM);
+  if (onRoad && onRoad.over <= 0) return roadSnap(onRoad);
+
   let onOutline: { at: Vec2; poly: readonly Vec2[] } | null = null;
   let outlineDist = radiusM;
   for (const poly of more.outlines ?? []) {
@@ -160,6 +212,7 @@ export function snapRoadPoint(
     const lines = poly.map((q, i): [Vec2, Vec2] => [q, poly[(i + 1) % poly.length]!]);
     return { at: onOutline.at, kind: 'outline', lines };
   }
+  if (onRoad) return roadSnap(onRoad);
 
   let onTrestle: { at: Vec2; line: [Vec2, Vec2] } | null = null;
   let trestleOver = Infinity;
@@ -232,36 +285,49 @@ export function fitRoadEnds(
   b: Vec2,
   widthM: number,
   outlines: readonly (readonly Vec2[])[],
+  bend?: Vec2,
 ): [Vec2, Vec2] {
-  const len = Math.hypot(b.x - a.x, b.z - a.z);
-  if (len === 0) return [a, b];
-  const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
-  // toward = +1 moves the end along dir (end A), -1 against it (end B).
-  const fit = (end: Vec2, toward: 1 | -1): Vec2 => {
-    for (const poly of outlines) {
-      const c = nearestOnOutline(end, poly);
-      if (!c || c.dist > ON_OUTLINE_M) continue;
-      const cos = Math.abs(dir.x * c.normal.x + dir.z * c.normal.z);
-      if (cos < MIN_FIT_COS) return end;
-      const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
-      const back = ((widthM / 2) * sin) / cos + OUTLINE_GAP_M;
-      return { x: end.x + toward * dir.x * back, z: end.z + toward * dir.z * back };
-    }
-    return end;
-  };
-  return [fit(a, 1), fit(b, -1)];
+  // Each end moves back along the road's direction there: toward the bend on a curve.
+  return [fitEnd(a, bend ?? b, widthM, outlines), fitEnd(b, bend ?? a, widthM, outlines)];
 }
 
-/** A straight road from a to b. null while it is shorter than MIN_SIDE_M. */
+/** One end of fitRoadEnds: pulled back toward `toward` (the other end, or the bend). */
+function fitEnd(
+  end: Vec2,
+  toward: Vec2,
+  widthM: number,
+  outlines: readonly (readonly Vec2[])[],
+): Vec2 {
+  const len = Math.hypot(toward.x - end.x, toward.z - end.z);
+  if (len === 0) return end;
+  const dir = { x: (toward.x - end.x) / len, z: (toward.z - end.z) / len };
+  for (const poly of outlines) {
+    const c = nearestOnOutline(end, poly);
+    if (!c || c.dist > ON_OUTLINE_M) continue;
+    const cos = Math.abs(dir.x * c.normal.x + dir.z * c.normal.z);
+    if (cos < MIN_FIT_COS) return end;
+    const sin = Math.sqrt(Math.max(0, 1 - cos * cos));
+    const back = ((widthM / 2) * sin) / cos + OUTLINE_GAP_M;
+    return { x: end.x + dir.x * back, z: end.z + dir.z * back };
+  }
+  return end;
+}
+
+/**
+ * A road from a to b: straight, or curved toward the bend point. A bend
+ * (almost) on the straight line a-b makes a straight road. null while it
+ * is shorter than MIN_SIDE_M.
+ */
 export function roadFromPoints(
   a: Vec2,
   b: Vec2,
   widthM: number,
   oneWay: boolean,
+  bend?: Vec2,
 ): RoadShape | null {
   const lengthM = Math.hypot(b.x - a.x, b.z - a.z);
   if (lengthM < MIN_SIDE_M) return null;
-  return {
+  const road: RoadShape = {
     type: 'road',
     center: { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 },
     rotation: normalizeAngle(angleOf(a, b)),
@@ -269,6 +335,8 @@ export function roadFromPoints(
     widthM,
     oneWay,
   };
+  if (bend && distanceFromLine(bend, a, b) >= STRAIGHT_BEND_M) road.bend = { x: bend.x, z: bend.z };
+  return road;
 }
 
 /**

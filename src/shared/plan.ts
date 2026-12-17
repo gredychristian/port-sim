@@ -21,13 +21,22 @@
 //   after the drive lane (shared/yard.ts). Its use (import or export) can
 //   be changed later by a setYardUse item, for free;
 // - road: wholly on land, width within rules road.minWidthM..maxWidthM.
-//   Roads may overlap roads (crossroads), gates and trestles (where they
-//   join them);
+//   A curved road (shared/road.ts) turns no sharper than
+//   road.minCurveRadiusM. Roads may overlap roads (crossroads), gates and
+//   trestles (where they join them);
 // - gate: wholly on land, exactly the size of rules gate. A road may only
 //   join a gate at its open ends, in line with it (trucks drive through a
 //   gate along its length), never at its sides (roadJoinsGateSideways);
+// - resize: a built quay or container yard gets a new rectangle (the
+//   player moves its sides). It is checked like a new object in its place.
+//   The area it gains costs the build price; the area it loses pays back
+//   buildCost.resizeRefundShare of it. The sim also refuses to resize what
+//   is in use (sim/build.ts).
 // Places that no road reaches are warnings, not problems: they do not stop
 // a plan (shared/roadGraph.ts).
+//
+// Overlaps are checked piece by piece: a curved road is many straight
+// pieces (shapePieces), every other shape one rectangle.
 import { quayFront } from './berth';
 import {
   angleToDir,
@@ -36,9 +45,17 @@ import {
   convexPolygonsTouch,
   isInsideMap,
   rectCorners,
-  segmentCrossing,
 } from './geometry';
 import { isPolygonOnLand, polygonTouchesLand } from './map';
+import {
+  closestOnPath,
+  minCurveRadiusM,
+  pathCrossings,
+  pathOutline,
+  pathPieces,
+  roadLengthM,
+  roadPath,
+} from './road';
 import { formatMoney, formatNumber } from './units';
 import { yardLayout } from './yard';
 import type {
@@ -46,6 +63,7 @@ import type {
   BuildRules,
   ContainerFlow,
   MapPreset,
+  RectShape,
   Structure,
   StructureShape,
   StructureType,
@@ -60,7 +78,11 @@ import type {
 export type PlanItem =
   | { key: number; action: 'build'; shape: StructureShape }
   | { key: number; action: 'demolish'; structureId: number }
-  | { key: number; action: 'setYardUse'; structureId: number; use: ContainerFlow };
+  | { key: number; action: 'setYardUse'; structureId: number; use: ContainerFlow }
+  | { key: number; action: 'resize'; structureId: number; rect: RectShape };
+
+/** Types of built structures whose size can be changed (resize). */
+export const RESIZABLE: readonly StructureType[] = ['quay', 'yardBlock'];
 
 export interface Plan {
   items: PlanItem[];
@@ -74,7 +96,7 @@ export interface PlanIssue {
 
 /** Result of checkPlan: the plan may be approved when issues is empty. */
 export interface PlanCheck {
-  cost: number; // total build cost, whole money units
+  cost: number; // total build cost, whole money units; below 0 when resizes pay back more
   issues: PlanIssue[];
 }
 
@@ -89,9 +111,30 @@ export interface PlanContext {
 /** A quay and a trestle closer than this count as joined. */
 export const JOIN_TOLERANCE_M = 0.5;
 
-/** Outline of a shape on the ground, as a convex polygon. */
+/**
+ * Outline of a shape on the ground: its rectangle, or for a curved road
+ * the outline along its curve (not convex).
+ */
 export function shapePolygon(shape: StructureShape): Vec2[] {
+  if (shape.type === 'road' && shape.bend) return pathOutline(roadPath(shape), shape.widthM);
   return rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
+}
+
+/** Convex pieces that make up a shape: one rectangle, or one per piece of a curved road. */
+export function shapePieces(shape: StructureShape): Vec2[][] {
+  if (shape.type === 'road' && shape.bend) return pathPieces(roadPath(shape), shape.widthM);
+  return [rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM)];
+}
+
+/** True when two shapes (as their convex pieces) overlap with a real area. */
+function piecesOverlap(a: readonly Vec2[][], b: readonly Vec2[][]): boolean {
+  return a.some((p) => b.some((q) => convexPolygonsOverlap(p, q)));
+}
+
+/** Ground area of a shape, m². A road is its length along the curve times its width. */
+export function shapeAreaM2(shape: StructureShape): number {
+  const length = shape.type === 'road' ? roadLengthM(shape) : shape.lengthM;
+  return length * shape.widthM;
 }
 
 const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
@@ -108,15 +151,46 @@ const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 /** Build cost of one shape. A shape with broken numbers costs 0 (it is rejected anyway). */
 export function shapeCost(shape: StructureShape, costs: BuildCosts): number {
   const perM2 = costs[COST_PER_M2[shape.type]];
-  const cost = Math.round(shape.lengthM * shape.widthM * perM2);
+  const cost = Math.round(shapeAreaM2(shape) * perM2);
   return Number.isFinite(cost) && cost > 0 ? cost : 0;
 }
 
-/** Total build cost of a plan. Demolishing and changing a yard block's use are free for now. */
-export function planCost(plan: Plan, costs: BuildCosts): number {
+/** A built structure with a new rectangle (its type, use, and so on stay). */
+export function resizedShape(structure: StructureShape, rect: RectShape): StructureShape {
+  return {
+    ...structure,
+    center: { x: rect.center.x, z: rect.center.z },
+    rotation: rect.rotation,
+    lengthM: rect.lengthM,
+    widthM: rect.widthM,
+  };
+}
+
+/**
+ * What a resize costs: the build price of the area gained, or minus
+ * buildCost.resizeRefundShare of the price of the area lost (a refund).
+ */
+export function resizeCost(structure: StructureShape, rect: RectShape, costs: BuildCosts): number {
+  const diff = shapeCost(resizedShape(structure, rect), costs) - shapeCost(structure, costs);
+  return diff >= 0 ? diff : Math.round(diff * costs.resizeRefundShare);
+}
+
+/**
+ * Total cost of a plan: new objects plus resizes (which may pay back).
+ * Demolishing and changing a yard block's use are free for now.
+ */
+export function planCost(
+  plan: Plan,
+  costs: BuildCosts,
+  structures: readonly Structure[] = [],
+): number {
   let total = 0;
   for (const item of plan.items) {
     if (item.action === 'build') total += shapeCost(item.shape, costs);
+    if (item.action === 'resize') {
+      const target = structures.find((s) => s.id === item.structureId);
+      if (target) total += resizeCost(target, item.rect, costs);
+    }
   }
   return total;
 }
@@ -155,18 +229,24 @@ function axisOf(s: StructureShape): [Vec2, Vec2] {
  * In line = parallel, with the gate's center line on the road's line.
  */
 export function roadJoinsGateSideways(road: StructureShape, gate: StructureShape, tolM: number) {
-  const [ra, rb] = axisOf(road);
+  const path = road.type === 'road' ? roadPath(road) : axisOf(road);
+  const ra = path[0]!;
+  const rb = path[path.length - 1]!;
   const [ga, gb] = axisOf(gate);
   const joined =
-    segmentCrossing(ra, rb, ga, gb) !== null ||
+    pathCrossings(path, [ga, gb]).length > 0 ||
     [ra, rb].some((p) => closestOnSegment(p, ga, gb).dist <= gate.widthM / 2 + tolM) ||
-    [ga, gb].some((p) => closestOnSegment(p, ra, rb).dist <= road.widthM / 2 + tolM);
+    [ga, gb].some((p) => closestOnPath(p, path).dist <= road.widthM / 2 + tolM);
   if (!joined) return false;
-  const rd = angleToDir(road.rotation);
+  // The piece of the road nearest the gate (the road itself when straight).
+  const near = closestOnPath(gate.center, path);
+  const rd = near.dir;
   const gd = angleToDir(gate.rotation);
   const sin = Math.abs(rd.x * gd.z - rd.z * gd.x);
-  // Distance of the gate's center from the road's (endless) line.
-  const offset = Math.abs((gate.center.x - ra.x) * rd.z - (gate.center.z - ra.z) * rd.x);
+  // Distance of the gate's center from that piece's (endless) line.
+  const offset = Math.abs(
+    (gate.center.x - near.point.x) * rd.z - (gate.center.z - near.point.z) * rd.x,
+  );
   return sin > GATE_ALIGN_SIN || offset > tolM;
 }
 
@@ -177,7 +257,7 @@ interface Placed {
   key: number | null; // null = an existing structure
   id: number | null; // world id of an existing structure
   shape: StructureShape;
-  poly: Vec2[];
+  pieces: Vec2[][]; // convex pieces (shapePieces)
 }
 
 /**
@@ -188,7 +268,7 @@ interface Placed {
  */
 export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
   const issues: PlanIssue[] = [];
-  const cost = planCost(plan, ctx.rules.buildCost);
+  const cost = planCost(plan, ctx.rules.buildCost, ctx.structures);
 
   const keys = new Set<number>();
   for (const item of plan.items) {
@@ -231,27 +311,51 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     else useChanged.add(item.structureId);
   }
 
-  // What stands after the plan: kept structures, then the valid new objects.
+  // Resizes: a built quay or container yard that stays, once each.
+  const resized = new Set<number>(); // structure ids
+  const resizedShapes = new Map<number, StructureShape>(); // plan key -> the new shape
+  for (const item of plan.items) {
+    if (item.action !== 'resize') continue;
+    const target = ctx.structures.find((s) => s.id === item.structureId);
+    let reason: string | null = null;
+    if (!target) reason = 'Bangunan ini sudah tidak ada.';
+    else if (!RESIZABLE.includes(target.type)) reason = 'Ukuran bangunan ini tidak bisa diubah.';
+    else if (demolished.has(item.structureId))
+      reason = 'Bangunan ini juga ditandai untuk dibongkar.';
+    else if (resized.has(item.structureId))
+      reason = 'Ukuran bangunan ini sudah diubah di rencana ini.';
+    else if (Math.abs(item.rect.rotation - target.rotation) > 1e-9)
+      reason = 'Mengubah ukuran tidak boleh memutar bangunan.';
+    if (reason) {
+      issues.push({ key: item.key, reason });
+    } else {
+      resized.add(item.structureId);
+      resizedShapes.set(item.key, resizedShape(target!, item.rect));
+    }
+  }
+
+  // What stands after the plan: kept structures, then the valid new and resized objects.
   const standing: Placed[] = ctx.structures
-    .filter((s) => !demolished.has(s.id))
-    .map((s) => ({ key: null, id: s.id, shape: s, poly: shapePolygon(s) }));
+    .filter((s) => !demolished.has(s.id) && !resized.has(s.id))
+    .map((s) => ({ key: null, id: s.id, shape: s, pieces: shapePieces(s) }));
   const builds: Placed[] = [];
   for (const item of plan.items) {
-    if (item.action !== 'build') continue;
-    const reason = checkShape(item.shape, ctx);
+    if (item.action !== 'build' && item.action !== 'resize') continue;
+    const shape = item.action === 'build' ? item.shape : resizedShapes.get(item.key);
+    if (!shape) continue; // a resize with a problem, listed above
+    const reason = checkShape(shape, ctx);
     if (reason) {
       issues.push({ key: item.key, reason });
       continue;
     }
     const placed: Placed = {
       key: item.key,
-      id: null,
-      shape: item.shape,
-      poly: shapePolygon(item.shape),
+      id: item.action === 'resize' ? item.structureId : null,
+      shape,
+      pieces: shapePieces(shape),
     };
     const clash = [...standing, ...builds].find(
-      (o) =>
-        !mayOverlap(placed.shape.type, o.shape.type) && convexPolygonsOverlap(placed.poly, o.poly),
+      (o) => !mayOverlap(placed.shape.type, o.shape.type) && piecesOverlap(placed.pieces, o.pieces),
     );
     if (clash) {
       issues.push({
@@ -289,9 +393,10 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     const trestles = all.filter((p) => p.shape.type === 'trestle');
     for (const q of all) {
       if (q.shape.type !== 'quay') continue;
+      const poly = q.pieces[0]!;
       const joined =
-        polygonTouchesLand(ctx.map, q.poly) ||
-        trestles.some((t) => convexPolygonsTouch(q.poly, t.poly, JOIN_TOLERANCE_M));
+        polygonTouchesLand(ctx.map, poly) ||
+        trestles.some((t) => convexPolygonsTouch(poly, t.pieces[0]!, JOIN_TOLERANCE_M));
       if (joined) continue;
       issues.push(
         q.key === null
@@ -324,6 +429,11 @@ const KNOWN_TYPES: readonly string[] = Object.keys(COST_PER_M2);
 function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
   if (!KNOWN_TYPES.includes(shape.type)) return 'Jenis objek tidak dikenal.';
   const nums = [shape.center.x, shape.center.z, shape.rotation, shape.lengthM, shape.widthM];
+  if (shape.type === 'road' && shape.bend !== undefined) {
+    const bend: unknown = shape.bend;
+    if (typeof bend !== 'object' || bend === null) return 'Ukuran atau posisi tidak valid.';
+    nums.push(shape.bend.x, shape.bend.z);
+  }
   if (!nums.every(Number.isFinite)) return 'Ukuran atau posisi tidak valid.';
   if (shape.lengthM <= 0 || shape.widthM <= 0) return 'Panjang dan lebar harus lebih dari 0 m.';
   const poly = shapePolygon(shape);
@@ -363,6 +473,11 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       const { minWidthM, maxWidthM } = ctx.rules.road;
       if (shape.widthM < minWidthM || shape.widthM > maxWidthM) {
         return `Lebar jalan harus ${minWidthM} sampai ${maxWidthM} m.`;
+      }
+      // The inner edge of a curve must not fold over itself, and trucks must make the turn.
+      const minRadius = Math.max(ctx.rules.road.minCurveRadiusM, shape.widthM / 2 + 1);
+      if (minCurveRadiusM(shape) < minRadius - 1e-6) {
+        return `Tikungan terlalu tajam: jari-jari paling kecil ${formatNumber(Math.ceil(minRadius))} m.`;
       }
       if (map && !isPolygonOnLand(map, poly)) return 'Jalan harus seluruhnya di atas daratan.';
       return null;

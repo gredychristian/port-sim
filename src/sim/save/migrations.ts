@@ -120,6 +120,9 @@ export const migrations: Record<number, Migration> = {
           : s.units,
     };
   },
+  // Version 17 (curved roads): a road may have a bend point. Older saves
+  // had straight roads only, so their data stays as it is.
+  16: (s) => ({ ...s, version: 17 }),
 };
 
 /** Runs the migrations from the save's version up to target. */

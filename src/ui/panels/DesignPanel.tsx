@@ -1,12 +1,22 @@
 // Plan panel of the design mode (GDD 4.5): tools and their options (angle
-// snap, use of new yard blocks, road width and direction, gate angle), the
+// snap, use of new yard blocks, road width, direction, straight or curved,
+// gate angle), the
 // numbers of the object being drawn or selected (size, angle, water depth,
 // largest ship, yard slots), the plan's objects, places no road reaches
 // after the plan (warnings), total cost against the money, and Setujui /
 // Batal / Hapus objek.
 import { useState } from 'react';
-import { shapeCost, type PlanItem } from '../../shared/plan';
-import type { BerthRules, RectShape, ShipClass, Vec2 } from '../../shared/types';
+import { resizeCost, shapeCost, type PlanItem } from '../../shared/plan';
+import { minCurveRadiusM, roadLengthM } from '../../shared/road';
+import type {
+  BerthRules,
+  BuildCosts,
+  RectShape,
+  ShipClass,
+  Structure,
+  StructureShape,
+  Vec2,
+} from '../../shared/types';
 import { formatMoney, formatNumber } from '../../shared/units';
 import {
   TEST_BOX_SIZE,
@@ -29,6 +39,7 @@ import {
   setFixedAngleDeg,
   setGateAngleDeg,
   setPlanTool,
+  setRoadCurve,
   setRoadOneWay,
   setRoadWidth,
   shapeLabel,
@@ -50,16 +61,25 @@ const TOOLS: { tool: PlanTool; label: string }[] = [
   { tool: 'testBox', label: 'Kotak uji' },
 ];
 
-/** What to do next, by tool and by how many corners are already clicked. */
-function hintFor(tool: PlanTool, clicked: number): string {
-  if (tool === 'select') return 'Klik objek untuk memilihnya.';
+/** What to do next, by tool and by how many points are already clicked. */
+function hintFor(tool: PlanTool, clicked: number, curve: boolean, resizing: boolean): string {
+  if (resizing) {
+    return 'Gerakkan kursor untuk memindah sisi ini, lalu klik. Sisi menempel ke garis sisi lain di dekatnya (garis putus-putus). Klik kanan untuk batal.';
+  }
+  if (tool === 'select') {
+    return 'Klik objek untuk memilihnya. Dermaga atau container yard yang terpilih punya kotak putih di tiap sisi: klik kotak itu untuk mengubah ukurannya.';
+  }
   if (tool === 'testBox') {
     return `Klik daratan untuk menaruh kotak uji ${TEST_BOX_SIZE.lengthM} × ${TEST_BOX_SIZE.widthM} m.`;
   }
   if (tool === 'road') {
-    return clicked === 0
-      ? 'Klik titik awal jalan. Titik menempel (lingkaran biru) ke ujung jalan, ujung gate, tepi container yard atau dermaga, trestle, atau jalan kota di dekatnya.'
-      : 'Klik titik akhir jalan. Titik juga menempel ke tepi container yard atau dermaga. Jalan berikutnya mulai dari sini; klik kanan untuk berhenti.';
+    if (clicked === 0) {
+      return 'Klik titik awal jalan. Titik menempel (lingkaran biru) ke ujung jalan, badan jalan lain (jadi pertigaan atau perempatan), ujung gate, tepi container yard atau dermaga, trestle, atau jalan kota di dekatnya.';
+    }
+    if (curve && clicked === 1) {
+      return 'Klik titik sudut tikungan: tempat dua garis lurus dari ujung-ujung jalan bertemu.';
+    }
+    return 'Klik titik akhir jalan. Titik juga menempel ke badan jalan lain dan ke tepi container yard atau dermaga. Jalan berikutnya mulai dari sini; klik kanan untuk berhenti.';
   }
   if (tool === 'gate') {
     return 'Klik daratan untuk menaruh gate. Di dekat ujung jalan, gate menyambung ke jalan itu. R memutar gate.';
@@ -105,29 +125,52 @@ function lineAngle(a: Vec2, b: Vec2): number {
   return Math.atan2(a.z - b.z, b.x - a.x);
 }
 
-function itemLabel(item: PlanItem): string {
+/** Length of a shape for the player: a road along its curve. */
+function lengthOf(s: StructureShape): number {
+  return s.type === 'road' ? roadLengthM(s) : s.lengthM;
+}
+
+function itemLabel(item: PlanItem, structures: readonly Structure[]): string {
   switch (item.action) {
     case 'build': {
       const s = item.shape;
-      const extra =
-        s.type === 'yardBlock'
-          ? ` (${flowLabel(s.use)})`
-          : s.type === 'road' && s.oneWay
-            ? ' (satu arah)'
-            : '';
-      return `${shapeLabel(s)}${extra} ${meters(s.lengthM)} × ${meters(s.widthM)}`;
+      const extras = [
+        s.type === 'yardBlock' ? flowLabel(s.use) : null,
+        s.type === 'road' && s.bend ? 'lengkung' : null,
+        s.type === 'road' && s.oneWay ? 'satu arah' : null,
+      ].filter((x) => x !== null);
+      const extra = extras.length > 0 ? ` (${extras.join(', ')})` : '';
+      return `${shapeLabel(s)}${extra} ${meters(lengthOf(s))} × ${meters(s.widthM)}`;
     }
     case 'demolish':
       return `Bongkar bangunan #${item.structureId}`;
     case 'setYardUse':
       return `Container yard #${item.structureId} jadi ${flowLabel(item.use)}`;
+    case 'resize': {
+      const built = structures.find((x) => x.id === item.structureId);
+      const name = built ? shapeLabel(built) : 'Bangunan';
+      return `Ubah ukuran ${name} #${item.structureId} jadi ${meters(item.rect.lengthM)} × ${meters(item.rect.widthM)}`;
+    }
   }
+}
+
+/** Cost of one plan item (a resize may be below 0: a refund). */
+function itemCost(item: PlanItem, structures: readonly Structure[], costs: BuildCosts): number {
+  if (item.action === 'build') return shapeCost(item.shape, costs);
+  if (item.action === 'resize') {
+    const built = structures.find((x) => x.id === item.structureId);
+    return built ? resizeCost(built, item.rect, costs) : 0;
+  }
+  return 0;
 }
 
 export function DesignPanel() {
   const plan = useGameStore((s) => s.plan);
   const tool = useGameStore((s) => s.planTool);
   const clicked = useGameStore((s) => s.draftPoints.length);
+  const curve = useGameStore((s) => s.roadCurve);
+  const resizing = useGameStore((s) => s.resizing !== null);
+  const structures = useGameStore((s) => s.structures);
   const guide = useGameStore((s) => draftOf(s).guide);
   const selection = useGameStore((s) => s.planSelection);
   const money = useGameStore((s) => s.money);
@@ -167,16 +210,11 @@ export function DesignPanel() {
           </button>
         ))}
       </div>
-      <p className="design-hint">{hintFor(tool, clicked)}</p>
+      <p className="design-hint">{hintFor(tool, clicked, curve, resizing)}</p>
       {(isDrawTool(tool) || tool === 'road') && <AngleOptions />}
       {tool === 'road' && <RoadOptions />}
       {tool === 'gate' && <GateOptions />}
-      {guide && (
-        <p className="design-hint">
-          Sisi pertama: {meters(Math.hypot(guide[1].x - guide[0].x, guide[1].z - guide[0].z))},
-          sudut {lineDegrees(lineAngle(guide[0], guide[1]))}
-        </p>
-      )}
+      {guide?.length === 2 && <GuideText a={guide[0]!} b={guide[1]!} road={tool === 'road'} />}
 
       {focus && (
         <FocusBlock
@@ -199,9 +237,8 @@ export function DesignPanel() {
               (selection?.kind === 'structure' &&
                 item.action !== 'build' &&
                 item.structureId === selection.id);
-            const label = itemLabel(item);
-            const itemCost =
-              item.action === 'build' && rules ? shapeCost(item.shape, rules.buildCost) : 0;
+            const label = itemLabel(item, structures);
+            const cost = rules ? itemCost(item, structures, rules.buildCost) : 0;
             return (
               <li key={item.key}>
                 <button
@@ -210,7 +247,7 @@ export function DesignPanel() {
                   onClick={() => selectPlanItem(item.key)}
                 >
                   <span>{label}</span>
-                  <span className="design-money">{formatMoney(itemCost)}</span>
+                  <span className="design-money">{formatMoney(cost)}</span>
                 </button>
                 {reason && <div className="design-problem">{reason}</div>}
               </li>
@@ -222,8 +259,8 @@ export function DesignPanel() {
       <PathWarnings />
 
       <dl className="design-totals">
-        <dt>Total biaya</dt>
-        <dd>{formatMoney(cost)}</dd>
+        <dt>{cost < 0 ? 'Total pengembalian' : 'Total biaya'}</dt>
+        <dd>{formatMoney(Math.abs(cost))}</dd>
         <dt>Uang</dt>
         <dd>{sandbox ? 'Tak terbatas (Sandbox)' : formatMoney(money)}</dd>
         {!sandbox && (
@@ -265,6 +302,17 @@ export function DesignPanel() {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Length and angle of the line being drawn: a rectangle's first side, or toward a road's bend. */
+function GuideText(props: { a: Vec2; b: Vec2; road: boolean }) {
+  const { a, b, road } = props;
+  return (
+    <p className="design-hint">
+      {road ? 'Ke titik sudut' : 'Sisi pertama'}: {meters(Math.hypot(b.x - a.x, b.z - a.z))}, sudut{' '}
+      {lineDegrees(lineAngle(a, b))}
+    </p>
   );
 }
 
@@ -326,6 +374,7 @@ function AngleOptions() {
 function RoadOptions() {
   const width = useGameStore((s) => s.roadWidthM);
   const oneWay = useGameStore((s) => s.roadOneWay);
+  const curve = useGameStore((s) => s.roadCurve);
   const limits = useGameStore((s) => s.buildRules?.road);
   const [text, setText] = useState(String(width));
   return (
@@ -358,6 +407,24 @@ function RoadOptions() {
           onClick={() => setRoadOneWay(true)}
         >
           Satu arah
+        </button>
+      </span>
+      <span className="design-use" role="group" aria-label="Bentuk jalan">
+        <button
+          type="button"
+          aria-pressed={!curve}
+          title="Dua klik: titik awal dan titik akhir (tombol C)"
+          onClick={() => setRoadCurve(false)}
+        >
+          Lurus
+        </button>
+        <button
+          type="button"
+          aria-pressed={curve}
+          title="Tiga klik: titik awal, titik sudut tikungan, dan titik akhir (tombol C)"
+          onClick={() => setRoadCurve(true)}
+        >
+          Lengkung
         </button>
       </span>
     </div>
@@ -467,7 +534,7 @@ function FocusBlock(props: {
       <div className="design-section-title">{focus.title}</div>
       <dl className="design-totals">
         <dt>Panjang</dt>
-        <dd>{meters(focus.shape.lengthM)}</dd>
+        <dd>{meters(lengthOf(focus.shape))}</dd>
         <dt>Lebar</dt>
         <dd>{meters(focus.shape.widthM)}</dd>
         <dt>Sudut</dt>
@@ -478,10 +545,16 @@ function FocusBlock(props: {
             <dd>{focus.shape.oneWay ? 'Satu arah' : 'Dua arah'}</dd>
           </>
         )}
-        {focus.cost > 0 && (
+        {focus.shape.type === 'road' && focus.shape.bend && (
           <>
-            <dt>Biaya</dt>
-            <dd>{formatMoney(focus.cost)}</dd>
+            <dt>Jari-jari tikungan</dt>
+            <dd>{meters(minCurveRadiusM(focus.shape))}</dd>
+          </>
+        )}
+        {focus.cost !== 0 && (
+          <>
+            <dt>{focus.cost < 0 ? 'Pengembalian' : 'Biaya'}</dt>
+            <dd>{formatMoney(Math.abs(focus.cost))}</dd>
           </>
         )}
         {quay && (
