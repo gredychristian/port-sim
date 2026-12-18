@@ -1,0 +1,12 @@
+/*
+  Query Overpass untuk peta Batam (lihat tools/build-map/README.md).
+  Kotak (selatan, barat, utara, timur) = kotak peta ditambah tepi 0,01 derajat.
+  Isi: garis pantai, jalan kota utama, dan area dermaga.
+*/
+[out:json][timeout:180];
+(
+  way["natural"="coastline"](1.09,103.96,1.2457,104.1148);
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary)(_link)?$"](1.09,103.96,1.2457,104.1148);
+  way["man_made"="pier"](1.09,103.96,1.2457,104.1148);
+);
+out geom;

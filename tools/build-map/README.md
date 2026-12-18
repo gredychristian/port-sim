@@ -28,6 +28,35 @@ Di situs dan di file, tulis angka desimal dengan **titik**, bukan koma (contoh `
 
 Angka ini juga dicetak oleh `npm run build-map -- surabaya --bbox`. Pojok peta diatur di `maps/surabaya.json` (field `origin`).
 
+## Area peta Batam
+
+Kotak ini mencakup pesisir utara Pulau Batam: Pelabuhan Batu Ampar di sisi barat teluk tengah, Batam Centre di tenggara, dan Selat Singapura (laut dalam) di sepertiga utara peta. Anchorage ada sekitar 2 km di utara mulut teluk, dan jalur kapal masuk dari tepi utara.
+
+|                               | Lintang (lat) | Bujur (lon) |
+| ----------------------------- | ------------- | ----------- |
+| Pojok barat daya (titik 0, 0) | 1,1000        | 103,9700    |
+| Pojok timur laut              | 1,2357        | 104,1048    |
+
+Kotak unduhan:
+
+| Selatan | Barat  | Utara  | Timur    |
+| ------- | ------ | ------ | -------- |
+| 1,09    | 103,96 | 1,2457 | 104,1148 |
+
+Batam ada di utara khatulistiwa, jadi semua lintangnya positif. Config ada di `maps/batam.json`, query OSM di `maps/batam.overpass`.
+
+Cara tercepat untuk Batam memakai terminal (PowerShell, dari folder repo), tanpa aplikasi web:
+
+```powershell
+# OSM (bila error 429, 502, atau 504, tunggu satu menit lalu ulangi)
+curl.exe -A "port-sim-build-map" -o tools/build-map/input/batam-osm.geojson --data-urlencode "data@tools/build-map/maps/batam.overpass" https://overpass-api.de/api/interpreter
+# GEBCO 2021 dari server ERDDAP Ifremer, format Esri ASCII
+curl.exe -A "port-sim-build-map" -o tools/build-map/input/batam-gebco.asc "https://erddap.ifremer.fr/erddap/griddap/gebco2021.esriAscii?elevation%5B(1.09):1:(1.2457)%5D%5B(103.96):1:(104.1148)%5D"
+npm run build-map -- batam
+```
+
+Server Overpass menolak permintaan tanpa nama program (error 406), jadi opsi `-A` wajib. Bila GEBCO diambil dari tahun lain (misalnya lewat download.gebco.net), ubah teks GEBCO di `attribution` pada `maps/batam.json` dan di `CREDITS.md`.
+
 ## Langkah 1: siapkan folder
 
 1. Pastikan Node versi 22.18 atau lebih baru: jalankan `node -v`. Skrip ini file TypeScript yang dijalankan langsung oleh Node, dan Node lama belum bisa melakukannya.
@@ -47,7 +76,7 @@ Cara termudah lewat browser, memakai Overpass Turbo:
 Cara lain lewat terminal (PowerShell, dari folder repo). Hasilnya JSON Overpass, dan skrip juga bisa membacanya:
 
 ```powershell
-curl.exe -o tools/build-map/input/surabaya-osm.geojson --data-urlencode "data@tools/build-map/maps/surabaya.overpass" https://overpass-api.de/api/interpreter
+curl.exe -A "port-sim-build-map" -o tools/build-map/input/surabaya-osm.geojson --data-urlencode "data@tools/build-map/maps/surabaya.overpass" https://overpass-api.de/api/interpreter
 ```
 
 Bila server Overpass sibuk (error 429 atau 504), tunggu beberapa menit lalu coba lagi.
@@ -104,7 +133,7 @@ Bisa juga menggambar kotak dengan mouse: tahan tombol **Ctrl** (**Command** di M
 **F. Taruh file di folder input**
 
 15. Ekstrak zip. Di dalamnya ada file data dengan nama yang diawali `gebco`, contoh `gebco_2026_n-7.104_s-7.26_w112.62_e112.776.tif`. Mungkin ada juga file dokumen (PDF atau teks); file itu tidak dipakai.
-16. Salin file data itu (`.tif`, `.nc`, atau `.asc`) ke `tools/build-map/input/`. Namanya tidak perlu diubah. Skrip mencari sendiri file berawalan `gebco` di folder itu. Pastikan hanya ada satu file seperti itu.
+16. Salin file data itu (`.tif`, `.nc`, atau `.asc`) ke `tools/build-map/input/`. Skrip lebih dulu mencari nama dari config (`surabaya-gebco.tif`, juga dengan akhiran `.nc` atau `.asc`). Bila tidak ada, skrip memakai satu-satunya file berawalan `gebco` di folder itu. Karena ada lebih dari satu peta, paling aman ganti nama file itu menjadi `<id>-gebco.<akhiran>`, contoh `surabaya-gebco.tif` atau `batam-gebco.tif`.
 17. Lihat tahun di nama file. Bila bukan 2026, ubah teks GEBCO di bagian `attribution` pada `maps/surabaya.json` dan di `CREDITS.md`, contoh menjadi `GEBCO Compilation Group (2025) GEBCO 2025 Grid`.
 
 Bila skrip menolak file NetCDF dengan pesan "NetCDF-4 (HDF5)", unduh ulang dalam format GeoTIFF.

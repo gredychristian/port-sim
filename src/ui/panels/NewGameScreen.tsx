@@ -31,8 +31,8 @@ const SITES: Site[] = [
   {
     id: 'batam',
     name: 'Batam',
-    about: 'Dekat Selat Singapura. Segera hadir.',
-    ready: false,
+    about: 'Pesisir utara Pulau Batam, menghadap Selat Singapura. Laut dalam dekat pantai.',
+    ready: true,
   },
 ];
 

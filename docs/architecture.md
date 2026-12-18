@@ -548,6 +548,8 @@ Peta dibuat **sekali** oleh skrip di `tools/build-map/`, bukan saat game berjala
 }
 ```
 
+Preset yang sudah ada: `surabaya.json` (Tugas 7) dan `batam.json` (Tugas 28, pesisir utara Batam dengan Batu Ampar dan Selat Singapura). Keduanya memakai bentuk dan loader yang sama, jadi peta baru cukup berupa config di `tools/build-map/maps/<id>.json` plus satu pilihan di `SITES` pada `ui/panels/NewGameScreen.tsx`. Save menyimpan `mapId`, dan load mengambil preset dengan id itu (`tests/batamMap.test.ts`).
+
 Cara membuat dan memperbarui peta (termasuk cara mengunduh data OSM dan GEBCO) ada di `tools/build-map/README.md`. Sim memuat preset lewat `sim/maps.ts` dan mengirimnya sekali di `FullState.map`. Fungsi bantu (baca grid kedalaman, cek titik di darat) ada di `shared/map.ts`. Bila preset belum dibuat, `map` bernilai `null` dan render memakai daratan sementara.
 
 Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:

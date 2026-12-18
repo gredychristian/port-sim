@@ -12,6 +12,8 @@ Preset peta di `src/data/maps/` dibuat oleh `tools/build-map/` dari sumber berik
 
 ### GEBCO
 
-- Kedalaman laut: GEBCO Compilation Group (2026) GEBCO 2026 Grid, dari [download.gebco.net](https://download.gebco.net).
+- Kedalaman laut:
+  - Surabaya: GEBCO Compilation Group (2026) GEBCO 2026 Grid, dari [download.gebco.net](https://download.gebco.net).
+  - Batam: GEBCO Compilation Group (2021) GEBCO 2021 Grid, diambil lewat [ERDDAP Ifremer](https://erddap.ifremer.fr/erddap/griddap/gebco2021.html).
 - Data GEBCO boleh dipakai bebas dengan menyebutkan sumbernya ([syarat pemakaian](https://www.gebco.net/data-products/gridded-bathymetry-data)).
-- Bila grid yang diunduh dari tahun lain, sesuaikan nama grid di sini dan di `tools/build-map/maps/surabaya.json`.
+- Bila grid yang diunduh dari tahun lain, sesuaikan nama grid di sini dan di field `attribution` pada `tools/build-map/maps/<id>.json`.
