@@ -1,7 +1,7 @@
 // The map cutter (GDD 4.1): a heightmap from the coarse geo data, and the
 // distance transform it uses.
 import { describe, expect, it } from 'vitest';
-import { COAST_WARP_M, cutHeightmap, type CoarseGeo } from './cut';
+import { COAST_WARP_M, cutHeightmap, openMask, type CoarseGeo } from './cut';
 import { distanceTransform } from './distance';
 import { mapProjection } from './geo';
 import { colX, sampleHeight, SEA_FLOOR_M } from './heightmap';
@@ -79,5 +79,38 @@ describe('cutHeightmap', () => {
 
   it('keeps heights to the decimeter (as saved)', () => {
     for (const h of hm.heights) expect(Math.abs(h * 10 - Math.round(h * 10))).toBeLessThan(1e-3);
+  });
+});
+
+describe('openMask', () => {
+  it('takes away land narrower than the opening and keeps the wide land', () => {
+    // 40 x 40 cells: wide land in the west (x < 20), a pier 4 cells wide
+    // out to the east along rows 18..21.
+    const n = 40;
+    const land = new Uint8Array(n * n);
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) if (c < 20 || (r >= 18 && r <= 21 && c < 35)) land[r * n + c] = 1;
+    }
+    const out = openMask(land, n, n, 5); // narrower than 10 cells goes
+    expect(out[19 * n + 30]).toBe(0); // the pier
+    expect(out[19 * n + 10]).toBe(1); // the wide land
+    expect(out[5 * n + 19]).toBe(1); // its straight coast stays where it was
+  });
+});
+
+describe('cutHeightmap with the land given', () => {
+  it('uses the given polygons (world meters) instead of the coarse land', () => {
+    // Land only in the south-west 3 km square, whatever geo.land says.
+    const land = [
+      [
+        { x: -2000, z: 2000 },
+        { x: 3000, z: 2000 },
+        { x: 3000, z: -3000 },
+        { x: -2000, z: -3000 },
+      ],
+    ];
+    const hm = cutHeightmap(geo, { ...opts, land });
+    expect(sampleHeight(hm, 1500, -1500)).toBeGreaterThan(0);
+    expect(sampleHeight(hm, 1500, -7500)).toBeLessThan(0); // coarse land, but not given
   });
 });

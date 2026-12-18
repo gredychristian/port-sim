@@ -3,7 +3,11 @@
 //
 // From a center point (latitude, longitude) to a heightmap of the 15 x
 // 15 km play area:
-// 1. The land polygons are filled into a fine grid (about 15 m cells).
+// 1. The land polygons are filled into a fine grid (about 15 m cells):
+//    the coarse map's, or finer ones given for the preset (opts.land, the
+//    OSM coastline of tools/geo). With opts.openM, land narrower than that
+//    (piers, jetties, thin breakwaters) is taken away (a morphological
+//    opening), so the player builds on a clean coast.
 // 2. A distance transform gives every fine cell its signed distance to
 //    the coast (positive on land).
 // 3. Each heightmap vertex reads that distance at a point moved by
@@ -52,10 +56,14 @@ export interface CutOptions {
   seed: number; // the coast noise
   size?: number;
   extentM?: number;
+  /** Land polygons in world meters (even-odd rule), used instead of geo.land. */
+  land?: readonly (readonly XZ[])[];
+  /** Take away land narrower than this, meters (0 = keep all). */
+  openM?: number;
 }
 
 /** Most the noise moves the coastline, meters. */
-export const COAST_WARP_M = 100;
+export const COAST_WARP_M = 40;
 const WARP_WAVE_M = 900; // size of the largest bays and points the noise adds
 const FINE_CELL_M = 15; // the fine grid of step 1
 const FINE_MARGIN_M = 1000; // the fine grid reaches this far past the map edges
@@ -79,8 +87,8 @@ export function cutHeightmap(geo: CoarseGeo, opts: CutOptions): Heightmap {
   const lonMax = Math.max(corners[0]!.lon, corners[1]!.lon);
   const latMin = Math.min(corners[0]!.lat, corners[1]!.lat);
   const latMax = Math.max(corners[0]!.lat, corners[1]!.lat);
-  const rings: XZ[][] = [];
-  for (const ring of geo.land) {
+  const rings: XZ[][] = opts.land ? opts.land.map((r) => [...r]) : [];
+  for (const ring of opts.land ? [] : geo.land) {
     // A ring wholly outside the grid's box adds crossings in pairs on
     // the same side of every cell (even-odd), so it changes nothing.
     let rLatMin = Infinity;
@@ -96,7 +104,8 @@ export function cutHeightmap(geo: CoarseGeo, opts: CutOptions): Heightmap {
     if (rLatMax < latMin || rLatMin > latMax || rLonMax < lonMin || rLonMin > lonMax) continue;
     rings.push(ring.map(([lon, lat]) => proj.toXZ(lon, lat)));
   }
-  const land = fillPolygons(rings, { x0, z0, cellM: FINE_CELL_M, cols, rows });
+  let land = fillPolygons(rings, { x0, z0, cellM: FINE_CELL_M, cols, rows });
+  if (opts.openM) land = openMask(land, cols, rows, opts.openM / 2 / FINE_CELL_M);
 
   // 2. Signed distance to the coast, meters (positive on land).
   const sea = new Uint8Array(land.length);
@@ -142,6 +151,23 @@ export function cutHeightmap(geo: CoarseGeo, opts: CutOptions): Heightmap {
   }
   quantizeHeights(hm);
   return hm;
+}
+
+/**
+ * Morphological opening of a land mask by a disc of radius r cells: land
+ * that a disc of that size cannot fit in (narrower than 2r) becomes water;
+ * the rest keeps its shape (convex corners get rounded by r).
+ */
+export function openMask(land: Uint8Array, cols: number, rows: number, r: number): Uint8Array {
+  const water = new Uint8Array(land.length);
+  for (let i = 0; i < land.length; i++) water[i] = land[i] ? 0 : 1;
+  const toWater = distanceTransform(water, cols, rows);
+  const core = new Uint8Array(land.length);
+  for (let i = 0; i < land.length; i++) core[i] = land[i] && toWater[i]! > r ? 1 : 0;
+  const toCore = distanceTransform(core, cols, rows);
+  const out = new Uint8Array(land.length);
+  for (let i = 0; i < land.length; i++) out[i] = land[i] && toCore[i]! <= r ? 1 : 0;
+  return out;
 }
 
 /** Coarse elevation at a point, bilinear between the grid's cell centers (meters, at least 0). */

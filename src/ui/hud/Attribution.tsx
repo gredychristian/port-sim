@@ -1,11 +1,12 @@
-// Map data credits in the bottom-right corner. The terrain is made from
-// Natural Earth and NOAA ETOPO 2022 (tools/geo); both are public domain,
-// but the sources are named anyway (CREDITS.md). The texts come from the
-// map preset.
+// Map data credits in the bottom-right corner. The terrain of the presets
+// is made from the OpenStreetMap coastline (its ODbL license asks for the
+// credit on screen) and NOAA ETOPO 2022 heights (tools/geo, CREDITS.md).
+// The texts come from the map preset.
 import { useGameStore } from '../store';
 
 /** Texts that get a link to their license or source page. */
 const LINKS: [match: string, url: string][] = [
+  ['OpenStreetMap', 'https://www.openstreetmap.org/copyright'],
   ['Natural Earth', 'https://www.naturalearthdata.com/'],
   ['ETOPO', 'https://www.ncei.noaa.gov/products/etopo-global-relief-model'],
 ];

@@ -95,7 +95,8 @@ port-sim/
 │  ├─ audio/                  ← kosong di MVP, diisi nanti
 │  └─ LICENSE                 ← teks CC BY-NC 4.0
 ├─ tools/                     ← skrip Node yang dijalankan manual, bukan bagian game
-│  └─ geo/                    ← npm run geo:build: peta kasar Indonesia (Natural Earth + NOAA ETOPO)
+│  └─ geo/                    ← npm run geo:build: peta kasar Indonesia (Natural Earth + NOAA ETOPO),
+│                                preset dengan garis pantai OSM
 │                                dan preset heightmap Surabaya/Batam (bukan bagian npm run build)
 ├─ src/
 │  ├─ main.tsx                ← titik masuk: buat worker, renderer, dan React
@@ -191,7 +192,7 @@ port-sim/
 │  └─ platform/
 │     └─ files.ts             ← simpan/buka file (browser sekarang, Tauri nanti)
 ├─ tests/                     ← test yang melibatkan banyak sistem sekaligus
-├─ CREDITS.md                 ← atribusi Natural Earth, NOAA ETOPO, audio pihak ketiga
+├─ CREDITS.md                 ← atribusi OSM, Natural Earth, NOAA ETOPO, audio pihak ketiga
 ├─ LICENSE                    ← GPL-3.0 (kode)
 ├─ index.html
 ├─ package.json
@@ -540,7 +541,7 @@ Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai 
 GDD 4.1. Data geo tidak diimpor saat runtime.
 
 1. **Model data.** `Heightmap` di `src/shared/terrain/heightmap.ts`: `size = 256`, `extentM = 15000`, `cellM = extentM / (size - 1)` (sekitar 58,8 m), `heights: Float32Array` dalam meter (laut < 0, darat >= 0). Koordinatnya sama dengan dunia: titik (kolom, baris) ada di `x = kolom * cellM`, `z = -extentM + baris * cellM`, jadi baris 0 adalah tepi utara dan (0, 0) pojok barat daya. Fungsi murni: `sampleHeight(x, z)` (bilinear), `isLand(x, z)` (tinggi >= 0), `flattenRect(rect, elevation)`, `flattenPolygon(poly, elevation, { raise, marginM })`, `encodeHeights`/`decodeHeights`. Laut di luar pantai selalu `SEA_FLOOR_M` (−15 m). Kedalaman laut tidak dipakai di logika mana pun.
-2. **Sumber offline.** `npm run geo:build` (`tools/geo/build-geo.ts`) dijalankan manual, bukan bagian dari `npm run build`. Skrip mengunduh Natural Earth 10m Land dan NOAA ETOPO 2022 60″ (hanya jendela Indonesia, lewat HTTP range) ke `tools/geo/cache/` (di-ignore git), lalu menulis peta kasar 94–142° BT, 12° LS–7° LU ke `src/data/geo/`: `indonesia-coarse-land.geojson` (garis pantai disederhanakan), `indonesia-coarse-elev.bin` (Int16, 1/30°), dan `indonesia-coarse.json` (meta). Totalnya sekitar 2,1 MB. Lalu skrip memotong preset dari `tools/geo/presets.json` (`shared/terrain/cut.ts cutHeightmap`): jarak bertanda ke pantai di grid halus 15 m, pantai digeser noise fraktal dengan seed tetap (paling jauh `COAST_WARP_M` = 100 m), darat = elevasi kasar + noise kecil (paling rendah 1,5 m), pantai landai 5% di kedua sisi. `tools/geo/preset.ts` menambah satu jalan akses dari titik darat terdekat ke tengah peta (minimal 400 m dari laut) ke tepi peta terdekat, dan meratakan tanah di bawahnya. `node tools/geo/preview.ts` menampilkan preset sebagai teks untuk dicek.
+2. **Sumber offline.** `npm run geo:build` (`tools/geo/build-geo.ts`) dijalankan manual, bukan bagian dari `npm run build`. Skrip mengunduh Natural Earth 10m Land dan NOAA ETOPO 2022 60″ (hanya jendela Indonesia, lewat HTTP range) ke `tools/geo/cache/` (di-ignore git), lalu menulis peta kasar 94–142° BT, 12° LS–7° LU ke `src/data/geo/`: `indonesia-coarse-land.geojson` (garis pantai disederhanakan), `indonesia-coarse-elev.bin` (Int16, 1/30°), dan `indonesia-coarse.json` (meta). Totalnya sekitar 2,1 MB. Lalu skrip memotong preset dari `tools/geo/presets.json` (`shared/terrain/cut.ts cutHeightmap`). Garis pantai preset diambil dari OSM (Overpass, `tools/geo/osm.ts`), karena Natural Earth meleset beberapa kilometer di skala satu peta. Pier dan tonjolan yang lebih sempit dari 150 m dihapus (opening morfologis, `openM`). Lalu jarak bertanda ke pantai dihitung di grid halus 15 m, pantai digeser noise fraktal dengan seed tetap (paling jauh `COAST_WARP_M` = 40 m), darat = elevasi kasar + noise kecil (paling rendah 1,5 m), pantai landai 5% di kedua sisi. `tools/geo/preset.ts` menambah satu jalan akses dari titik darat terdekat ke tengah peta (minimal 400 m dari laut) ke tepi peta terdekat, dan meratakan tanah di bawahnya. `node tools/geo/preview.ts` menampilkan preset sebagai teks untuk dicek.
 3. **Preset.** `src/data/maps/<id>.json` (`MapPreset`, version 2): `id`, `name`, `sizeM`, `center { lat, lon }`, `seed`, `terrain { size, heightsDm }` (Int16 desimeter, base64), `accessRoad { points, widthM }`, `attribution`. `shared/map.ts gameMapOf` mengubahnya menjadi `GameMap` (`terrain: Heightmap`, `roads`: jalan akses sebagai jalan kota). Tiap game punya salinan heightmap sendiri.
 4. **Runtime dan save.** Sim menyimpan peta aktif di `world.map` dan heightmap-nya di file save (`terrain { size, heightsDm }`, save versi 18). Save lama tanpa heightmap dibuat ulang dari preset site-nya lewat migrasi 17 → 18, dengan tanah di bawah strukturnya diratakan.
 5. **Perataan area bangun.** Setelah `applyPlan` diterima, sim memanggil `flattenFootprints` (`sim/build.ts`) untuk tiap struktur yang dibangun atau diubah ukurannya: di dalam footprint dan satu sel di sekitarnya, tanah yang lebih tinggi dari `GROUND_M` diturunkan. Bangunan darat (blok yard, jalan, gate) juga menaikkan tanah yang lebih rendah di dalam footprint. Dermaga dan trestle tidak pernah menaikkan dasar laut, jadi garis pantai tidak berubah. Heightmap baru adalah objek baru (cache di `shared/berth.ts` dan `sim/sea.ts` memakai objek sebagai kunci). Snapshot berikutnya membawa `terrain`, dan sim mengirim SimEvent `terrainChanged` dengan kotak area yang berubah.
@@ -1102,7 +1103,7 @@ Sumber setiap file audio (nanti) dicatat di `CREDITS.md`.
 |---|---|---|
 | Kode | GPL-3.0 | seluruh repo kecuali `assets/` (`LICENSE` di root) |
 | Model 3D dan audio buatan proyek | CC BY-NC 4.0 | `assets/` (`assets/LICENSE`) |
-| Data peta | domain publik (Natural Earth, NOAA ETOPO 2022) | atribusi di `CREDITS.md` dan di layar game |
+| Data peta | ODbL (garis pantai OSM di `src/data/maps/`), domain publik (Natural Earth, NOAA ETOPO 2022) | atribusi di `CREDITS.md` dan di layar game |
 | Audio pihak ketiga | CC0 | atribusi tetap dicatat di `CREDITS.md` |
 
 Aturan model 3D:

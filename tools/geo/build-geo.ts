@@ -4,10 +4,13 @@
 //   npm run geo:build            coarse map (downloads into tools/geo/cache/ once), then presets
 //   npm run geo:build -- presets presets only, from the coarse map already in src/data/geo/
 //
-// Run by hand, never by npm run build. Sources (public domain):
-// - Natural Earth 10m land: land polygons.
-// - NOAA ETOPO 2022, 60 arc-second surface elevation (GeoTIFF): only the
-//   tiles over Indonesia are read, over HTTP ranges, not the whole file.
+// Run by hand, never by npm run build. Sources:
+// - Natural Earth 10m land (public domain): the coarse map's land.
+// - NOAA ETOPO 2022, 60 arc-second surface elevation (GeoTIFF, public
+//   domain): only the tiles over Indonesia are read, over HTTP ranges,
+//   not the whole file.
+// - OpenStreetMap coastline (ODbL), only for the presets: Natural Earth
+//   is off by kilometers at the scale of one map (tools/geo/osm.ts).
 // Raw downloads stay in tools/geo/cache/ (ignored by git).
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -15,6 +18,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fromUrl } from 'geotiff';
 import { cutHeightmap, type CoarseGeo } from '../../src/shared/terrain/cut.ts';
+import { mapProjection } from '../../src/shared/terrain/geo.ts';
+import { TERRAIN_EXTENT_M } from '../../src/shared/terrain/heightmap.ts';
+import { fetchCoastline, landInArea } from './osm.ts';
 import { landRings, shrinkGrid, type Box, type LonLat } from './coarse.ts';
 import { accessRoad, flattenRoad, presetJson, type PresetConfig } from './preset.ts';
 
@@ -153,14 +159,48 @@ async function readCoarse(): Promise<CoarseGeo> {
   };
 }
 
+/** Land narrower than this (piers, jetties) is taken out of the presets, meters. */
+const PIER_OPEN_M = 150;
+/** The OSM area reaches this far past the map edges (past the cutter's 1 km margin). */
+const OSM_MARGIN_M = 1500;
+
+/**
+ * The land of a preset from the OSM coastline (much finer than Natural
+ * Earth): polygons in world meters over the map and OSM_MARGIN_M around.
+ */
+async function presetLand(cfg: PresetConfig) {
+  const proj = mapProjection(cfg.lat, cfg.lon, TERRAIN_EXTENT_M);
+  const area = { x0: -OSM_MARGIN_M, z0: OSM_MARGIN_M, size: TERRAIN_EXTENT_M + 2 * OSM_MARGIN_M };
+  const sw = proj.toLonLat(area.x0, area.z0);
+  const ne = proj.toLonLat(area.x0 + area.size, area.z0 - area.size);
+  const pad = 0.002; // degrees: ways that cross the edge are fetched whole anyway
+  const box = {
+    west: sw.lon - pad,
+    south: sw.lat - pad,
+    east: ne.lon + pad,
+    north: ne.lat + pad,
+  };
+  const file = join(CACHE, `osm-coast-${cfg.id}-${cfg.lat}_${cfg.lon}.json`);
+  const lines = await fetchCoastline(box, file);
+  return landInArea(lines, proj.toXZ, area);
+}
+
 async function buildPresets(): Promise<void> {
   const geo = await readCoarse();
+  await mkdir(CACHE, { recursive: true });
   const configs = JSON.parse(await readFile(join(HERE, 'presets.json'), 'utf8')) as {
     presets: PresetConfig[];
   };
   await mkdir(MAPS_DIR, { recursive: true });
   for (const cfg of configs.presets) {
-    const hm = cutHeightmap(geo, { lat: cfg.lat, lon: cfg.lon, seed: cfg.seed });
+    const osmLand = await presetLand(cfg);
+    const hm = cutHeightmap(geo, {
+      lat: cfg.lat,
+      lon: cfg.lon,
+      seed: cfg.seed,
+      land: osmLand,
+      openM: PIER_OPEN_M,
+    });
     const road = accessRoad(hm);
     if (!road) throw new Error(`Peta ${cfg.id}: tidak ada jalan akses dari daratan ke tepi peta.`);
     flattenRoad(hm, road, 10);

@@ -1,6 +1,6 @@
 // Checks every map preset in src/data/maps/ (docs/architecture.md section 9:
 // data files are checked by a simple test). Presets are made by
-// tools/geo (npm run geo:build).
+// tools/geo (npm run geo:build) from the OSM coastline and ETOPO heights.
 import { describe, expect, it } from 'vitest';
 import { MAP_BOUNDS, MAP_SIZE_M } from '../shared/geometry';
 import { gameMapOf, isOnLand } from '../shared/map';
@@ -60,9 +60,9 @@ for (const preset of MAP_PRESETS.values())
       expect(h.some((v) => v === GROUND_M)).toBe(true);
     });
 
-    it('names Natural Earth and NOAA ETOPO in the attribution', () => {
+    it('names OpenStreetMap (the coastline) and NOAA ETOPO (the heights) in the attribution', () => {
       const text = preset.attribution.join(' ');
-      expect(text).toContain('Natural Earth');
+      expect(text).toContain('OpenStreetMap');
       expect(text).toContain('ETOPO');
     });
   });

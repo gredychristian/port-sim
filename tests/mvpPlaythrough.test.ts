@@ -10,7 +10,7 @@
 // the snapshot code shows up here too.
 //
 // The layouts were found on the coast of each preset (heightmap version
-// 2): M is a point of the coastline, t runs along it, n points inland
+// 2, OSM coastline): M is a point of the coastline, t runs along it, n points inland
 // (from the height slope), and city is a point on the access road.
 // Ships come in from the map edge through the sea grid, so the round
 // also checks that the quay can be reached without crossing land.
@@ -37,17 +37,17 @@ interface Site {
 const SITES: Site[] = [
   {
     mapId: 'surabaya',
-    M: { x: 9300, z: -4900 },
-    t: { x: -0.8113276982783751, z: 0.5845916232775782 },
-    n: { x: 0.5845916232775782, z: 0.8113276982783751 },
-    city: { x: 10000, z: -4616 },
+    M: { x: 6600, z: -4500 }, // the Tanjung Perak waterfront
+    t: { x: -0.9655394492192718, z: 0.26025674247047875 },
+    n: { x: 0.26025674247047875, z: 0.9655394492192718 },
+    city: { x: 7647, z: -4162 },
   },
   {
     mapId: 'batam',
-    M: { x: 8100, z: -6000 },
-    t: { x: -0.27336930666790354, z: 0.9619091548435902 },
-    n: { x: 0.9619091548435902, z: 0.27336930666790354 },
-    city: { x: 8705.9, z: -5904.3 },
+    M: { x: 8000, z: -9400 }, // the tip of Batu Ampar
+    t: { x: -0.9994257840184083, z: -0.03388365740574318 },
+    n: { x: -0.03388365740574318, z: 0.9994257840184083 },
+    city: { x: 7471, z: -7529 },
   },
 ];
 

@@ -53,7 +53,7 @@ describe('Batam map', () => {
     expect(getMapPreset('batam')).not.toBeNull();
     expect(w.map!.id).toBe('batam');
     expect(w.map!.name).toBe('Batam');
-    expect(w.map!.attribution.join(' ')).toContain('Natural Earth');
+    expect(w.map!.attribution.join(' ')).toContain('OpenStreetMap');
     expect(isOnLand(w.map!, LAND)).toBe(true);
     expect(isOnLand(w.map!, SEA)).toBe(false);
   });

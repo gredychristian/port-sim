@@ -1,4 +1,5 @@
-// A map preset from a cut heightmap (tools/geo/build-geo.ts): the access
+// A map preset from a cut heightmap (tools/geo/build-geo.ts; coastline from
+// OSM, heights from ETOPO): the access
 // road from inland near the map center to the map edge, flattened into the
 // terrain, and the preset JSON (src/data/maps/<id>.json, type MapPreset).
 import { distanceTransform } from '../../src/shared/terrain/distance.ts';
@@ -26,7 +27,11 @@ export interface PresetConfig {
 /** Version of the preset files (src/data/maps/*.json). */
 export const PRESET_VERSION = 2;
 
-export const ATTRIBUTION = ['Natural Earth (public domain)', 'NOAA ETOPO 2022 (public domain)'];
+/** Coastline from OSM (tools/geo/osm.ts), heights from ETOPO (the coarse map). */
+export const ATTRIBUTION = [
+  '© OpenStreetMap contributors (ODbL)',
+  'NOAA ETOPO 2022 (public domain)',
+];
 
 const ACCESS_INLAND_M = 400; // the access point lies at least this far from the sea
 const ROAD_BEACH_M = 120; // the road keeps at least this far from the sea

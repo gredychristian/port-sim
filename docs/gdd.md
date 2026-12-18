@@ -180,7 +180,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 1. Site awal yang bisa dipilih: Surabaya dan Batam, sebagai titik preset. Memilih titik bebas di peta Indonesia, dengan validasi lokasi, masuk setelah MVP.
 2. Terrain dibuat sendiri oleh game, bukan diimpor dari data geo saat bermain. Setiap peta berupa heightmap 256 x 256 titik untuk area 15 x 15 km (sekitar 60 m per titik). Bentuk pantai dan elevasi mirip aslinya secara kasar, tidak harus persis.
-3. Sumber bentuk: sekali saja secara offline dibuat peta kasar Indonesia (batas darat dan laut, elevasi resolusi rendah) yang disimpan di repo. Lokasi dipotong dari peta itu, garis pantainya dihaluskan secara prosedural, lalu hasilnya disimpan di file save. Atribusi sumber data tetap dicantumkan.
+3. Sumber bentuk: sekali saja secara offline dibuat peta kasar Indonesia (batas darat dan laut, elevasi resolusi rendah) yang disimpan di repo. Untuk site preset, garis pantainya diambil dari OpenStreetMap karena peta kasar terlalu kasar untuk area 15 km. Pier dan tonjolan sempit dibuang, garis pantainya dihaluskan secara prosedural, lalu hasilnya disimpan di file save. Atribusi sumber data tetap dicantumkan.
 4. Area bangun di daratan diratakan otomatis, sehingga bangunan selalu berdiri di permukaan datar.
 5. Kedalaman laut diabaikan untuk saat ini: laut dianggap cukup dalam di mana pun.
 6. Ukuran area bermain: 15 x 15 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
@@ -408,7 +408,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
 1. Kode: GPL-3.0.
 2. Aset (model 3D, audio): CC BY-NC.
 3. CLA dipertimbangkan bila mulai ada kontributor.
-4. Atribusi untuk sumber data peta (Natural Earth dan NOAA ETOPO 2022, keduanya domain publik) dan audio pihak ketiga.
+4. Atribusi wajib untuk data OpenStreetMap (ODbL, garis pantai preset), sumber data peta lain (Natural Earth dan NOAA ETOPO 2022), dan audio pihak ketiga.
 
 ## 9. Roadmap setelah MVP
 
