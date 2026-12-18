@@ -51,6 +51,37 @@ const MODES: { mode: GameMode; name: string; about: string }[] = [
   },
 ];
 
+/** Short how-to beside the choices (Task 29): the first screen a friend sees. */
+function HowToPlay() {
+  return (
+    <aside className="howto" aria-label="Cara bermain">
+      <h3>Cara bermain</h3>
+      <ol>
+        <li>
+          <strong>Bangun.</strong> Tekan <kbd>B</kbd> untuk mode desain. Gambar dermaga di garis
+          pantai, container yard impor dan ekspor, gate, dan jalan dari jalan kota. Tekan Setujui.
+        </li>
+        <li>
+          <strong>Beli alat.</strong> Di layar Alat: HMC, alat yard, truk, dan tugboat. Setelah
+          tiba, klik alatnya dan tugaskan ke dermaga, container yard, atau pool.
+        </li>
+        <li>
+          <strong>Layani kapal.</strong> Terima tawaran di layar Kontrak. Saat kapal menunggu di
+          anchorage, klik kapalnya lalu Kirim tugboat.
+        </li>
+        <li>
+          <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>{' '}
+          kecepatan 1x, 5x, 10x. Pakai 10x saat menunggu.
+        </li>
+      </ol>
+      <p className="muted">
+        Kartu Langkah awal di kiri layar menuntun sampai kapal pertama. Kamera: seret klik kiri
+        untuk geser, klik tengah untuk putar, scroll untuk zoom.
+      </p>
+    </aside>
+  );
+}
+
 export function NewGameScreen() {
   const open = useGameStore((s) => s.newGameOpen);
   const perf = useGameStore((s) => s.perf);
@@ -86,70 +117,73 @@ export function NewGameScreen() {
 
   return (
     <div className="screen-backdrop">
-      <div className="screen-card" role="dialog" aria-label="Game baru">
-        <h1>Game baru</h1>
+      <div className="screen-card new-game" role="dialog" aria-label="Game baru">
+        <div className="new-game-main">
+          <h1>Game baru</h1>
 
-        <h3>Lokasi</h3>
-        <div className="choice-list">
-          {SITES.map((site) => (
-            <button
-              key={site.id}
-              type="button"
-              className={siteId === site.id ? 'choice selected' : 'choice'}
-              aria-pressed={siteId === site.id}
-              disabled={!site.ready}
-              onClick={() => setSiteId(site.id)}
-            >
-              <strong>{site.name}</strong>
-              <span>{site.about}</span>
-            </button>
-          ))}
-        </div>
-
-        <h3>Mode</h3>
-        <div className="choice-list">
-          {MODES.map((m) => (
-            <button
-              key={m.mode}
-              type="button"
-              className={mode === m.mode ? 'choice selected' : 'choice'}
-              aria-pressed={mode === m.mode}
-              onClick={() => setMode(m.mode)}
-            >
-              <strong>{m.name}</strong>
-              <span>{m.about}</span>
-            </button>
-          ))}
-        </div>
-
-        {error && <div className="text-danger">Gagal memulai: {error}</div>}
-        <button
-          type="button"
-          className="screen-primary"
-          disabled={busy || fileBusy}
-          onClick={start}
-        >
-          {busy ? 'Memulai…' : 'Mulai'}
-        </button>
-
-        <div className="screen-or">
-          <span>atau</span>
-        </div>
-        <button
-          type="button"
-          className="screen-secondary"
-          disabled={busy || fileBusy}
-          title="Buka file save (.portsave) dari komputer"
-          onClick={() => void load()}
-        >
-          <Icon name="upload" />
-          {fileBusy ? 'Membuka…' : 'Lanjutkan dari file save'}
-        </button>
-        {loadError && (
-          <div className="text-danger screen-load-error" role="alert">
-            {loadError}
+          <h3>Lokasi</h3>
+          <div className="choice-list">
+            {SITES.map((site) => (
+              <button
+                key={site.id}
+                type="button"
+                className={siteId === site.id ? 'choice selected' : 'choice'}
+                aria-pressed={siteId === site.id}
+                disabled={!site.ready}
+                onClick={() => setSiteId(site.id)}
+              >
+                <strong>{site.name}</strong>
+                <span>{site.about}</span>
+              </button>
+            ))}
           </div>
-        )}
+
+          <h3>Mode</h3>
+          <div className="choice-list">
+            {MODES.map((m) => (
+              <button
+                key={m.mode}
+                type="button"
+                className={mode === m.mode ? 'choice selected' : 'choice'}
+                aria-pressed={mode === m.mode}
+                onClick={() => setMode(m.mode)}
+              >
+                <strong>{m.name}</strong>
+                <span>{m.about}</span>
+              </button>
+            ))}
+          </div>
+
+          {error && <div className="text-danger">Gagal memulai: {error}</div>}
+          <button
+            type="button"
+            className="screen-primary"
+            disabled={busy || fileBusy}
+            onClick={start}
+          >
+            {busy ? 'Memulai…' : 'Mulai'}
+          </button>
+
+          <div className="screen-or">
+            <span>atau</span>
+          </div>
+          <button
+            type="button"
+            className="screen-secondary"
+            disabled={busy || fileBusy}
+            title="Buka file save (.portsave) dari komputer"
+            onClick={() => void load()}
+          >
+            <Icon name="upload" />
+            {fileBusy ? 'Membuka…' : 'Lanjutkan dari file save'}
+          </button>
+          {loadError && (
+            <div className="text-danger screen-load-error" role="alert">
+              {loadError}
+            </div>
+          )}
+        </div>
+        <HowToPlay />
       </div>
     </div>
   );

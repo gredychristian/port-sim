@@ -172,7 +172,7 @@ port-sim/
 │  ├─ ui/                     ← React. HUD dan panel.
 │  │  ├─ store.ts             ← Zustand store
 │  │  ├─ App.tsx
-│  │  ├─ hud/                 ← bar atas, notifikasi, peringatan reputasi dan cuaca, menu bangun, panel dev
+│  │  ├─ hud/                 ← bar atas, notifikasi, peringatan reputasi dan cuaca, langkah awal, menu bangun, panel dev
 │  │  ├─ panels/              ← inspector, kontrak, perawatan, keuangan, game baru, kalah
 │  │  └─ theme.css            ← warna, font, jarak (light mode)
 │  ├─ audio/
@@ -750,6 +750,16 @@ Aturannya di GDD 7.3 dan 7.4. Semua di thread utama (`ui/`, `audio/`, `main.tsx`
 5. **Notifikasi** (`ui/notify.ts`, `ui/hud/Notifications.tsx`). `noticeOf(event, lookup)` membuat teks pendek untuk setiap `SimEvent` dengan nada `info`, `warning`, atau `danger`, dan aksi klik (pilih kapal, alat, atau bangunan, atau buka layar Kontrak). Pengecualian (`SILENT_NOTICE`): `craneMove` (tiap angkatan crane, hanya suara) dan `gameOver` (punya layar sendiri). Store membaca event dari setiap snapshot, juga yang dilewati React, lalu `addNotices` menyimpan paling banyak `MAX_NOTICES` = 4. Notifikasi yang sama saat masih tampil dihitung (×2) dan tidak menambah baris. Notifikasi hilang sendiri setelah 6, 9, atau 12 detik nyata (info, warning, danger), atau dengan ×.
 6. **Audio.** `ROUTES` sekarang `Record` penuh, jadi setiap `SimEvent` wajib punya slot (lihat bagian 11). Slot baru: `weather_change`, `ui_warning`, `game_over`. Semua slot masih `file: null` (diam).
 7. **Test.** `ui/notify.test.ts` (setiap event punya notifikasi kecuali yang diam, nama kapal dan alat, cadangan id, aksi klik, `addNotices` menghitung ulang dan membatasi jumlah), `ui/anchorage.test.ts` (urutan antrean dan mendesak), `audio/audio.test.ts` (setiap event punya slot yang ada).
+
+### Uji ke teman (Tugas 29)
+
+Penutup MVP sebelum diuji teman lewat GitHub Pages (GDD 10.5). Sim dan format save tidak berubah.
+
+1. **Layar pertama.** `ui/panels/NewGameScreen.tsx` punya kotak "Cara bermain" di samping pilihan (di bawahnya pada layar sempit): membangun (B), membeli dan menugaskan alat, kontrak dan tugboat, serta kecepatan.
+2. **Langkah awal.** `ui/guide.ts` (`guideSteps`, `currentStep`) membaca store dan mencentang sendiri tujuh langkah: dermaga dan dua container yard (impor dan ekspor), jalan dan gate tanpa peringatan path, beli HMC, alat yard, truk, dan tugboat (pesanan juga dihitung), tugaskan alat, terima kontrak, kirim tugboat, dan kapal pertama selesai dilayani (kontrak ditutup selain `missed`). Tidak ada state tambahan di sim atau di save. `ui/hud/GuidePanel.tsx` menampilkannya sebagai kartu di kiri (hanya tampilan 3D, karena di mode desain tempat itu dipakai panel rencana). Petunjuk hanya tampil untuk langkah yang sedang berjalan. Tombol ⓘ di bar atas membuka dan menutupnya (`guideOpen` di store). Saat game baru atau load, kartu terbuka lagi, kecuali semua langkah sudah selesai.
+3. **FPS di build produksi.** `?fps=1` di URL menampilkan penghitung FPS (`render/fps.ts`) juga di luar mode dev. `FpsSession` menghitung rata-rata dan FPS terendah per setengah detik sejak 10 detik pertama (`WARMUP_MS`), tanpa jeda tab tersembunyi (`MAX_WINDOW_MS`). Cara mengukur sesi 30 menit ada di `docs/perf-notes.md`.
+4. **GitHub Pages.** `index.html` memakai favicon SVG inline, jadi browser tidak meminta `/favicon.ico` di luar `/port-sim/` (404 di console).
+5. **Test.** `tests/mvpPlaythrough.test.ts` memainkan satu putaran penuh di peta asli Surabaya dan Batam (Career, modal asli), hanya lewat `applyCommand` seperti UI: satu rencana (dermaga, container yard impor dan ekspor, jalan, gate, dan jalan ke jalan kota), beli alat, tunggu kiriman, tugaskan, terima tawaran, kirim tugboat, lalu di tengah kunjungan save dan lanjut hanya dari teks save sampai kontrak ditutup. Snapshot disusun tiap 30 langkah seperti worker. Lalu `ui/guide.test.ts` dan `render/fps.test.ts`.
 
 ---
 

@@ -1,12 +1,14 @@
 // Root React component. Only HUD and panels live here, never the 3D world.
-// Layout (GDD 7.3): the top bar; warnings under it; the design panel on the
-// left and its tool bar at the bottom (design mode); the full screens in
+// Layout (GDD 7.3): the top bar; warnings under it; the first steps card on
+// the left (3D view), or the design panel there and its tool bar at the
+// bottom (design mode); the full screens in
 // the middle; the inspector (selected ship, unit, or yard) on the right;
 // notifications in the bottom right corner.
 import { useDesignKeys } from './design';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Attribution } from './hud/Attribution';
 import { DevPanel } from './hud/DevPanel';
+import { GuidePanel } from './hud/GuidePanel';
 import { Notifications } from './hud/Notifications';
 import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
@@ -51,6 +53,9 @@ export function App() {
       <ErrorBoundary name="Mode desain" resetKey={gameId}>
         {designMode && <DesignPanel />}
         {designMode && <DesignToolbar />}
+      </ErrorBoundary>
+      <ErrorBoundary name="Langkah awal" resetKey={gameId}>
+        <GuidePanel />
       </ErrorBoundary>
       <ErrorBoundary name="Layar kontrak, alat, keuangan, dan perawatan" resetKey={gameId}>
         <ContractPanel />

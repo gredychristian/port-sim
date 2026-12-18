@@ -7,7 +7,8 @@
 //   click selects the most urgent ship), and the warning when trucks cannot
 //   reach some places (no road);
 // - right: the full screens (contracts with the offers waiting, equipment,
-//   maintenance with the broken units, finance), Save and Load (a file on
+//   maintenance with the broken units, finance), the first steps card
+//   (? button, ./GuidePanel.tsx), Save and Load (a file on
 //   the player's computer, ../saveLoad.ts), and the switch between the 3D
 //   view and the design mode.
 // Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
@@ -185,6 +186,7 @@ export function TopBar() {
   const fileBusy = useGameStore((s) => s.fileBusy);
   const offers = useGameStore((s) => s.contracts.offers.length);
   const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
+  const guideOpen = useGameStore((s) => s.guideOpen);
   useHudKeys();
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
@@ -270,6 +272,18 @@ export function TopBar() {
               </button>
             );
           })}
+        {!designMode && (
+          <button
+            type="button"
+            className="hud-button"
+            aria-pressed={guideOpen}
+            aria-label="Petunjuk"
+            title="Petunjuk langkah awal: membangun, membeli alat, dan melayani kapal pertama"
+            onClick={() => useGameStore.setState((s) => ({ guideOpen: !s.guideOpen }))}
+          >
+            <Icon name="info" />
+          </button>
+        )}
         <span className="topbar-divider" />
         <button
           type="button"

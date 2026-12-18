@@ -508,6 +508,79 @@ h3 {
   }
 }
 
+/* ---- First steps card on the left (GuidePanel.tsx), 3D view only ---- */
+.guide {
+  position: fixed;
+  top: var(--top);
+  left: 8px;
+  width: 300px;
+  max-height: calc(100vh - var(--top) - 40px);
+  overflow-y: auto;
+}
+
+.guide-steps {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guide-step {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.guide-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.guide-step.done .guide-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: var(--surface-solid);
+}
+
+.guide-step.done .guide-title {
+  color: var(--fg-muted);
+}
+
+.guide-step.current .guide-mark {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.guide-step.current .guide-title {
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+
+.guide-title {
+  line-height: 18px;
+}
+
+.guide-hint {
+  margin: 2px 0 0;
+  line-height: 1.45;
+}
+
+.guide-foot {
+  margin: 10px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
 /* ---- Right column: dev tools, then the inspector (ship, unit, yard panels) ---- */
 .hud-right {
   position: fixed;
@@ -939,7 +1012,7 @@ h3 {
   font-size: var(--text-sm);
 }
 
-/* Dev-only FPS counter (render/fps.ts). */
+/* FPS counter (render/fps.ts): dev server, or ?fps=1 in any build. */
 .fps-counter {
   position: fixed;
   left: 8px;
@@ -1060,6 +1133,58 @@ h3 {
 #root .screen-secondary {
   width: 100%;
   padding: 8px 12px;
+}
+
+/* New game screen: the choices, and the how-to beside them (below on a narrow screen). */
+.screen-card.new-game {
+  width: min(820px, calc(100vw - 32px));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 24px;
+}
+
+@media (max-width: 760px) {
+  .screen-card.new-game {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.howto {
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: var(--text);
+  line-height: 1.5;
+  align-self: start;
+}
+
+.howto h3 {
+  margin-top: 0;
+}
+
+.howto ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.howto p {
+  margin: 10px 0 0;
+  font-size: var(--text-sm);
+}
+
+kbd {
+  display: inline-block;
+  min-width: 14px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--surface-solid);
+  font: 11px/16px var(--font);
+  text-align: center;
 }
 
 .screen-load-error {

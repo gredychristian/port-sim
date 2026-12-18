@@ -24,3 +24,22 @@ Uji performa minggu 1 (GDD 8.2, `docs/architecture.md` bagian 14 Tugas 6).
 ## Kesimpulan
 
 `?perf=1` mencapai 60 FPS di ketiga skenario (Jauh, Dekat, Acak), juga setelah tata letak yard diubah ke aturan lajur slot (GDD 4.3). Angka ini jauh di atas target 30 FPS, jadi batas jumlah objek di GDD 8.2 tidak perlu diturunkan. Detail perangkat, browser, dan resolusi belum dicatat.
+
+## Sesi 30 menit (Tugas 29, GDD 10.5.3)
+
+Kriteria: satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafis integrasi.
+
+### Cara menguji
+
+1. Buka `https://gredychristian.github.io/port-sim/?fps=1` (atau `npm run build`, `npm run preview`, lalu `http://localhost:4173/port-sim/?fps=1`). Dengan `?fps=1`, penghitung FPS tampil di pojok kiri bawah juga di build produksi.
+2. Penghitung menulis: FPS sekarang, rata-rata, FPS terendah (per setengah detik), dan lama sesi. 10 detik pertama (memuat, shader) tidak dihitung, dan jeda saat tab disembunyikan juga tidak dihitung. Muat ulang halaman untuk mulai sesi baru.
+3. Mainkan seperti biasa selama 30 menit: bangun terminal, beli alat, terima kontrak, layani kapal, sebagian waktu di 10x. Jangan pindah tab.
+4. Setelah 30 menit (penghitung menulis `30:00`), catat rata-rata dan terendah di tabel. Tulis juga isi terminal saat itu (jumlah container di yard, kendaraan, kapal).
+
+### Hasil
+
+| Tanggal | Perangkat (CPU, GPU) | Browser | Resolusi | Peta | Rata-rata | Terendah | Catatan |
+|---|---|---|---|---|---|---|---|
+| belum diukur | | | | | | | |
+
+Catatan: pengecekan otomatis dengan Chrome headless (tanpa GPU, render perangkat lunak) hanya memastikan tidak ada error di console. Angka FPS-nya tidak dipakai.

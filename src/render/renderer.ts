@@ -156,7 +156,10 @@ export function createRenderer(container: HTMLElement): Renderer {
     onSelect: (x, y) => setSelectedId(pickAt(x, y)), // empty spot: deselect
     onDeselect: () => setSelectedId(null),
   });
-  const fps: FpsCounter | null = import.meta.env.DEV ? createFpsCounter(container) : null;
+  // FPS counter: on the dev server, and in a build with ?fps=1 (docs/perf-notes.md).
+  const showFps =
+    import.meta.env.DEV || new URLSearchParams(window.location.search).get('fps') === '1';
+  const fps: FpsCounter | null = showFps ? createFpsCounter(container) : null;
 
   // 2D design view. Entering starts where the 3D camera looks, at about
   // the same scale; leaving moves the 3D camera to where the 2D view was.

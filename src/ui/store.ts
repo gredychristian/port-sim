@@ -42,6 +42,7 @@ import type {
   Vec2,
   WeatherRules,
 } from '../shared/types';
+import { currentStep, guideSteps } from './guide';
 import { addNotices, noticeOf, type Notice, type ShownNotice } from './notify';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
@@ -115,6 +116,7 @@ export interface GameState {
   // ---- HUD (GDD 7.3) ----
   screen: Screen | null; // the full screen shown, at most one
   notices: ShownNotice[]; // the corner notifications, oldest first
+  guideOpen: boolean; // the first steps card (ui/hud/GuidePanel.tsx) is shown
 
   // ---- World data the design mode checks plans against ----
   map: MapPreset | null;
@@ -175,6 +177,7 @@ export const useGameStore = create<GameState>()(() => ({
   finance: null,
   contracts: { offers: [], active: [], history: [] },
   screen: null,
+  guideOpen: true,
   notices: [],
   map: null,
   buildRules: null,
@@ -228,6 +231,9 @@ onFullState((full) => {
     gameOver: full.gameOver,
     reputationAlert: null,
     notices: [],
+    // The first steps open again in a new world, unless they are all done
+    // (a loaded game that is past them).
+    guideOpen: currentStep(guideSteps(full)) !== null,
     reputationRules: full.reputationRules,
     weather: full.weather,
     weatherRules: full.weatherRules,
