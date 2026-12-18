@@ -113,6 +113,7 @@ export function createSimApi(): SimApi {
         equipment: [...EQUIPMENT],
         structures: w.structures,
         pathWarnings: w.pathWarnings,
+        seaWarnings: w.seaWarnings,
         yardBlocks: w.yardBlocks,
         containers: [...w.containers.values()],
         ships: shipViews(w, shipWork(w)),

@@ -1,53 +1,30 @@
 // A small made-up map for tests of quays and trestles. Not used by the game.
 //
-// Land: the square x 0..2000, z -2000..0 (south-west corner of the map).
-// The rest is sea. Depth grid: 500 m cells, 30 x 30.
-// - Along the east coast (x 2000..2500): 13 m north of z = -1000,
-//   8 m south of it.
-// - Everywhere else at sea: 20 m.
-import type { MapPreset } from '../types';
+// Land: the square x 0..2000, z -2000..0 (south-west corner of the map),
+// 5 m high away from its beach. The rest is sea (15 m deep, depth is not
+// used). The square goes on past the map edges, so only its east and north
+// sides are a coast; both lie on heightmap grid lines (x = 34 cells,
+// z = 221 cells), so the coast is exactly where the square says.
+import { heightmapFromLand } from '../terrain/coast';
+import type { GameMap } from '../types';
 
-const CELL_M = 500;
-const N = 30;
+export const COAST_LAND_M = 5;
 
-function depthDm(col: number, row: number): number {
-  const z = -15000 + row * CELL_M; // north edge of the cell
-  const land = col < 4 && z >= -2000;
-  if (land) return 0;
-  if (col === 4 && z >= -2000) return z >= -1000 ? 80 : 130;
-  return 200;
-}
-
-function encodeGrid(): string {
-  const bytes = new Uint8Array(N * N * 2);
-  for (let row = 0; row < N; row++) {
-    for (let col = 0; col < N; col++) {
-      const v = depthDm(col, row);
-      const i = (row * N + col) * 2;
-      bytes[i] = v & 0xff;
-      bytes[i + 1] = (v >> 8) & 0xff;
-    }
-  }
-  return btoa(String.fromCharCode(...bytes));
-}
-
-export const COAST_MAP: MapPreset = {
-  version: 1,
+export const COAST_MAP: GameMap = {
   id: 'coast-test',
   name: 'Coast test',
   sizeM: 15000,
-  origin: { lat: 0, lon: 0 },
-  land: [
+  terrain: heightmapFromLand(
     [
-      [0, 0],
-      [2000, 0],
-      [2000, -2000],
-      [0, -2000],
+      [
+        { x: -1000, z: 1000 },
+        { x: 2000, z: 1000 },
+        { x: 2000, z: -2000 },
+        { x: -1000, z: -2000 },
+      ],
     ],
-  ],
+    { landM: COAST_LAND_M },
+  ),
   roads: [],
-  depth: { cellM: CELL_M, cols: N, rows: N, valuesDm: encodeGrid() },
-  anchorage: [],
-  shippingLane: [],
   attribution: [],
 };

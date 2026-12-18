@@ -17,9 +17,10 @@ import {
 } from '../../shared/geometry';
 import type { Container, ContainerLoc, ContainerSize, YardBlock } from '../../shared/types';
 import { LAND_HEIGHT_M } from './terrain';
+import { CONTAINER_FALLBACK, MARK } from '../palette';
 
-const FALLBACK_COLOR = new THREE.Color(0x888888);
-const HIGHLIGHT_COLOR = new THREE.Color(0xffe14d); // selected container
+const FALLBACK_COLOR = new THREE.Color(CONTAINER_FALLBACK);
+const HIGHLIGHT_COLOR = new THREE.Color(MARK.highlight); // selected container
 const SIZES: ContainerSize[] = [20, 40];
 
 /** One InstancedMesh for one container size, plus which container uses which instance. */

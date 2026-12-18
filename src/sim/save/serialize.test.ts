@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { gameMapOf } from '../../shared/map';
 import type { Unit } from '../../shared/types';
 import { stepWorld } from '../clock';
-import { yardBlocksOf } from '../build';
+import { applyPlan, yardBlocksOf } from '../build';
+import { getMapPreset } from '../maps';
 import { acceptContract, makeOffer } from '../systems/contracts';
 import { weatherSeed } from '../systems/weather';
 import { createWorld, type World } from '../world';
@@ -912,5 +914,80 @@ describe('upgrades in the save (version 16)', () => {
     expect(bad((d) => (d.upgrades.yardTier = 0))).toThrow('"upgrades.yardTier"');
     expect(bad((d) => (d.upgrades = ['yardTier']))).toThrow('"upgrades"');
     expect(bad((d) => (d.units[0].speedLevel = 1.5))).toThrow('.speedLevel"');
+  });
+});
+
+describe('terrain in the save (version 18)', () => {
+  /** A Surabaya game with a container yard built on land (the ground under it flattened). */
+  function builtWorld(): World {
+    const w = createWorld({ mapId: 'surabaya', mode: 'sandbox', seed: 18 });
+    const result = applyPlan(w, {
+      items: [
+        {
+          key: 1,
+          action: 'build',
+          shape: {
+            type: 'yardBlock',
+            center: { x: 11_000, z: -3000 },
+            rotation: 0,
+            lengthM: 200,
+            widthM: 40,
+            use: 'import',
+          },
+        },
+      ],
+    });
+    if (!result.ok) throw new Error(result.reason);
+    return w;
+  }
+
+  it('keeps the flattened terrain: save -> load -> save gives the same JSON', () => {
+    const w = builtWorld();
+    const preset = gameMapOf(getMapPreset('surabaya')!);
+    expect(w.map!.terrain.heights).not.toEqual(preset.terrain.heights);
+    const json = saveWorld(w, SAVED_AT);
+    const loaded = loadWorld(json);
+    expect(loaded.map!.terrain.heights).toEqual(w.map!.terrain.heights);
+    expect(loaded.map!.roads).toEqual(w.map!.roads);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+  });
+
+  it('loads a version 17 save (no terrain): the terrain is made again from the preset', () => {
+    const w = builtWorld();
+    const v17 = JSON.parse(saveWorld(w, SAVED_AT));
+    v17.version = 17;
+    delete v17.terrain;
+    const loaded = loadPlayableWorld(JSON.stringify(v17));
+    // The same heights as the game that built the yard: preset plus flattening.
+    expect(loaded.map!.terrain.heights).toEqual(w.map!.terrain.heights);
+    expect(loaded.structures).toEqual(w.structures);
+    expect(loaded.seaWarnings).toEqual([]);
+    // And it saves as version 18 from then on.
+    expect(JSON.parse(saveWorld(loaded, SAVED_AT)).version).toBe(SAVE_VERSION);
+  });
+
+  it('marks an escort past the pull-off in a version 17 save', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.version = 17;
+    delete data.terrain;
+    data.ships[0].state = 'departing';
+    data.ships[0].route = [{ x: 6000, z: -9000 }]; // only the way to the base was left
+    data.units[0].tugTask = { kind: 'escort', shipId: data.ships[0].id };
+    const loaded = loadWorld(JSON.stringify(data));
+    expect(loaded.units[0]!.tugTask).toEqual({
+      kind: 'escort',
+      shipId: data.ships[0].id,
+      pulledOff: true,
+    });
+  });
+
+  it('names a broken terrain', () => {
+    const good = saveWorld(playedWorld(), SAVED_AT);
+    expect(() => parseSave(withField(good, 'terrain', { size: 1, heightsDm: '' }))).toThrow(
+      '"terrain"',
+    );
+    expect(() => parseSave(withField(good, 'terrain', { size: 256, heightsDm: 'AAAA' }))).toThrow(
+      '"terrain.heightsDm"',
+    );
   });
 });

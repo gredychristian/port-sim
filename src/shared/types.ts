@@ -3,6 +3,7 @@
 // import Three.js, React, or touch the DOM.
 // All numbers are SI units: meters, seconds, m/s, tons.
 import type { GameStartDate } from './time';
+import type { Heightmap } from './terrain/heightmap';
 
 /** A point on the flat ground. x = east, z = south (Three.js axes), in meters. */
 export interface Vec2 {
@@ -245,6 +246,8 @@ export type UnitState =
 export interface TugTask {
   kind: 'fetch' | 'escort';
   shipId: number;
+  /** Escort: the ship is off the quay and towed over the sea to the base (since save version 18). */
+  pulledOff?: boolean;
 }
 
 /** One piece of equipment the player owns (runtime state, saved). */
@@ -460,6 +463,7 @@ export interface RulesData {
   };
   build: BuildLimits;
   berth: BerthRules;
+  sea: SeaRules;
   yard: YardRules;
   road: RoadRules;
   gate: GateRules;
@@ -829,17 +833,22 @@ export interface BuildLimits {
   trestleMaxLengthM: number;
 }
 
-/** Berthing rule (GDD 3.4.7, rules.json berth). */
+/** Berthing rule (GDD 3.4.7, rules.json berth). Sea depth is not used (GDD 4.1). */
 export interface BerthRules {
   safetyLengthM: number; // quay stretch needed = ship length + this
-  /**
-   * false (the MVP): any water in front of the quay will do, however
-   * shallow. true: the water must be at least the ship's draft plus
-   * depthMarginM deep (after the MVP, GDD 9).
-   */
-  checkDepth: boolean;
-  depthMarginM: number; // water depth needed = ship draft + this, when checkDepth
-  depthSampleOffsetM: number; // depth is read this far out from the quay front
+  waterSampleOffsetM: number; // water is looked for this far out from the quay front
+}
+
+/** Ships at sea (GDD 3.6, rules.json sea; sim/nav/seaGrid.ts, sim/sea.ts). */
+export interface SeaRules {
+  /** A ship sails only where the land is at least half its beam plus this away. */
+  marginM: number;
+  /** Most a ship sails off the sea grid, in a straight line, to reach a berth or leave one. */
+  linkMaxM: number;
+  /** Radius of the anchorage the sim picks in open water. */
+  anchorageRadiusM: number;
+  /** The tugboat base lies this far past the anchorage's edge, toward the map center. */
+  tugBaseOffsetM: number;
 }
 
 /** How a drawn yard block is split into slots (GDD 4.3, rules.json yard). */
@@ -1016,47 +1025,49 @@ export type StructureType = StructureShape['type'];
 export type Structure = StructureShape & { id: number };
 
 // ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----
-// Made once by tools/build-map/, never at game time. Coordinates are local
+// Made once by tools/geo/, never at game time. Coordinates are local
 // meters: [x, z], x east 0..sizeM, z south -sizeM..0.
 
 /** A point as stored in map JSON: [x, z] in meters. */
 export type MapPoint = [number, number];
 
-/** An existing city road from OpenStreetMap. */
+/** A road that is already there when the game starts (the map's access road). */
 export interface MapRoad {
   points: MapPoint[];
   width: number; // meters
 }
 
-/**
- * Sea depth grid from GEBCO. Row 0 is the north edge (z = -sizeM) and rows
- * go south; column 0 is the west edge (x = 0). Cell (col, row) covers
- * x = col * cellM .. (col + 1) * cellM and z = -sizeM + row * cellM .. + cellM.
- */
-export interface MapDepthGrid {
-  cellM: number;
-  cols: number;
-  rows: number;
-  /** Base64 of an Int16Array (little-endian), depth in decimeters. Positive = deep, 0 on land. */
-  valuesDm: string;
-}
-
+/** An anchorage: a circle of sea where ships wait (chosen by the sim, sim/sea.ts). */
 export interface MapAnchorage {
   center: MapPoint;
   radius: number; // meters
 }
 
+/** A map preset file (version 2: made-up heightmap terrain, GDD 4.1). */
 export interface MapPreset {
   version: number;
   id: string;
   name: string;
   sizeM: number; // side of the square play area
-  origin: { lat: number; lon: number }; // south-west corner, for attribution and debugging
-  /** Land polygons (from the OSM coastline). One ring each, no holes, first point not repeated. */
-  land: MapPoint[][];
-  roads: MapRoad[];
-  depth: MapDepthGrid;
-  anchorage: MapAnchorage[];
-  shippingLane: MapPoint[]; // from the map edge to the anchorage
+  center: { lat: number; lon: number }; // the point the map was cut around
+  seed: number; // the coast noise the map was cut with
+  /** Heights, as shared/terrain/heightmap.ts encodeHeights() writes them. */
+  terrain: { size: number; heightsDm: string };
+  /** From inland near the map center to the map edge: outside trucks come in on it. */
+  accessRoad: { points: MapPoint[]; widthM: number };
   attribution: string[]; // shown on screen
+}
+
+/**
+ * The map of a running game (shared/map.ts gameMapOf): the preset with its
+ * terrain decoded. The sim changes the terrain (flattened build areas) and
+ * sends it again when it does (Snapshot.terrain).
+ */
+export interface GameMap {
+  id: string;
+  name: string;
+  sizeM: number;
+  terrain: Heightmap;
+  roads: MapRoad[]; // the access road
+  attribution: string[];
 }

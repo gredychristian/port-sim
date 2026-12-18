@@ -10,7 +10,7 @@ import {
 import { COAST_MAP } from './testing/coastMap';
 import type {
   GateShape,
-  MapPreset,
+  GameMap,
   MapRoad,
   RoadRules,
   RoadShape,
@@ -170,7 +170,7 @@ describe('reachable (BFS)', () => {
 
 describe('path problems', () => {
   // Land is x 0..2000, z -2000..0. A city road runs north-south at x = 100.
-  const map: MapPreset = {
+  const map: GameMap = {
     ...COAST_MAP,
     roads: [
       {
@@ -199,7 +199,7 @@ describe('path problems', () => {
     use: 'import',
   };
 
-  function problems(shapes: StructureShape[], m: MapPreset | null = map) {
+  function problems(shapes: StructureShape[], m: GameMap | null = map) {
     const graph = buildRoadNetwork(shapes, m, ROAD_RULES);
     const targets = shapes.map((shape, tag) => ({ tag, shape }));
     return pathProblems(graph, targets, m !== null && m.roads.length > 0, TOL).map((p) => [

@@ -22,7 +22,7 @@ import { SmoothZoom, wheelToZoom } from './wheelZoom';
 const MIN_DISTANCE_M = 20; // closest zoom: about one container
 const MAX_DISTANCE_M = 12000; // farthest zoom: the whole 15 x 15 km map fits on screen
 const MAX_TILT = THREE.MathUtils.degToRad(80); // 0 = looking straight down
-const MIN_CAMERA_Y_M = 5; // stay above the ground (land top is 2 m)
+const MIN_CAMERA_Y_M = 5; // stay this far above the ground (and the sea)
 const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
 const ROTATE_SPEED = Math.PI / 2; // keyboard rotate, radians per real second
 
@@ -50,6 +50,8 @@ export interface CameraControls {
   getView(): { target: Vec2; distance: number };
   /** Slides the camera (same angle and distance) so it looks at this ground point. */
   lookAtGround(p: Vec2): void;
+  /** Height of the ground at a point (the terrain), so the camera never goes into a hill. */
+  setGroundHeight(heightAt: (x: number, z: number) => number): void;
   dispose(): void;
 }
 
@@ -237,6 +239,8 @@ export function createCameraControls(
     controls.target.copy(anchor).add(move);
   }
 
+  let groundAt: (x: number, z: number) => number = () => 0;
+
   function keepInside() {
     // Keep the target point on the map, and move the camera with it.
     const t = controls.target;
@@ -245,8 +249,9 @@ export function createCameraControls(
     camera.position.x += x - t.x;
     camera.position.z += z - t.z;
     t.set(x, 0, z);
-    // Never go below ground.
-    if (camera.position.y < MIN_CAMERA_Y_M) camera.position.y = MIN_CAMERA_Y_M;
+    // Never go below ground (or into a hill).
+    const floor = Math.max(0, groundAt(camera.position.x, camera.position.z)) + MIN_CAMERA_Y_M;
+    if (camera.position.y < floor) camera.position.y = floor;
   }
 
   return {
@@ -267,6 +272,10 @@ export function createCameraControls(
     getView() {
       const t = controls.target;
       return { target: { x: t.x, z: t.z }, distance: camera.position.distanceTo(t) };
+    },
+    setGroundHeight(heightAt) {
+      groundAt = heightAt;
+      keepInside();
     },
     lookAtGround(p) {
       const t = controls.target;

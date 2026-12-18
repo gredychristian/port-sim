@@ -35,7 +35,7 @@ import { buildRoadNetwork, junctionsOf, type Junction } from '../../shared/roadG
 import type {
   BuildRules,
   ContainerFlow,
-  MapPreset,
+  GameMap,
   RoadShape,
   Structure,
   StructureShape,
@@ -45,6 +45,7 @@ import type {
 } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
 import { LAND_HEIGHT_M } from './terrain';
+import { MARK, STRUCTURE, YARD_USE } from '../palette';
 
 const TEST_BOX_HEIGHT_M = 3;
 const QUAY_TOP_M = LAND_HEIGHT_M + 0.5; // a little above the land, so it shows where it overlaps
@@ -79,27 +80,27 @@ const GATE_ISLAND_INSET_M = 3; // islands stop this far from the open ends
 const GATE_BOOTH = { length: 2.4, width: 1.2, height: 2.6 };
 
 const COLORS: Record<StructureShape['type'], number> = {
-  testBox: 0xc9c6bf,
-  quay: 0xb9b5ac,
-  trestle: 0xc4c0b8,
-  yardBlock: 0x8f9398,
-  road: 0x4a4e53,
-  gate: 0x5b7fa6,
+  testBox: STRUCTURE.testBox,
+  quay: STRUCTURE.quay,
+  trestle: STRUCTURE.trestle,
+  yardBlock: STRUCTURE.yardBlock,
+  road: STRUCTURE.road,
+  gate: STRUCTURE.gate,
 };
-const ROAD_MARK_COLOR = 0xf5f5f0;
+const ROAD_MARK_COLOR = STRUCTURE.roadMark;
 /** Edge of a yard block, by its use. */
 export const YARD_USE_COLORS: Record<ContainerFlow, number> = {
-  import: 0x1e8c7e,
-  export: 0xd9822b,
+  import: YARD_USE.import,
+  export: YARD_USE.export,
 };
-const YARD_LANE_COLOR = 0x6d7176;
-const YARD_GRID_COLOR = 0xf2f2f2;
-const DEMOLISH_COLOR = 0xe8a39d; // red tint: will be demolished by the plan
-const OUTLINE_COLOR = 0x2b3035;
-const DEMOLISH_OUTLINE_COLOR = 0xc0392b;
-const SELECTED_OUTLINE_COLOR = 0xe08a00;
+const YARD_LANE_COLOR = STRUCTURE.yardLane;
+const YARD_GRID_COLOR = STRUCTURE.yardGrid;
+const DEMOLISH_COLOR = MARK.demolish; // red tint: will be demolished by the plan
+const OUTLINE_COLOR = STRUCTURE.outline;
+const DEMOLISH_OUTLINE_COLOR = MARK.demolishOutline;
+const SELECTED_OUTLINE_COLOR = MARK.selected;
 /** Berthing front of a quay in the design view. */
-export const QUAY_FRONT_COLOR = 0x1d5fb4;
+export const QUAY_FRONT_COLOR = MARK.quayFront;
 
 /** Height of a structure's top, for outlines drawn on it. */
 export function structureTopY(shape: StructureShape): number {
@@ -124,7 +125,7 @@ export interface StructureLayer {
   /** Replaces all structures (from getFullState or a snapshot). */
   setStructures(list: readonly Structure[]): void;
   /** Map and rules, needed to find each quay's front. Call before setStructures. */
-  setWorld(map: MapPreset | null, rules: BuildRules): void;
+  setWorld(map: GameMap | null, rules: BuildRules): void;
   /** Masterplan look (outlines, quay fronts, plan marks) on or off. */
   setDesignMode(on: boolean): void;
   /**
@@ -177,7 +178,7 @@ export function createStructureLayer(): StructureLayer {
   let highlight: number | null = null; // selected in the 3D view
   let newUses: ReadonlyMap<number, ContainerFlow> = new Map();
   let resized: ReadonlySet<number> = new Set();
-  let map: MapPreset | null = null;
+  let map: GameMap | null = null;
   let rules: BuildRules | null = null;
 
   const clear = () => {
@@ -595,7 +596,7 @@ export function outline(poly: readonly { x: number; z: number }[], y: number): T
 /** The berthing front of a quay as a line at height y. */
 export function quayFrontLine(
   s: Extract<StructureShape, { type: 'quay' }>,
-  map: MapPreset,
+  map: GameMap,
   rules: BuildRules,
   y: number,
   material: THREE.LineBasicMaterial,

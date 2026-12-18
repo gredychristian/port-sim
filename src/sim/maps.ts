@@ -1,8 +1,8 @@
-// Map presets made by tools/build-map/ (docs/architecture.md section 7).
+// Map presets made by tools/geo/ (npm run geo:build; docs/architecture.md
+// section 7, "Terrain"): a heightmap, a seed, a center, and an access road.
 //
 // import.meta.glob() lets Vite bundle every src/data/maps/*.json found at
-// build time. A map that has not been built yet is simply missing: the sim
-// then runs without one and render shows its temporary land.
+// build time. The game never reads the geo data itself (src/data/geo/).
 import type { MapPreset } from '../shared/types';
 
 const files = import.meta.glob<MapPreset>('../data/maps/*.json', {

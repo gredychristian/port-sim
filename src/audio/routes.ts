@@ -23,6 +23,8 @@ export const ROUTES: Record<SimEvent['type'], SlotId> = {
   weatherWarning: 'ui_warning',
   pathInvalid: 'ui_warning',
   craneMove: 'crane_motor',
+  terrainChanged: 'ui_click', // silent in practice: the Setujui click already sounds
+  berthUnreachable: 'ui_warning',
   gameOver: 'game_over',
 };
 

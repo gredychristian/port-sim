@@ -11,7 +11,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "build-map": "node tools/build-map/build-map.ts"
+    "geo:build": "node tools/geo/build-geo.ts"
   },
   "dependencies": {
     "comlink": "^4.4.2",

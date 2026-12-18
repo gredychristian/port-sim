@@ -17,7 +17,8 @@ import {
 } from '../bridge/design';
 import { getSelectedId, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
-import type { ContainerFlow } from '../shared/types';
+import { sampleHeight, type Heightmap } from '../shared/terrain/heightmap';
+import type { ContainerFlow, Vec2 } from '../shared/types';
 import { createCameraControls } from './camera';
 import { createDesignView } from './designView';
 import { createEdgeFog, setEdgeFogOn } from './edgeFog';
@@ -29,12 +30,13 @@ import { createPathMarkLayer } from './layers/pathMarks';
 import { createShipLayer } from './layers/ships';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
+import { SKY } from './palette';
 import { createWeatherEffect } from './weather';
 
 /** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
 const VIEW_HEIGHT_PER_DISTANCE = 2 * Math.tan(THREE.MathUtils.degToRad(25));
 
-const SKY_COLOR = 0xdce8f0; // plain light sky
+const SKY_COLOR = SKY;
 
 export interface Renderer {
   dispose(): void;
@@ -83,18 +85,27 @@ export function createRenderer(container: HTMLElement): Renderer {
     pathMarks.object,
     ships.object,
   );
+  // The camera keeps above the terrain (set once the controls exist, below).
+  let setGround: (hm: Heightmap | null) => void = () => {};
+
+  // Warning signs: places no road reaches, and quays ships cannot reach.
+  let pathPoints: Vec2[] = [];
+  let seaPoints: Vec2[] = [];
+  const showWarnings = () => pathMarks.setWarnings([...pathPoints, ...seaPoints]);
   const stopFullState = onFullState((full) => {
     if (!full.map) {
-      console.warn(
-        `Peta "${full.mapId}" belum dibuat: daratan sementara dipakai. Lihat tools/build-map/README.md.`,
-      );
+      console.warn(`Peta "${full.mapId}" tidak dikenal: hanya laut yang digambar.`);
     }
     terrain.setMap(full.map);
+    setGround(full.map?.terrain ?? null);
     containers.reset(full);
     structures.setWorld(full.map, full.buildRules);
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
-    pathMarks.setWarnings(full.pathWarnings.map((w) => w.at));
+    pathPoints = full.pathWarnings.map((w) => w.at);
+    seaPoints = full.seaWarnings.map((w) => w.at);
+    showWarnings();
+    showPlan(getPlanPreview());
     ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines);
     ships.push(full.ships, performance.now());
     weather.setWeather(full.weather.state, full.weather.windMs);
@@ -104,7 +115,16 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (s.yardBlocks) containers.setBlocks(s.yardBlocks);
     containers.applyChanges(s.containerChanges);
     if (s.structures) structures.setStructures(s.structures);
-    if (s.pathWarnings) pathMarks.setWarnings(s.pathWarnings.map((w) => w.at));
+    if (s.terrain) {
+      terrain.setTerrain(s.terrain);
+      setGround(s.terrain);
+    }
+    if (s.pathWarnings) pathPoints = s.pathWarnings.map((w) => w.at);
+    if (s.seaWarnings) {
+      seaPoints = s.seaWarnings.map((w) => w.at);
+      showPlan(getPlanPreview());
+    }
+    if (s.pathWarnings || s.seaWarnings) showWarnings();
     movers.push(s.movers, performance.now());
     ships.push(s.ships, performance.now());
     weather.setWeather(s.weather.state, s.weather.windMs);
@@ -113,7 +133,7 @@ export function createRenderer(container: HTMLElement): Renderer {
   // Plan of the design mode (from ui/ through bridge/).
   const showPlan = (p: PlanPreview) => {
     preview.setPreview(p);
-    pathMarks.setPreview(p.pathWarnings, p.snap, p.handles);
+    pathMarks.setPreview([...p.pathWarnings, ...seaPoints], p.snap, p.handles);
     const demolish = new Set<number>();
     const newUses = new Map<number, ContainerFlow>();
     for (const item of p.items) {
@@ -156,6 +176,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     onSelect: (x, y) => setSelectedId(pickAt(x, y)), // empty spot: deselect
     onDeselect: () => setSelectedId(null),
   });
+  setGround = (hm) => controls.setGroundHeight(hm ? (x, z) => sampleHeight(hm, x, z) : () => 0);
   // FPS counter: on the dev server, and in a build with ?fps=1 (docs/perf-notes.md).
   const showFps =
     import.meta.env.DEV || new URLSearchParams(window.location.search).get('fps') === '1';

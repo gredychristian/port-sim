@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import type { PlanPreview } from '../../bridge/design';
 import { shapePolygon } from '../../shared/plan';
-import type { BuildRules, MapPreset } from '../../shared/types';
+import type { BuildRules, GameMap } from '../../shared/types';
 import {
   QUAY_FRONT_COLOR,
   createRoadMarkMaterial,
@@ -27,19 +27,20 @@ import {
   yardParts,
 } from './structures';
 import { LAND_HEIGHT_M } from './terrain';
+import { MARK } from '../palette';
 
 const PREVIEW_Y_M = LAND_HEIGHT_M + 20; // above the structures and container stacks
-const OK_COLOR = 0x2f7de1;
-const PROBLEM_COLOR = 0xd64541;
-const SELECTED_OUTLINE_COLOR = 0xe08a00;
-const SNAP_GUIDE_COLOR = 0xd63384; // dashed lines a side lined up with
+const OK_COLOR = MARK.ok;
+const PROBLEM_COLOR = MARK.problem;
+const SELECTED_OUTLINE_COLOR = MARK.selected;
+const SNAP_GUIDE_COLOR = MARK.snapGuide; // dashed lines a side lined up with
 const FILL_OPACITY = 0.35;
 
 export interface BuildPreviewLayer {
   object: THREE.Group;
   setPreview(preview: PlanPreview): void;
   /** Map and rules, needed to find a planned quay's front. */
-  setWorld(map: MapPreset | null, rules: BuildRules): void;
+  setWorld(map: GameMap | null, rules: BuildRules): void;
   dispose(): void;
 }
 
@@ -71,7 +72,7 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   const roadMarkMat = createRoadMarkMaterial();
 
   let parts: THREE.Object3D[] = [];
-  let map: MapPreset | null = null;
+  let map: GameMap | null = null;
   let rules: BuildRules | null = null;
   let last: PlanPreview | null = null;
 

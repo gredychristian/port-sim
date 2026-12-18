@@ -2,7 +2,7 @@
 // the bottom bar (DesignToolbar.tsx). Here: what to click next, the tool's options (angle
 // snap, use of new yard blocks, road width, direction, straight or curved,
 // gate angle), the
-// numbers of the object being drawn or selected (size, angle, water depth,
+// numbers of the object being drawn or selected (size, angle,
 // largest ship, yard slots), the plan's objects, places no road reaches
 // after the plan (warnings), total cost against the money, and Setujui /
 // Batal / Hapus objek.
@@ -535,16 +535,6 @@ function FocusBlock(props: {
             <dd>{formatMoney(Math.abs(focus.cost))}</dd>
           </>
         )}
-        {quay && (
-          <>
-            <dt>Kedalaman di depan</dt>
-            <dd>
-              {quay.minDepthM === quay.maxDepthM
-                ? meters(quay.minDepthM)
-                : `${meters(quay.minDepthM)} – ${meters(quay.maxDepthM)}`}
-            </dd>
-          </>
-        )}
         {yard && (
           <>
             <dt>Row</dt>
@@ -571,16 +561,15 @@ function FocusBlock(props: {
           {quay.largest ? <strong>{shipText(quay.largest)}</strong> : 'belum ada yang bisa sandar.'}
           {!quay.largest && smallest && berth && (
             <div className="design-hint">
-              {smallest.name} butuh sisi depan {meters(smallest.lengthM + berth.safetyLengthM)}{' '}
-              {berth.checkDepth
-                ? `dengan kedalaman paling sedikit ${meters(smallest.draftM + berth.depthMarginM)}.`
-                : 'yang menghadap air.'}
+              {smallest.name} butuh sisi depan {meters(smallest.lengthM + berth.safetyLengthM)} yang
+              menghadap air.
             </div>
           )}
         </div>
       )}
       {focus.problem && <div className="text-danger">{focus.problem}</div>}
       {focus.pathProblem && <div className="text-warning">{focus.pathProblem}</div>}
+      {focus.seaProblem && <div className="text-warning">{focus.seaProblem}</div>}
       {canDemolish && (
         <button type="button" onClick={demolishSelected}>
           Bongkar

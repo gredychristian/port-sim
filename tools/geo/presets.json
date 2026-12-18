@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "presets": [
+    { "id": "surabaya", "name": "Surabaya", "lat": -7.19, "lon": 112.72, "seed": 2027 },
+    { "id": "batam", "name": "Batam", "lat": 1.175, "lon": 104.01, "seed": 1103 }
+  ]
+}

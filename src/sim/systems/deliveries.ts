@@ -35,8 +35,9 @@ import { equipmentItem } from '../equipment';
 import { PRICES } from '../prices';
 import type { World } from '../world';
 import { pay, spendable } from './economy';
-import { CARRIER_CLASS, laneOutside, spawnShip } from './ships';
+import { CARRIER_CLASS, NO_SEA, routeOut, spawnShip } from './ships';
 import { chooseBerth, quayFrame, quayOf, sailLeg, sendTug, towInRoute } from './tugs';
+import { seaOf } from '../sea';
 import { towsStopped } from './weather';
 import { freeSpot } from './units';
 
@@ -78,11 +79,8 @@ export function dueUnits(w: World, order: EquipmentOrder): number {
 
 /** Why units by sea (carrier or tugboat) cannot come on this map; null = they can. */
 export function seaHeld(w: World): string | null {
-  const map = w.map;
-  if (!map || map.shippingLane.length === 0 || map.anchorage.length === 0) {
-    return 'Peta ini belum punya jalur kapal dan anchorage.';
-  }
-  return null;
+  const sea = seaOf(w);
+  return sea?.entry && sea.anchorage && sea.tugBase ? null : NO_SEA;
 }
 
 /** buyEquipment: pays and orders count units. The answer's id is the order. */
@@ -133,7 +131,7 @@ function tryBerth(w: World, ship: Ship): void {
   if (typeof berth === 'string' || !w.map) return;
   ship.berthId = berth.quayId;
   ship.berthAtM = berth.atM;
-  ship.route = towInRoute(w.map, quayOf(w, berth.quayId)!, berth.atM, CARRIER_CLASS, ship.pos);
+  ship.route = towInRoute(w, quayOf(w, berth.quayId)!, berth.atM, CARRIER_CLASS, ship.pos);
   ship.state = 'towing'; // under its own power: moved here, not by a tugboat
   delete ship.anchoredSince;
   delete ship.anchorSpot; // the spot is free for the next ship
@@ -201,7 +199,7 @@ function stepCarrier(w: World, ship: Ship, dt: number): void {
       if (ship.route.length === 0) {
         delete ship.berthId;
         delete ship.berthAtM;
-        ship.route = w.map ? laneOutside(w.map).reverse() : [];
+        ship.route = routeOut(w, ship);
       }
       break;
     default:

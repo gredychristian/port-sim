@@ -67,6 +67,7 @@ describe('SLOTS', () => {
     expect(Object.keys(ROUTES).sort()).toEqual(
       [
         'accident',
+        'berthUnreachable',
         'breakdown',
         'contractOffer',
         'craneMove',
@@ -77,6 +78,7 @@ describe('SLOTS', () => {
         'shipArrivedAnchorage',
         'shipBerthed',
         'shipLeftAngry',
+        'terrainChanged',
         'weatherChanged',
         'weatherWarning',
       ].sort(),

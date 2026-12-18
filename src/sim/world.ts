@@ -5,7 +5,8 @@
 // ship visits, the ledger, the contracts, the equipment incidents
 // (breakdowns, accidents), the reputation with the Career lose state, and
 // the weather with its own random numbers.
-import type { ContainerChange, PathWarning, SimEvent, Speed } from '../shared/protocol';
+import type { ContainerChange, PathWarning, SeaWarning, SimEvent, Speed } from '../shared/protocol';
+import { gameMapOf } from '../shared/map';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
 import type {
@@ -16,8 +17,8 @@ import type {
   GameOverReason,
   Incident,
   Job,
+  GameMap,
   LedgerEntry,
-  MapPreset,
   RulesData,
   Ship,
   ShipVisit,
@@ -30,6 +31,7 @@ import rulesJson from '../data/rules.json';
 import type { DebugTrucks } from './debugTrucks';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
+import type { SeaCache } from './sea';
 import { PRICES } from './prices';
 import { Rng } from './rng';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
@@ -42,7 +44,12 @@ export const FIRST_OFFER_AT = Math.round(rules.contracts.firstOfferH * SECONDS_P
 
 export interface World {
   mapId: string;
-  map: MapPreset | null; // read-only map data; null until the preset is built (tools/build-map)
+  // The map: its preset (src/data/maps, made by tools/geo) with a terrain of
+  // its own, which flattened build areas change (sim/build.ts): a new
+  // GameMap object then. null = no preset with mapId (a test world sets one).
+  map: GameMap | null;
+  terrainChanged: boolean; // send the terrain in the next snapshot
+  sea: SeaCache | null; // the sea grid and places at sea (sim/sea.ts), made when needed, never saved
   mode: GameMode;
   seed: number;
   rng: Rng; // the only source of random numbers in the sim
@@ -66,6 +73,8 @@ export interface World {
   roadGraph: RoadGraph; // built from the structures (nav/roadGraph.ts), never saved
   pathWarnings: PathWarning[]; // quays, yard blocks, gates no road reaches
   pathWarningsChanged: boolean; // send all path warnings in the next snapshot
+  seaWarnings: SeaWarning[]; // quays ships cannot reach from the map edge (sim/sea.ts)
+  seaWarningsChanged: boolean; // send all sea warnings in the next snapshot
   vehicles: Vehicle[]; // on the road graph, in id order (systems/vehicles.ts)
   traffic: TrafficState; // reservations and route cache of the road graph, never saved
   debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
@@ -85,13 +94,21 @@ export interface World {
   perf: PerfState | null; // dev perf test only (?perf=1)
 }
 
+/** A new game's map from the preset with this id, or null when there is none. */
+export function presetMap(mapId: string): GameMap | null {
+  const preset = getMapPreset(mapId);
+  return preset ? gameMapOf(preset) : null;
+}
+
 export function createWorld(opts: { mapId: string; mode: GameMode; seed: number }): World {
   const roadGraph = buildRoadGraph([], [], 0);
   const weatherRng = new Rng(weatherSeed(opts.seed));
   const weather = newWeather(weatherRng);
   return {
     mapId: opts.mapId,
-    map: getMapPreset(opts.mapId),
+    map: presetMap(opts.mapId),
+    terrainChanged: false,
+    sea: null,
     mode: opts.mode,
     seed: opts.seed,
     rng: new Rng(opts.seed),
@@ -115,6 +132,8 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     roadGraph,
     pathWarnings: [],
     pathWarningsChanged: false,
+    seaWarnings: [],
+    seaWarningsChanged: false,
     vehicles: [],
     traffic: createTraffic(roadGraph),
     debugTrucks: null,

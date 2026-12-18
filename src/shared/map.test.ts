@@ -1,100 +1,96 @@
+// The map helpers: a running game's map from its preset, and the land
+// checks of the build rules on the terrain heightmap (GDD 4.1).
 import { describe, expect, it } from 'vitest';
-import { decodeDepthDm, depthAtM, isOnLand, isPolygonOnLand, pointInRing } from './map';
-import type { MapPoint, MapPreset } from './types';
+import { gameMapOf, isOnLand, isPolygonOnLand, polygonTouchesLand } from './map';
+import { heightmapFromLand } from './terrain/coast';
+import { encodeHeights, flatHeightmap } from './terrain/heightmap';
+import type { GameMap, MapPreset } from './types';
 
-/** Encodes like tools/build-map does: Int16Array little-endian, then base64. */
-function encode(values: number[]): string {
-  const bytes = Buffer.alloc(values.length * 2);
-  values.forEach((v, i) => bytes.writeInt16LE(v, i * 2));
-  return bytes.toString('base64');
-}
-
-const square: MapPoint[] = [
-  [0, 0],
-  [100, 0],
-  [100, -100],
-  [0, -100],
+const rect = (x1: number, z1: number, x2: number, z2: number) => [
+  { x: x1, z: z1 },
+  { x: x2, z: z1 },
+  { x: x2, z: z2 },
+  { x: x1, z: z2 },
 ];
 
-function smallMap(): MapPreset {
-  return {
-    version: 1,
-    id: 'uji',
-    name: 'Uji',
-    sizeM: 200,
-    origin: { lat: 0, lon: 0 },
-    land: [square],
-    roads: [],
-    // 2 x 2 cells of 100 m. Row 0 = north.
-    depth: { cellM: 100, cols: 2, rows: 2, valuesDm: encode([10, 20, 0, 150]) },
-    anchorage: [],
-    shippingLane: [],
-    attribution: [],
-  };
-}
+// A U-shaped piece of land, x 1000..5000, z -5000..-1000: a bay 400 m
+// wide cuts in from the north between x = 2800 and x = 3200, down to
+// z = -3000.
+const U_MAP: GameMap = {
+  id: 'u',
+  name: 'U',
+  sizeM: 15000,
+  terrain: heightmapFromLand([
+    [
+      { x: 1000, z: -1000 },
+      { x: 5000, z: -1000 },
+      { x: 5000, z: -5000 },
+      { x: 3200, z: -5000 },
+      { x: 3200, z: -3000 },
+      { x: 2800, z: -3000 },
+      { x: 2800, z: -5000 },
+      { x: 1000, z: -5000 },
+    ],
+  ]),
+  roads: [],
+  attribution: [],
+};
 
-describe('decodeDepthDm', () => {
-  it('reads back the encoded values, including negatives', () => {
-    const grid = { cellM: 1, cols: 3, rows: 1, valuesDm: encode([0, -5, 32767]) };
-    expect([...decodeDepthDm(grid)]).toEqual([0, -5, 32767]);
-  });
-
-  it('rejects a grid with the wrong length', () => {
-    const grid = { cellM: 1, cols: 2, rows: 2, valuesDm: encode([1, 2]) };
-    expect(() => decodeDepthDm(grid)).toThrow();
+describe('gameMapOf', () => {
+  it('decodes the heightmap and turns the access road into the map road', () => {
+    const terrain = flatHeightmap(3, 4, 15000);
+    const preset: MapPreset = {
+      version: 2,
+      id: 'uji',
+      name: 'Uji',
+      sizeM: 15000,
+      center: { lat: -7, lon: 112 },
+      seed: 1,
+      terrain: { size: 4, heightsDm: encodeHeights(terrain) },
+      accessRoad: {
+        points: [
+          [100, -100],
+          [100, 0],
+        ],
+        widthM: 10,
+      },
+      attribution: ['Natural Earth'],
+    };
+    const map = gameMapOf(preset);
+    expect([...map.terrain.heights]).toEqual(new Array(16).fill(3));
+    expect(map.roads).toEqual([{ points: preset.accessRoad.points, width: 10 }]);
+    // Each game gets its own terrain: flattening one never changes the preset.
+    expect(gameMapOf(preset).terrain).not.toBe(map.terrain);
   });
 });
 
-describe('depthAtM', () => {
-  it('uses row 0 for the north edge and converts dm to m', () => {
-    const map = smallMap();
-    const dm = decodeDepthDm(map.depth);
-    expect(depthAtM(map, dm, { x: 50, z: -150 })).toBe(1); // north-west
-    expect(depthAtM(map, dm, { x: 150, z: -150 })).toBe(2); // north-east
-    expect(depthAtM(map, dm, { x: 150, z: -50 })).toBe(15); // south-east
-    expect(depthAtM(map, dm, { x: -1, z: -50 })).toBe(0); // outside
-  });
-});
-
-describe('pointInRing and isOnLand', () => {
-  it('tells inside from outside', () => {
-    expect(pointInRing(50, -50, square)).toBe(true);
-    expect(pointInRing(150, -50, square)).toBe(false);
-    expect(isOnLand(smallMap(), { x: 10, z: -10 })).toBe(true);
-    expect(isOnLand(smallMap(), { x: 150, z: -150 })).toBe(false);
+describe('isOnLand', () => {
+  it('tells land from sea by the height (land is 0 m or more)', () => {
+    expect(isOnLand(U_MAP, { x: 2000, z: -2000 })).toBe(true);
+    expect(isOnLand(U_MAP, { x: 3000, z: -4000 })).toBe(false); // in the bay
+    expect(isOnLand(U_MAP, { x: 8000, z: -8000 })).toBe(false); // open sea
   });
 });
 
 describe('isPolygonOnLand', () => {
-  // A U-shaped piece of land: a bay of water cuts in from the north
-  // between x = 40 and x = 60, down to z = -40.
-  const u: MapPoint[] = [
-    [0, 0],
-    [100, 0],
-    [100, -100],
-    [60, -100],
-    [60, -40],
-    [40, -40],
-    [40, -100],
-    [0, -100],
-  ];
-  const map = { ...smallMap(), land: [u] };
-  const rect = (x1: number, z1: number, x2: number, z2: number) => [
-    { x: x1, z: z1 },
-    { x: x2, z: z1 },
-    { x: x2, z: z2 },
-    { x: x1, z: z2 },
-  ];
-
   it('accepts a polygon fully on land', () => {
-    expect(isPolygonOnLand(map, rect(10, -10, 90, -30))).toBe(true);
+    expect(isPolygonOnLand(U_MAP, rect(1500, -1500, 4500, -2500))).toBe(true);
   });
 
   it('rejects a polygon with a corner in the water', () => {
-    expect(isPolygonOnLand(map, rect(30, -50, 50, -60))).toBe(false);
+    expect(isPolygonOnLand(U_MAP, rect(2500, -3500, 2900, -3700))).toBe(false);
   });
 
   it('rejects a polygon that reaches over the bay with all corners on land', () => {
-    expect(isPolygonOnLand(map, rect(20, -60, 80, -80))).toBe(false);
+    const poly = rect(2000, -3500, 4000, -4000);
+    expect(poly.every((p) => isOnLand(U_MAP, p))).toBe(true);
+    expect(isPolygonOnLand(U_MAP, poly)).toBe(false);
+  });
+});
+
+describe('polygonTouchesLand', () => {
+  it('is true across the coast and false out at sea', () => {
+    expect(polygonTouchesLand(U_MAP, rect(4900, -2000, 5100, -2100))).toBe(true);
+    expect(polygonTouchesLand(U_MAP, rect(8000, -8000, 8200, -8200))).toBe(false);
   });
 });

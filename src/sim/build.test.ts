@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Plan, PlanItem } from '../shared/plan';
-import type { MapPreset, TestBoxShape, YardBlockShape } from '../shared/types';
+import { flatHeightmap, GROUND_M, isLand, sampleHeight } from '../shared/terrain/heightmap';
+import type { GameMap, StructureShape, TestBoxShape, YardBlockShape } from '../shared/types';
 import { COAST_MAP } from '../shared/testing/coastMap';
 import { applyPlan } from './build';
 import { applyCommand } from './commands';
@@ -8,27 +9,8 @@ import { PRICES } from './prices';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
 
-/** A small made-up map: land is the square x 0..2000, z -2000..0, the rest is sea. */
-const MAP: MapPreset = {
-  version: 1,
-  id: 'test',
-  name: 'Test',
-  sizeM: 15000,
-  origin: { lat: 0, lon: 0 },
-  land: [
-    [
-      [0, 0],
-      [2000, 0],
-      [2000, -2000],
-      [0, -2000],
-    ],
-  ],
-  roads: [],
-  depth: { cellM: 50, cols: 0, rows: 0, valuesDm: '' },
-  anchorage: [],
-  shippingLane: [],
-  attribution: [],
-};
+/** A small made-up map: land is the square x 0..2000, z -2000..0 (5 m high), the rest is sea. */
+const MAP: GameMap = COAST_MAP;
 
 function world(money = 100_000_000_000): World {
   const w = createWorld({ mapId: 'test', mode: 'career', seed: 1 });
@@ -266,5 +248,57 @@ describe('applyPlan', () => {
     expect(w.money).toBe(money);
     const notYard = applyCommand(w, { type: 'setYardUse', blockId: 999, use: 'import' });
     expect(notYard.ok).toBe(false);
+  });
+});
+
+describe('flattening the ground (GDD 4.1)', () => {
+  // COAST_MAP land is 5 m high away from the coast; buildings stand at GROUND_M (2 m).
+  it('flattens the ground under a new building, sends it once, and names the area', () => {
+    const w = world();
+    const before = w.map!.terrain;
+    expect(sampleHeight(before, 500, -500)).toBeCloseTo(5);
+    applyPlan(w, plan(build(1, box(500, -500))));
+    const after = w.map!.terrain;
+    expect(after).not.toBe(before); // a new object: caches see the change
+    expect(sampleHeight(after, 500, -500)).toBeCloseTo(GROUND_M);
+    expect(sampleHeight(after, 1500, -1500)).toBeCloseTo(5); // far away: as it was
+    expect(sampleHeight(before, 500, -500)).toBeCloseTo(5); // the old terrain is never changed
+    const event = w.events.find((e) => e.type === 'terrainChanged');
+    expect(event).toMatchObject({ type: 'terrainChanged' });
+    const area = (event as { area: { minX: number; maxX: number } }).area;
+    expect(area.minX).toBeLessThanOrEqual(450);
+    expect(area.maxX).toBeGreaterThanOrEqual(550);
+    const snap = buildSnapshot(w);
+    expect(snap.terrain).toBe(after);
+    expect(buildSnapshot(w).terrain).toBeNull();
+  });
+
+  it('never raises the sea under a quay: the coast stays where it was', () => {
+    const w = world();
+    const quay: StructureShape = {
+      type: 'quay',
+      center: { x: 2000, z: -1000 },
+      rotation: Math.PI / 2,
+      lengthM: 300,
+      widthM: 30,
+    };
+    applyPlan(w, plan({ key: 1, action: 'build', shape: quay }));
+    const t = w.map!.terrain;
+    expect(isLand(t, 1990, -1000)).toBe(true);
+    expect(isLand(t, 2010, -1000)).toBe(false);
+    // Land under it, higher than the ground, is lowered (nothing pokes through the deck).
+    for (let x = 1985; x <= 2015; x += 5) {
+      expect(sampleHeight(t, x, -1000)).toBeLessThanOrEqual(GROUND_M + 1e-6);
+    }
+  });
+
+  it('sends no terrain change when the ground is already flat', () => {
+    const w = world();
+    const flat = { ...MAP, terrain: flatHeightmap(GROUND_M) };
+    w.map = flat;
+    applyPlan(w, plan(build(1, box(500, -500))));
+    expect(w.map).toBe(flat);
+    expect(w.events.some((e) => e.type === 'terrainChanged')).toBe(false);
+    expect(buildSnapshot(w).terrain).toBeNull();
   });
 });

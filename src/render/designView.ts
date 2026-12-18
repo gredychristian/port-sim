@@ -24,11 +24,12 @@ import {
   screenToGround,
 } from './designScale';
 import { LAND_HEIGHT_M } from './layers/terrain';
+import { DESIGN } from './palette';
 import { SmoothZoom, wheelToZoom } from './wheelZoom';
 
 const CAMERA_Y_M = 1500; // far above everything that is drawn
 const GRID_Y_M = LAND_HEIGHT_M + 0.05; // just above the land, below roads and buildings
-const GRID_COLOR = 0x2b3035;
+const GRID_COLOR = DESIGN.grid;
 const GRID_MAX_OPACITY = [0.12, 0.2, 0.3]; // per GRID_STEPS_M: coarser grids are darker
 const PAN_SPEED = 0.8; // keyboard pan, in screen heights per real second
 const SCALE_BAR_MAX_PX = 120;

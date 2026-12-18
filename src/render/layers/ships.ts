@@ -13,11 +13,12 @@
 import * as THREE from 'three';
 import type { ShipView } from '../../shared/protocol';
 import type { ShipClass, ShippingLine } from '../../shared/types';
+import { MARK, SHIP } from '../palette';
 
-const HULL_COLOR = 0x5b2c2a; // dark red-brown
-const HIGHLIGHT_COLOR = 0xf2b134; // selected ship
-const HOUSE_COLOR = 0xf2f2ee;
-const CARGO_COLOR = 0x8a8f94; // line color unknown
+const HULL_COLOR = SHIP.hull;
+const HIGHLIGHT_COLOR = MARK.highlight; // selected ship
+const HOUSE_COLOR = SHIP.house;
+const CARGO_COLOR = SHIP.cargo; // line color unknown
 /** Hull height above the water, as a part of the draft. */
 const FREEBOARD_PER_DRAFT = 0.6;
 const BOW_PER_LENGTH = 0.15; // the pointed part of the hull

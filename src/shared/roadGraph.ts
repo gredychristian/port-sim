@@ -36,7 +36,7 @@
 // so both directions are searched (BFS).
 import { convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
 import { closestOnPath, cumulative, pathCrossings, pathPieces, rectEnds, roadPath } from './road';
-import type { MapPreset, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
+import type { GameMap, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
 
 /** Points on one link closer than this (meters) are one node. */
 export const MERGE_M = 0.01;
@@ -358,7 +358,7 @@ export function linkTouches(link: RoadLink, poly: readonly Vec2[], tolM: number)
 /** The graph of the road pieces among these shapes (roads, gates, trestles), in their order. */
 export function buildRoadNetwork(
   shapes: readonly StructureShape[],
-  map: MapPreset | null,
+  map: GameMap | null,
   rules: RoadRules,
 ): RoadGraph {
   const links = shapes.flatMap((s) => {
@@ -478,7 +478,7 @@ export function pathProblems<T>(
 }
 
 /** True when the map has city roads a gate can connect to. */
-export function mapHasCityRoads(map: MapPreset | null): boolean {
+export function mapHasCityRoads(map: GameMap | null): boolean {
   return map !== null && map.roads.length > 0;
 }
 

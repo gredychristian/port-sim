@@ -3,7 +3,9 @@
 // A save holds data only. Things that can be computed again (road graph,
 // path warnings, yard blocks, route cache, meshes) are rebuilt after load.
 //
-// For now the save holds what World already has: clock, seed, RNG state,
+// For now the save holds what World already has: the map's terrain
+// (flattened build areas change it; Int16 decimeters as base64), clock,
+// seed, RNG state,
 // speed, ID counter, money, reputation, structures, ships, units (the
 // equipment the player owns), equipment orders, containers, the job
 // queue, the KPI of the finished ship visits, the ledger with the
@@ -14,7 +16,8 @@
 // numbers. Later tasks add more (raise SAVE_VERSION and add a migration
 // when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
-// again after load (systems/units.ts, systems/jobs.ts). The dev perf test
+// again after load (systems/units.ts, systems/jobs.ts). The sea grid and
+// the places at sea are made again from the terrain (sim/sea.ts). The dev perf test
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
 import type {
@@ -54,7 +57,10 @@ import type {
   WeatherState,
   YardStack,
 } from '../../shared/types';
+import { decodeHeights, encodeHeights } from '../../shared/terrain/heightmap';
 import { yardBlocksOf } from '../build';
+import { getMapPreset } from '../maps';
+import { updateSeaWarnings } from '../sea';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
 import { Rng } from '../rng';
 import { LEDGER_KINDS } from '../systems/economy';
@@ -64,7 +70,13 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
+
+/** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
+export interface TerrainSave {
+  size: number;
+  heightsDm: string;
+}
 
 /** The saved weather: the weather now and the state of its own random numbers. */
 export type WeatherSave = WeatherNow & { rngState: number };
@@ -76,6 +88,7 @@ export interface SaveData {
   gameVersion: string; // from package.json, for information only
   savedAtReal: string; // real date and time of saving (ISO 8601), for information only
   mapId: string;
+  terrain: TerrainSave | null; // since version 18; null = a world without a map
   mode: GameMode;
   seed: number;
   rngState: number;
@@ -107,6 +120,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     gameVersion: __APP_VERSION__,
     savedAtReal,
     mapId: w.mapId,
+    terrain: w.map ? { size: w.map.terrain.size, heightsDm: encodeHeights(w.map.terrain) } : null,
     mode: w.mode,
     seed: w.seed,
     rngState: w.rng.getState(),
@@ -176,9 +190,24 @@ export function loadWorld(json: string): World {
   w.visits = data.visits;
   w.contracts = data.contracts;
   w.incidents = data.incidents;
+  if (data.terrain) {
+    const terrain = decodeHeights(data.terrain.heightsDm, data.terrain.size);
+    // A map this game has no preset for (a test map): only its terrain.
+    w.map = w.map
+      ? { ...w.map, terrain }
+      : {
+          id: data.mapId,
+          name: data.mapId,
+          sizeM: terrain.extentM,
+          terrain,
+          roads: [],
+          attribution: [],
+        };
+  }
   w.yardBlocks = yardBlocksOf(w.structures);
   rebuildRoadGraph(w);
   updatePathWarnings(w, { events: false });
+  updateSeaWarnings(w, { events: false });
   return w;
 }
 
@@ -188,7 +217,7 @@ export function loadWorld(json: string): World {
  */
 export function loadPlayableWorld(json: string): World {
   const w = loadWorld(json);
-  if (w.map === null) {
+  if (getMapPreset(w.mapId) === null) {
     throw new Error(`Peta "${w.mapId}" di file save ini tidak ada di versi game ini.`);
   }
   return w;
@@ -215,6 +244,20 @@ export function parseSave(json: string): SaveData {
     );
   }
   return check(migrate(raw, SAVE_VERSION));
+}
+
+/** The saved terrain: a square of heights that decodes (or null). */
+function checkTerrain(v: unknown, bad: (field: string) => never): TerrainSave | null {
+  if (v === null) return null;
+  if (!isObject(v) || !isWholeNumber(v.size) || v.size < 2 || typeof v.heightsDm !== 'string') {
+    return bad('terrain');
+  }
+  try {
+    decodeHeights(v.heightsDm, v.size);
+  } catch {
+    return bad('terrain.heightsDm');
+  }
+  return { size: v.size, heightsDm: v.heightsDm };
 }
 
 const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
@@ -267,6 +310,7 @@ function check(s: RawSave): SaveData {
     gameVersion: text(s.gameVersion, 'gameVersion'),
     savedAtReal: text(s.savedAtReal, 'savedAtReal'),
     mapId: text(s.mapId, 'mapId'),
+    terrain: checkTerrain(s.terrain, bad),
     mode: MODES.includes(s.mode as GameMode) ? (s.mode as GameMode) : bad('mode'),
     seed: whole(s.seed, 'seed', Number.MIN_SAFE_INTEGER),
     rngState: whole(s.rngState, 'rngState'),
@@ -812,6 +856,9 @@ function checkUnit(v: unknown, field: string): Unit {
         : bad('.tugTask.kind'),
       shipId: whole(t.shipId, '.tugTask.shipId', 1),
     };
+    if (t.pulledOff !== undefined) {
+      unit.tugTask.pulledOff = t.pulledOff === true ? true : bad('.tugTask.pulledOff');
+    }
   }
   if (v.post !== undefined) unit.post = checkPost(v.post, bad);
   if (v.serviceAsked !== undefined) {

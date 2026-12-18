@@ -15,7 +15,7 @@ describe('berthStartM', () => {
   });
 
   it('skips pieces a ship may not lie along', () => {
-    // 0..50 m not usable (land, or too shallow with checkDepth).
+    // 0..50 m not usable (land in front).
     const p = pieces(300, (m) => m >= 50);
     expect(berthStartM(p, 300, 180, [])).toBe(50);
     expect(berthStartM(p, 220, 180, [])).toBeNull();

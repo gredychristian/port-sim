@@ -5,7 +5,12 @@
 // save into a version n + 1 save. Loading an old save runs them in order,
 // so a version 1 save goes 1 -> 2 -> 3 ... until it reaches SAVE_VERSION.
 
+import { gameMapOf } from '../../shared/map';
+import { encodeHeights } from '../../shared/terrain/heightmap';
+import type { StructureShape } from '../../shared/types';
+import { flattenFootprints } from '../build';
 import { equipmentItem } from '../equipment';
+import { getMapPreset } from '../maps';
 import { weatherSeed } from '../systems/weather';
 
 /** A parsed save file before it is checked: plain JSON data. */
@@ -123,6 +128,36 @@ export const migrations: Record<number, Migration> = {
   // Version 17 (curved roads): a road may have a bend point. Older saves
   // had straight roads only, so their data stays as it is.
   16: (s) => ({ ...s, version: 17 }),
+  // Version 18 (made-up terrain, ships on the sea grid): the map's terrain
+  // is saved. Older saves had none: it is made again from the preset of
+  // their map, with the ground under their structures flattened (as if
+  // they were just built). A map with no preset in this game: null. An
+  // escort tow whose ship is already off the quay (its route no longer
+  // starts with the pull-off point) is marked pulledOff.
+  17: (s) => {
+    const preset = getMapPreset(String(s.mapId));
+    let terrain: { size: number; heightsDm: string } | null = null;
+    if (preset) {
+      const map = gameMapOf(preset);
+      const structures = Array.isArray(s.structures) ? (s.structures as StructureShape[]) : [];
+      flattenFootprints(map.terrain, structures);
+      terrain = { size: map.terrain.size, heightsDm: encodeHeights(map.terrain) };
+    }
+    const ships = Array.isArray(s.ships) ? (s.ships as Record<string, unknown>[]) : [];
+    const units = Array.isArray(s.units)
+      ? (s.units as Record<string, unknown>[]).map((u) => {
+          const task = u.tugTask as Record<string, unknown> | undefined;
+          if (task?.kind !== 'escort') return u;
+          const ship = ships.find((x) => x.id === task.shipId);
+          const route = Array.isArray(ship?.route) ? ship.route : [];
+          // Before, the escort route was [pull-off point, base]: one point left = off the quay.
+          return ship?.state === 'departing' && route.length < 2
+            ? { ...u, tugTask: { ...task, pulledOff: true } }
+            : u;
+        })
+      : s.units;
+    return { ...s, version: 18, terrain, units };
+  },
 };
 
 /** Runs the migrations from the save's version up to target. */

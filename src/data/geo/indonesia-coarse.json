@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "box": {
+    "west": 94,
+    "south": -12,
+    "east": 142,
+    "north": 7
+  },
+  "elevation": {
+    "west": 94.01666666666667,
+    "north": 6.983333333333333,
+    "stepDeg": 0.03333333333333333,
+    "cols": 1440,
+    "rows": 570
+  },
+  "files": {
+    "land": "indonesia-coarse-land.geojson",
+    "elevation": "indonesia-coarse-elev.bin"
+  },
+  "attribution": [
+    "Natural Earth (public domain)",
+    "NOAA ETOPO 2022 (public domain)"
+  ]
+}

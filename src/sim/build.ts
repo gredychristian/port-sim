@@ -19,13 +19,29 @@
 //
 // After an applied plan the road graph is rebuilt when road pieces
 // (roads, gates, trestles) came or went, and the path warnings are found
-// again (nav/roadGraph.ts).
-import { checkPlan, resizedShape, type Plan } from '../shared/plan';
+// again (nav/roadGraph.ts), and so are the quays ships cannot reach
+// (sim/sea.ts).
+//
+// The ground under what was built or resized is flattened to GROUND_M
+// (GDD 4.1, flattenFootprints): the map gets a new terrain object (shared/
+// berth.ts and sim/sea.ts cache by it), the next snapshot carries it, and
+// a terrainChanged event names the box that changed.
+import { shapePolygon, checkPlan, resizedShape, type Plan } from '../shared/plan';
 import type { CommandResult } from '../shared/protocol';
+import {
+  cellSizeM,
+  cloneHeightmap,
+  flattenPolygon,
+  GROUND_M,
+  unionRect,
+  type Heightmap,
+  type Rect,
+} from '../shared/terrain/heightmap';
 import type { BuildRules, RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
+import { updateSeaWarnings } from './sea';
 import { PRICES } from './prices';
 import { pay, spendable } from './systems/economy';
 import type { World } from './world';
@@ -108,11 +124,13 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     const block = w.yardBlocks.find((b) => b.id === item.structureId);
     if (block) block.use = item.use;
   }
+  const placed: StructureShape[] = [];
   for (const item of plan.items) {
     if (item.action !== 'resize') continue;
     const old = w.structures.find((s) => s.id === item.structureId);
     if (!old) continue; // checked above
     const structure = toStructure(old.id, resizedShape(old, item.rect));
+    placed.push(structure);
     w.structures = w.structures.map((s) => (s.id === old.id ? structure : s));
     if (structure.type === 'yardBlock') {
       w.yardBlocks = w.yardBlocks.map((b) =>
@@ -123,12 +141,57 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
   for (const item of plan.items) {
     if (item.action !== 'build') continue;
     const structure = toStructure(w.nextId++, item.shape);
+    placed.push(structure);
     w.structures.push(structure);
     if (structure.type === 'yardBlock') w.yardBlocks.push(yardBlockOfStructure(structure));
   }
+  flattenBuilt(w, placed);
   w.structuresChanged = true;
   afterStructuresChanged(w, roadsChanged);
+  updateSeaWarnings(w, { events: true });
   return { ok: true };
+}
+
+/** Structures that stand on the ground (raised to it); quays and trestles stand on piles. */
+const ON_GROUND: ReadonlySet<StructureShape['type']> = new Set([
+  'testBox',
+  'yardBlock',
+  'road',
+  'gate',
+]);
+
+/**
+ * Flattens the ground under these shapes to GROUND_M (GDD 4.1). Under
+ * every shape, and within one terrain cell around it, ground higher than
+ * that is lowered, so nothing pokes through; under the shapes that stand
+ * on the ground, lower ground is raised to it too. Lowering never turns
+ * land into sea, and quays and trestles never raise the sea floor, so the
+ * coast stays where it was. Returns the box that changed, or null.
+ */
+export function flattenFootprints(
+  terrain: Heightmap,
+  shapes: readonly StructureShape[],
+): Rect | null {
+  let area: Rect | null = null;
+  for (const shape of shapes) {
+    const changed = flattenPolygon(terrain, shapePolygon(shape), GROUND_M, {
+      raise: ON_GROUND.has(shape.type),
+      marginM: cellSizeM(terrain),
+    });
+    area = unionRect(area, changed);
+  }
+  return area;
+}
+
+/** Flattens under what was just built or resized; a new terrain object when something changed. */
+function flattenBuilt(w: World, shapes: readonly StructureShape[]): void {
+  if (!w.map || shapes.length === 0) return;
+  const terrain = cloneHeightmap(w.map.terrain);
+  const area = flattenFootprints(terrain, shapes);
+  if (!area) return;
+  w.map = { ...w.map, terrain };
+  w.terrainChanged = true;
+  w.events.push({ type: 'terrainChanged', area });
 }
 
 /** The YardBlocks of the built yard structures, in build order (for a loaded world). */

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon, rectCorners } from '../../shared/geometry';
 import { equipmentPrice } from '../../shared/prices';
+import { flatHeightmap } from '../../shared/terrain/heightmap';
 import type { EquipmentOrder, Ship } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyCommand } from '../commands';
 import { equipmentItem } from '../equipment';
 import { PRICES } from '../prices';
+import { seaOf } from '../sea';
 import { QUAY, build, runTo, runUntil, seaWorld } from '../testing/terminal';
 import type { World } from '../world';
 import { UNLOAD_S, batchDueAt, buyEquipment, dueUnits, leadS } from './deliveries';
@@ -140,9 +142,9 @@ describe('by sea: a carrier', () => {
     expect(Math.hypot(a!.pos.x - b!.pos.x, a!.pos.z - b!.pos.z)).toBeGreaterThanOrEqual(12);
   });
 
-  it('waits at the dealer while the map has no shipping lane', () => {
+  it('waits at the dealer while the map has no open sea', () => {
     const w = seaWorld();
-    w.map = { ...w.map!, shippingLane: [] };
+    w.map = { ...w.map!, terrain: flatHeightmap(5) }; // all land
     const order = buy(w, 'hmc-lhm-420', 1);
     runTo(w, leadS(equipmentItem('hmc-lhm-420')!) + 10);
     expect(w.ships).toEqual([]);
@@ -159,7 +161,7 @@ describe('a tugboat sails in by itself', () => {
     expect(w.units).toHaveLength(1);
     const tug = w.units[0]!;
     expect(tug.state).toBe('delivering');
-    expect(tug.pos.z).toBeLessThan(-14000); // near the south map edge
+    expect(tug.pos).toEqual(seaOf(w)!.entry); // at the sea's entry on the map edge
 
     // Not free to fetch a ship until it has arrived.
     const ship = spawnShip(w, {

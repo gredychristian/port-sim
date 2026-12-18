@@ -2,9 +2,10 @@
 //
 // noticeOf() is pure, so it is tested without React. The store (store.ts)
 // calls it for the events of every snapshot and keeps the last few
-// notices; hud/Notifications.tsx shows them. Two events have no notice:
-// craneMove (every crane lift, sound only) and gameOver (it has its own
-// full screen, panels/GameOverScreen.tsx).
+// notices; hud/Notifications.tsx shows them. Three events have no notice:
+// craneMove (every crane lift, sound only), terrainChanged (the ground
+// under new structures was flattened: nothing to tell), and gameOver (it
+// has its own full screen, panels/GameOverScreen.tsx).
 import type { ShipView, SimEvent, UnitView } from '../shared/protocol';
 import type {
   ContractOffer,
@@ -74,6 +75,7 @@ export const STRUCTURE_LABEL: Record<StructureType, string> = {
 /** Events that never give a notice, and why (see the file comment). */
 export const SILENT_NOTICE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
   'craneMove',
+  'terrainChanged',
   'gameOver',
 ]);
 
@@ -169,8 +171,15 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
         action: { select: e.targetId },
       };
     }
+    case 'berthUnreachable':
+      return {
+        tone: 'warning',
+        title: `Dermaga #${e.quayId} tidak bisa dicapai kapal`,
+        text: 'Jalur air dari laut lepas tertutup daratan atau terlalu sempit.',
+        action: { select: e.quayId },
+      };
     case 'craneMove':
-      return null;
+    case 'terrainChanged':
     case 'gameOver':
       return null;
   }

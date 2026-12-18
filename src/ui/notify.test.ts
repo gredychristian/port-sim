@@ -26,6 +26,8 @@ const EXAMPLES: { [K in SimEvent['type']]: Extract<SimEvent, { type: K }> } = {
   weatherWarning: { type: 'weatherWarning', state: 'storm', windMs: 22, at: 100 },
   pathInvalid: { type: 'pathInvalid', targetId: 12, at: { x: 0, z: 0 } },
   craneMove: { type: 'craneMove', unitId: 9 },
+  terrainChanged: { type: 'terrainChanged', area: { minX: 0, minZ: -100, maxX: 100, maxZ: 0 } },
+  berthUnreachable: { type: 'berthUnreachable', quayId: 12 },
   gameOver: { type: 'gameOver', reason: 'bankrupt' },
 };
 
@@ -36,6 +38,14 @@ describe('noticeOf', () => {
       if (SILENT_NOTICE.has(e.type)) expect(notice).toBeNull();
       else expect(notice?.title.length).toBeGreaterThan(0);
     }
+  });
+
+  it('warns about a quay ships cannot reach and selects it on click', () => {
+    expect(noticeOf(EXAMPLES.berthUnreachable, look)).toMatchObject({
+      tone: 'warning',
+      action: { select: 12 },
+    });
+    expect(noticeOf(EXAMPLES.terrainChanged, look)).toBeNull();
   });
 
   it('names the ship and the unit, and selects them on click', () => {

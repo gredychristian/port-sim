@@ -9,6 +9,7 @@
 // Off in the 2D design view, which stays plain.
 import * as THREE from 'three';
 import type { WeatherState } from '../shared/types';
+import { RAIN, STORM_SKY as STORM_SKY_COLOR } from './palette';
 
 /** How dark the sky gets (0..1) and how much rain falls (0..1) per kind of weather. */
 export const WEATHER_LOOK: Record<WeatherState, { dark: number; rain: number }> = {
@@ -18,7 +19,7 @@ export const WEATHER_LOOK: Record<WeatherState, { dark: number; rain: number }> 
   storm: { dark: 0.6, rain: 1 },
 };
 
-const STORM_SKY = new THREE.Color(0x5f6872);
+const STORM_SKY = new THREE.Color(STORM_SKY_COLOR);
 const DROPS = 3000;
 const BOX_M = 120; // size of the rain box in front of the camera
 const FALL_MS = 14; // fall speed of a streak, m per real second (a picture, not the game clock)
@@ -55,7 +56,7 @@ export function createWeatherEffect(s: WeatherScene): WeatherEffect {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const material = new THREE.LineBasicMaterial({
-    color: 0xb8c3cc,
+    color: RAIN,
     transparent: true,
     opacity: 0,
     depthWrite: false,

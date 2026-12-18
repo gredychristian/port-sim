@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
-import type { MapPreset, QuayShape, Ship, Unit } from '../../shared/types';
+import type { GameMap, QuayShape, Ship, Unit } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
 import { stepWorld } from '../clock';
@@ -12,17 +12,9 @@ import { MAX_ANCHOR_WAIT_S, shipViews, spawnShip } from './ships';
 import { shipWork } from './jobs';
 import { addTug, chooseBerth, dispatchTug, tugBase, tugHome } from './tugs';
 
-// COAST_MAP (land x 0..2000, z -2000..0; along the east coast 13 m deep
-// north of z = -1000, 8 m south of it) with a lane and an anchorage.
-const MAP: MapPreset = {
-  ...COAST_MAP,
-  anchorage: [{ center: [4000, -3500], radius: 800 }],
-  shippingLane: [
-    [4000, -14990],
-    [4000, -6000],
-    [4000, -3500],
-  ],
-};
+// COAST_MAP: land x 0..2000, z -2000..0, open sea around it. The sea grid
+// puts the anchorage near the map center, north-east of the land.
+const MAP: GameMap = COAST_MAP;
 
 const NORTH = Math.PI / 2;
 
@@ -96,9 +88,8 @@ describe('berth choice', () => {
     );
   });
 
-  it('in the MVP takes a quay over shallow water too (no depth rule)', () => {
+  it('takes a quay anywhere along open water (sea depth is not used)', () => {
     const w = seaWorld();
-    // South of z = -1000 the water is 8 m deep, less than a feeder's 9 m draft.
     const [id] = build(w, quay(-500, 200));
     expect(chooseBerth(w, anchoredShip(w))).toMatchObject({ quayId: id });
   });
@@ -128,7 +119,7 @@ describe('berth choice', () => {
   it('takes the free quay nearest to the ship', () => {
     const w = seaWorld();
     const [far, near] = build(w, quay(-1300, 200), quay(-1800, 200));
-    const ship = anchoredShip(w); // the anchorage is south-east, at z -3500
+    const ship = anchoredShip(w); // the anchorage is north-east, near the map center
     expect(chooseBerth(w, ship)).toMatchObject({ quayId: near });
     // Taken: the next ship goes to the other one.
     tug(w);
@@ -222,7 +213,7 @@ describe('a visit with a tugboat', () => {
     runUntil(w, () => ship.state === 'departing' && ship.tugId === undefined);
     expect(ship.berthId).toBeUndefined();
     // Let go at the base, then it sails out on its own and leaves the map.
-    expect(ship.pos).toEqual(tugBase(MAP)!.at);
+    expect(ship.pos).toEqual(tugBase(w)!.at);
     runUntil(w, () => w.ships.length === 0);
     runUntil(w, () => t.state === 'idle');
     expect(t.pos).toEqual(home);
@@ -264,8 +255,7 @@ describe('a visit with a tugboat', () => {
     for (let i = 0; i < 100; i++) stepWorld(w);
 
     const saved = saveWorld(w, 'x');
-    const copy = loadWorld(saved);
-    copy.map = MAP;
+    const copy = loadWorld(saved); // the test map is no preset: its saved terrain comes back
     expect(saveWorld(copy, 'x')).toBe(saved);
     for (let i = 0; i < 2000; i++) {
       stepWorld(w);

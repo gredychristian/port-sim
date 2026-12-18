@@ -1,0 +1,101 @@
+// All colors of the 3D and design views in one place (GDD 7.1): realistic
+// and neutral, not colorful. Grey-blue sea, olive green and dull brown
+// land, grey concrete and asphalt, faded yellow or orange equipment.
+// Container colors are not here: they come from the shipping lines
+// (src/data/shipping-lines.json).
+//
+// Warning and selection colors stay clear on purpose: they must stand out.
+
+/** Sky and fog. */
+export const SKY = 0xdde3e7;
+/** Sky in a storm (weather.ts). */
+export const STORM_SKY = 0x646c74;
+/** Rain streaks. */
+export const RAIN = 0xb8c0c6;
+
+/** Terrain in the 3D view, by height and slope (layers/terrain.ts). */
+export const TERRAIN = {
+  lowland: 0x6f7650, // olive green near the coast
+  upland: 0x7d7158, // dull brown on hills
+  steep: 0x6e6455, // bare slopes
+  beach: 0xa39d86, // the wet strip just above the sea
+  seabed: 0x8c8a78, // under the sea, seen only through the shallow edge
+  flat: 0x9a9b98, // flattened ground under the terminal (concrete grey)
+} as const;
+
+/** Sea surface: lighter in the shallows, darker where deep. */
+export const SEA = {
+  shallow: 0x7f97a0,
+  deep: 0x3f5868,
+} as const;
+
+/** The access road and the city roads of the map. */
+export const MAP_ROAD = 0x55585b;
+
+/** Design view: flat colors and contour lines (GDD 4.5, masterplan look). */
+export const DESIGN = {
+  land: 0xe6e3da,
+  flat: 0xd3d2ce,
+  sea: 0xc9d4da,
+  road: 0x9ea1a4,
+  coast: 0x4a5258,
+  contour: 0xb9b3a3,
+  grid: 0x2b3035,
+} as const;
+
+/** Built structures (layers/structures.ts). */
+export const STRUCTURE = {
+  testBox: 0xc4c1ba,
+  quay: 0xb3b0a8,
+  trestle: 0xbdbab3,
+  yardBlock: 0x8c8f93,
+  road: 0x4a4d51,
+  gate: 0x6d7f91,
+  roadMark: 0xe9e8e2,
+  yardLane: 0x6b6e72,
+  yardGrid: 0xe6e6e2,
+  outline: 0x2b3035,
+} as const;
+
+/** Edge of a yard block, by its use: muted teal and muted orange. */
+export const YARD_USE = {
+  import: 0x3f7f78,
+  export: 0xb4804a,
+} as const;
+
+/** Moving equipment and vehicles (layers/movers.ts). */
+export const MOVER = {
+  truck: 0xc09a5b, // faded orange cab
+  ownerCab: 0x56718f,
+  ownerChassis: 0x50555a,
+  cargo: 0x9aa1a7, // container on a truck when its line is not known
+  tugHull: 0x7d4a40, // dull red-brown
+  tugHouse: 0xe6e5e0,
+  reachStacker: 0xc09a5b,
+  hmcBase: 0x5d6670,
+  hmcCrane: 0xcdb15a, // faded yellow
+  rtg: 0xcdb15a,
+  rtgSill: 0x5d6670,
+} as const;
+
+/** Ships (layers/ships.ts). */
+export const SHIP = {
+  hull: 0x4e3532, // dark red-brown
+  house: 0xe8e7e2,
+  cargo: 0x8a8f94, // line color unknown
+} as const;
+
+/** Containers whose line is not known. */
+export const CONTAINER_FALLBACK = 0x888888;
+
+/** Marks that must stand out. */
+export const MARK = {
+  selected: 0xe08a00,
+  highlight: 0xf2c14e, // selected container or ship
+  demolish: 0xe0a49d,
+  demolishOutline: 0xc0392b,
+  ok: 0x2f7de1,
+  problem: 0xd64541,
+  snapGuide: 0xd63384,
+  quayFront: 0x1d5fb4,
+} as const;

@@ -3,7 +3,7 @@ import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
 import type {
   GateShape,
-  MapPreset,
+  GameMap,
   RoadShape,
   StructureShape,
   YardBlockShape,
@@ -15,7 +15,7 @@ import { buildSnapshot } from '../snapshot';
 import { createWorld, type World } from '../world';
 
 // Land is x 0..2000, z -2000..0; a city road runs north-south at x = 100.
-const MAP: MapPreset = {
+const MAP: GameMap = {
   ...COAST_MAP,
   roads: [
     {
@@ -61,6 +61,9 @@ function world(): World {
 }
 
 let key = 0;
+/** Snapshot events about roads (a build also flattens the ground: terrainChanged). */
+const pathEvents = (snap: { events: { type: string }[] }) =>
+  snap.events.filter((e) => e.type === 'pathInvalid');
 const build = (...shapes: StructureShape[]) =>
   shapes.map((shape): PlanItem => ({ key: ++key, action: 'build', shape }));
 
@@ -70,7 +73,7 @@ describe('road graph in the world', () => {
     expect(applyPlan(w, { items: build(yard) }).ok).toBe(true);
     expect(w.pathWarnings).toEqual([{ targetId: 100, at: yard.center, reason: 'noRoad' }]);
     const snap = buildSnapshot(w);
-    expect(snap.events).toEqual([{ type: 'pathInvalid', targetId: 100, at: yard.center }]);
+    expect(pathEvents(snap)).toEqual([{ type: 'pathInvalid', targetId: 100, at: yard.center }]);
     expect(snap.pathWarnings).toEqual(w.pathWarnings);
     expect(buildSnapshot(w).pathWarnings).toBeNull(); // only sent when it changes
   });
@@ -81,7 +84,7 @@ describe('road graph in the world', () => {
     buildSnapshot(w);
     applyPlan(w, { items: build(access) });
     expect(w.pathWarnings.map((x) => x.reason)).toEqual(['noGate']);
-    expect(buildSnapshot(w).events).toEqual([]);
+    expect(pathEvents(buildSnapshot(w))).toEqual([]);
     applyPlan(w, { items: build(gate) });
     expect(w.pathWarnings).toEqual([]);
     expect(buildSnapshot(w).pathWarnings).toEqual([]);

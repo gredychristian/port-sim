@@ -1,8 +1,10 @@
 // Checks every map preset in src/data/maps/ (docs/architecture.md section 9:
-// data files are checked by a simple test).
+// data files are checked by a simple test). Presets are made by
+// tools/geo (npm run geo:build).
 import { describe, expect, it } from 'vitest';
 import { MAP_BOUNDS, MAP_SIZE_M } from '../shared/geometry';
-import { decodeDepthDm } from '../shared/map';
+import { gameMapOf, isOnLand } from '../shared/map';
+import { GROUND_M, SEA_FLOOR_M } from '../shared/terrain/heightmap';
 import type { MapPoint } from '../shared/types';
 import { getMapPreset, MAP_PRESETS } from './maps';
 
@@ -13,38 +15,54 @@ describe('getMapPreset', () => {
   it('returns null for a map that does not exist', () => {
     expect(getMapPreset('tidak-ada')).toBeNull();
   });
+
+  it('has the two MVP sites', () => {
+    expect(getMapPreset('surabaya')).not.toBeNull();
+    expect(getMapPreset('batam')).not.toBeNull();
+  });
 });
 
-// A loop instead of describe.each: there may be no map built yet.
-for (const map of MAP_PRESETS.values())
-  describe(`map preset ${map.id}`, () => {
-    it('has a version and the play area size (MAP_SIZE_M)', () => {
-      expect(map.version).toBeGreaterThanOrEqual(1);
-      expect(map.sizeM).toBe(MAP_SIZE_M);
+for (const preset of MAP_PRESETS.values())
+  describe(`map preset ${preset.id}`, () => {
+    const map = gameMapOf(preset);
+    const h = map.terrain.heights;
+
+    it('has a version, a seed, a center, and the play area size (MAP_SIZE_M)', () => {
+      expect(preset.version).toBeGreaterThanOrEqual(1);
+      expect(preset.sizeM).toBe(MAP_SIZE_M);
+      expect(Number.isInteger(preset.seed)).toBe(true);
+      expect(Math.abs(preset.center.lat)).toBeLessThan(90);
+      expect(Math.abs(preset.center.lon)).toBeLessThan(180);
     });
 
-    it('keeps land and roads inside the map', () => {
-      for (const ring of map.land) {
-        expect(ring.length).toBeGreaterThanOrEqual(3);
-        expect(ring.every(inside)).toBe(true);
+    it('has a full heightmap with both land and sea', () => {
+      expect(h.length).toBe(preset.terrain.size * preset.terrain.size);
+      let land = 0;
+      for (const v of h) {
+        expect(v).toBeGreaterThanOrEqual(SEA_FLOOR_M);
+        expect(v).toBeLessThan(500);
+        if (v >= 0) land++;
       }
-      for (const road of map.roads) {
-        expect(road.points.length).toBeGreaterThanOrEqual(2);
-        expect(road.width).toBeGreaterThan(0);
-        expect(road.points.every(inside)).toBe(true);
-      }
+      expect(land / h.length).toBeGreaterThan(0.1);
+      expect(land / h.length).toBeLessThan(0.9);
     });
 
-    it('has a full depth grid', () => {
-      const { cellM, cols, rows } = map.depth;
-      expect(cols * cellM).toBe(map.sizeM);
-      expect(rows * cellM).toBe(map.sizeM);
-      expect(decodeDepthDm(map.depth).length).toBe(cols * rows);
+    it('has an access road on flattened land, inside the map, ending at the map edge', () => {
+      const road = preset.accessRoad;
+      expect(road.points.length).toBeGreaterThanOrEqual(2);
+      expect(road.widthM).toBeGreaterThan(0);
+      expect(road.points.every(inside)).toBe(true);
+      for (const [x, z] of road.points) expect(isOnLand(map, { x, z })).toBe(true);
+      const [ex, ez] = road.points[road.points.length - 1]!;
+      expect(Math.min(ex, MAP_SIZE_M - ex, -ez, MAP_SIZE_M + ez)).toBeLessThan(1);
+      const [sx, sz] = road.points[0]!;
+      expect(map.roads[0]!.points[0]).toEqual([sx, sz]);
+      expect(h.some((v) => v === GROUND_M)).toBe(true);
     });
 
-    it('names OSM and GEBCO in the attribution', () => {
-      const text = map.attribution.join(' ');
-      expect(text).toContain('OpenStreetMap');
-      expect(text).toContain('GEBCO');
+    it('names Natural Earth and NOAA ETOPO in the attribution', () => {
+      const text = preset.attribution.join(' ');
+      expect(text).toContain('Natural Earth');
+      expect(text).toContain('ETOPO');
     });
   });

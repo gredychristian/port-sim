@@ -408,7 +408,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
 1. Kode: GPL-3.0.
 2. Aset (model 3D, audio): CC BY-NC.
 3. CLA dipertimbangkan bila mulai ada kontributor.
-4. Atribusi wajib untuk data OpenStreetMap (ODbL) dan audio pihak ketiga.
+4. Atribusi untuk sumber data peta (Natural Earth dan NOAA ETOPO 2022, keduanya domain publik) dan audio pihak ketiga.
 
 ## 9. Roadmap setelah MVP
 

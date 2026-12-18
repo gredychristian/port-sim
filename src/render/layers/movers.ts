@@ -16,33 +16,34 @@ import * as THREE from 'three';
 import { MOVER_STRIDE, MoverKind } from '../../shared/protocol';
 import { CONTAINER_HEIGHT_M, CONTAINER_LENGTH_M, CONTAINER_WIDTH_M } from '../../shared/geometry';
 import { LAND_HEIGHT_M } from './terrain';
+import { MOVER } from '../palette';
 
 // Sizes from equipment.json footprints (render may not import data/).
 // Stand-in truck: terminal tractor with a 40 ft chassis (GDD 7.1: yellow/orange).
 const TRUCK_SIZE = { length: 18, height: 3, width: 2.6 };
-const TRUCK_COLOR = 0xe8a33d;
+const TRUCK_COLOR = MOVER.truck;
 // Cargo owner's truck (rules.json gateTrucks, 17 m): blue cab, grey chassis.
 const OWNER_TRUCK = { length: 17, cab: 5, width: 2.5 };
-const OWNER_CAB_COLOR = 0x3f6fb5;
-const OWNER_CHASSIS_COLOR = 0x50555a;
+const OWNER_CAB_COLOR = MOVER.ownerCab;
+const OWNER_CHASSIS_COLOR = MOVER.ownerChassis;
 /** Height of a truck's deck, where a container stands. */
 const DECK_M: Record<number, number> = { [MoverKind.truck]: 3, [MoverKind.externalTruck]: 1.5 };
-const CARGO_COLOR = 0x9aa4ad; // container on a truck (its line color is not known here)
-// Tugboat (tug-asd-28): 28 x 10 m, red hull, white wheelhouse forward.
+const CARGO_COLOR = MOVER.cargo; // container on a truck (its line color is not known here)
+// Tugboat (tug-asd-28): 28 x 10 m, dull red hull, white wheelhouse forward.
 const TUG_SIZE = { length: 28, width: 10 };
-const TUG_HULL_COLOR = 0xb3342b;
-const TUG_HOUSE_COLOR = 0xf2f2f2;
+const TUG_HULL_COLOR = MOVER.tugHull;
+const TUG_HOUSE_COLOR = MOVER.tugHouse;
 // Reach stacker (reach-stacker-45): 11 x 4.2 m, boom over the front.
 const RS_SIZE = { length: 11, width: 4.2 };
-const RS_COLOR = 0xe8a33d;
+const RS_COLOR = MOVER.reachStacker;
 // HMC (hmc-lhm-420): 18 x 14 m undercarriage, tower, boom up to 48 m.
 const HMC_SIZE = { length: 18, width: 14 };
-const HMC_BASE_COLOR = 0x5d6670;
-const HMC_CRANE_COLOR = 0xf0c419;
+const HMC_BASE_COLOR = MOVER.hmcBase;
+const HMC_CRANE_COLOR = MOVER.hmcCrane;
 // RTG (rtg-6-1): 12 m along its travel, 26 m across (over 6 rows and a lane), 20 m tall.
 const RTG_SIZE = { length: 12, width: 26, height: 20 };
-const RTG_COLOR = 0xf0c419;
-const RTG_SILL_COLOR = 0x5d6670;
+const RTG_COLOR = MOVER.rtg;
+const RTG_SILL_COLOR = MOVER.rtgSill;
 
 interface Frame {
   data: Float32Array;

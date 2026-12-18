@@ -9,9 +9,11 @@
 // A snapshot is built every few steps, as the worker does, so a fault in
 // the snapshot code shows up here too.
 //
-// The layouts were found on the coast of each preset: M is the middle of
-// a straight piece of coastline, t runs along it, n points inland, and
-// city is a point on a city road of the map.
+// The layouts were found on the coast of each preset (heightmap version
+// 2): M is a point of the coastline, t runs along it, n points inland
+// (from the height slope), and city is a point on the access road.
+// Ships come in from the map edge through the sea grid, so the round
+// also checks that the quay can be reached without crossing land.
 import { describe, expect, it } from 'vitest';
 import type { Command, CommandResult, SimEvent } from '../src/shared/protocol';
 import type { PlanItem } from '../src/shared/plan';
@@ -35,17 +37,17 @@ interface Site {
 const SITES: Site[] = [
   {
     mapId: 'surabaya',
-    M: { x: 3283, z: -11033.5 },
-    t: { x: -0.3150194165547489, z: -0.9490852265173585 },
-    n: { x: -0.9490852265173585, z: 0.3150194165547489 },
-    city: { x: 2932.3, z: -10884.6 },
+    M: { x: 9300, z: -4900 },
+    t: { x: -0.8113276982783751, z: 0.5845916232775782 },
+    n: { x: 0.5845916232775782, z: 0.8113276982783751 },
+    city: { x: 10000, z: -4616 },
   },
   {
     mapId: 'batam',
-    M: { x: 9517.3, z: -6466.7 },
-    t: { x: -0.9998048578334613, z: -0.019754651417126567 },
-    n: { x: -0.019754651417126567, z: 0.9998048578334613 },
-    city: { x: 9650.3, z: -6134.5 },
+    M: { x: 8100, z: -6000 },
+    t: { x: -0.27336930666790354, z: 0.9619091548435902 },
+    n: { x: 0.9619091548435902, z: 0.27336930666790354 },
+    city: { x: 8705.9, z: -5904.3 },
   },
 ];
 

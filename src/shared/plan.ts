@@ -62,7 +62,7 @@ import type {
   BuildCosts,
   BuildRules,
   ContainerFlow,
-  MapPreset,
+  GameMap,
   RectShape,
   Structure,
   StructureShape,
@@ -104,7 +104,7 @@ export interface PlanCheck {
 export interface PlanContext {
   money: number;
   structures: readonly Structure[];
-  map: MapPreset | null; // null = map preset not built yet: no land or water checks
+  map: GameMap | null; // null = map preset not built yet: no land or water checks
   rules: BuildRules;
 }
 

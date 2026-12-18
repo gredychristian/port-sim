@@ -6,7 +6,9 @@ dist
 !.vscode/extensions.json
 coverage
 
-# Raw OSM and GEBCO downloads for tools/build-map (see its README)
+# Raw downloads for tools/geo (Natural Earth, NOAA ETOPO; see its README)
+tools/geo/cache/
+# Old raw OSM and GEBCO downloads of the removed tools/build-map (safe to delete)
 tools/build-map/input/
 
 *.tsbuildinfo

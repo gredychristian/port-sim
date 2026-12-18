@@ -647,6 +647,13 @@ export const previewPathProblemsOf = memo(
   },
 );
 
+/** Why ships cannot reach a built quay (the sim's sea warnings), or null. */
+function seaProblemOf(s: GameState, structureId: number): string | null {
+  return s.seaWarnings.some((w) => w.quayId === structureId)
+    ? 'Kapal tidak bisa mencapai dermaga ini dari laut lepas: jalur airnya tertutup daratan atau terlalu sempit.'
+    : null;
+}
+
 /** The path problem of one target after the plan, if any. */
 function pathProblemOf(s: GameState, tag: PathTag): PathProblemReason | null {
   const found = previewPathProblemsOf(s).find((p) =>
@@ -664,7 +671,8 @@ export interface FocusInfo {
   cost: number;
   problem: string | null;
   pathProblem: string | null; // no road reaches it after the plan (a warning)
-  quay: QuayInfo | null; // depth and largest ship, for a quay on a built map
+  seaProblem: string | null; // a built quay ships cannot reach from the map edge (from the sim)
+  quay: QuayInfo | null; // the front and the largest ship, for a quay on a map
   yard: YardInfo | null;
 }
 
@@ -684,6 +692,8 @@ export const focusInfoOf = memo(
     s.plan,
     s.structures,
     s.shipClasses,
+    s.seaWarnings,
+    s.map,
   ],
   (s): FocusInfo | null => {
     const draft = draftOf(s).shape;
@@ -715,6 +725,7 @@ export const focusInfoOf = memo(
         cost: rules ? resizeCost(built, resize.rect, rules.buildCost) : 0,
         problem: previewCheckOf(s)?.issues.find((i) => i.key === resize.key)?.reason ?? null,
         pathProblem: path ? pathProblemText(path) : null,
+        seaProblem: seaProblemOf(s, built.id),
         quay:
           shape.type === 'quay' && s.map && rules
             ? quayInfo(shape, s.map, rules.berth, s.shipClasses)
@@ -755,6 +766,7 @@ export const focusInfoOf = memo(
           ? null
           : (previewCheckOf(s)?.issues.find((i) => i.key === key)?.reason ?? null),
       pathProblem: path ? pathProblemText(path) : null,
+      seaProblem: sel?.kind === 'structure' && !draft ? seaProblemOf(s, sel.id) : null,
       quay:
         shape.type === 'quay' && s.map && rules
           ? quayInfo(shape, s.map, rules.berth, s.shipClasses)

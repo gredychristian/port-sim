@@ -76,10 +76,14 @@ export function buildSnapshot(w: World): Snapshot {
   const structures = w.structuresChanged ? w.structures : null;
   const yardBlocks = w.structuresChanged ? w.yardBlocks : null;
   const pathWarnings = w.pathWarningsChanged ? w.pathWarnings : null;
+  const seaWarnings = w.seaWarningsChanged ? w.seaWarnings : null;
+  const terrain = w.terrainChanged && w.map ? w.map.terrain : null;
   w.events = [];
   w.containerChanges = [];
   w.structuresChanged = false;
   w.pathWarningsChanged = false;
+  w.seaWarningsChanged = false;
+  w.terrainChanged = false;
   const finance = w.financeChanged ? financeView(w) : null;
   w.financeChanged = false;
   // The fleet only when it changed: units and orders change rarely.
@@ -108,6 +112,8 @@ export function buildSnapshot(w: World): Snapshot {
     structures,
     yardBlocks,
     pathWarnings,
+    seaWarnings,
+    terrain,
     fleet: fleetChanged ? fleet : null,
     finance,
     contracts: contractsChanged ? contracts : null,

@@ -21,6 +21,7 @@ import type {
   FinanceView,
   FleetView,
   PathWarning,
+  SeaWarning,
   ShipView,
   Speed,
   TerminalUpgradeView,
@@ -32,7 +33,7 @@ import type {
   EquipmentItem,
   GameMode,
   GameOverReason,
-  MapPreset,
+  GameMap,
   PricesData,
   ReputationRules,
   ShipClass,
@@ -119,11 +120,12 @@ export interface GameState {
   guideOpen: boolean; // the first steps card (ui/hud/GuidePanel.tsx) is shown
 
   // ---- World data the design mode checks plans against ----
-  map: MapPreset | null;
+  map: GameMap | null;
   buildRules: BuildRules | null; // null until the sim has started
   shipClasses: ShipClass[];
   structures: Structure[];
   pathWarnings: PathWarning[]; // built places no road reaches (from the sim)
+  seaWarnings: SeaWarning[]; // built quays ships cannot reach (from the sim)
 
   // ---- Design mode ----
   designMode: boolean; // mirror of bridge/design.ts
@@ -184,6 +186,7 @@ export const useGameStore = create<GameState>()(() => ({
   shipClasses: [],
   structures: [],
   pathWarnings: [],
+  seaWarnings: [],
   designMode: isDesignMode(),
   plan: { items: [] },
   planTool: 'select',
@@ -252,6 +255,7 @@ onFullState((full) => {
     shipClasses: full.shipClasses,
     structures: full.structures,
     pathWarnings: full.pathWarnings,
+    seaWarnings: full.seaWarnings,
     // A new world (start or load): the old plan means nothing there.
     plan: { items: [] },
     planSelection: null,
@@ -310,7 +314,12 @@ onSnapshot((s) => {
   // Structures, path warnings, the fleet, and the contracts come only in
   // the snapshot right after a change: never skip it.
   const changed =
-    s.structures !== null || s.pathWarnings !== null || s.fleet !== null || s.contracts !== null;
+    s.structures !== null ||
+    s.pathWarnings !== null ||
+    s.seaWarnings !== null ||
+    s.terrain !== null ||
+    s.fleet !== null ||
+    s.contracts !== null;
   if (s.finance) pendingFinance = s.finance;
   if (!speedChanged && !changed && now - lastUpdate < UI_UPDATE_MS) return;
   lastUpdate = now;
@@ -329,6 +338,9 @@ onSnapshot((s) => {
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),
+    ...(s.seaWarnings && { seaWarnings: s.seaWarnings }),
+    // The flattened terrain: a new map object, so the plan checks run again.
+    ...(s.terrain && state.map && { map: { ...state.map, terrain: s.terrain } }),
     ...(s.fleet && { fleet: s.fleet }),
     ...(s.contracts && { contracts: s.contracts }),
     ...(finance && { finance }),

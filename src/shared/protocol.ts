@@ -18,8 +18,8 @@ import type {
   GameMode,
   GameOverReason,
   Incident,
+  GameMap,
   LedgerKind,
-  MapPreset,
   PricesData,
   ReputationRules,
   ShipState,
@@ -36,6 +36,7 @@ import type {
 } from './types';
 import type { Plan, PlanIssue } from './plan';
 import type { PathProblemReason } from './roadGraph';
+import type { Heightmap, Rect } from './terrain/heightmap';
 import type { GameStartDate } from './time';
 
 /** 0 = pause. 1x = 60 times real time (see time.ts). */
@@ -106,7 +107,21 @@ export type SimEvent =
   | { type: 'weatherWarning'; state: WeatherState; windMs: number; at: number }
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number } // for sound
+  // The sim flattened build areas (GDD 4.1): the terrain in this box changed (Snapshot.terrain).
+  | { type: 'terrainChanged'; area: Rect }
+  // A quay ships cannot reach from the map edge (GDD 3.6, sim/sea.ts).
+  | { type: 'berthUnreachable'; quayId: number }
   | { type: 'gameOver'; reason: GameOverReason };
+
+/**
+ * A quay whose berth ships cannot reach from the map edge (GDD 3.6,
+ * sim/sea.ts): no water wide enough leads there. Shown as a warning mark;
+ * ships are not sent to it.
+ */
+export interface SeaWarning {
+  quayId: number;
+  at: Vec2; // where the mark goes
+}
 
 /**
  * A quay, yard block, or gate that trucks cannot use because no road
@@ -307,6 +322,10 @@ export interface Snapshot {
   yardBlocks: YardBlock[] | null;
   // All path warnings, but only when they changed. null = no change.
   pathWarnings: PathWarning[] | null;
+  // All quays ships cannot reach, but only when they changed. null = no change.
+  seaWarnings: SeaWarning[] | null;
+  // The whole terrain, but only after it changed (flattened build areas). null = no change.
+  terrain: Heightmap | null;
   // The player's equipment and orders, but only when they changed. null = no change.
   fleet: FleetView | null;
   // The ledger summed up (finance screen), but only when it changed. null = no change.
@@ -319,7 +338,7 @@ export interface Snapshot {
 /** The whole visible world. Sent once at start or after load. Basic shape for now. */
 export interface FullState {
   mapId: string;
-  map: MapPreset | null; // null when the map preset has not been built yet
+  map: GameMap | null; // null when the map preset is missing (a test world)
   mode: GameMode;
   startDate: GameStartDate; // from rules.json; the HUD adds gameTime to it
   perf: boolean; // perf test mode (?perf=1)
@@ -341,6 +360,7 @@ export interface FullState {
   equipment: EquipmentItem[]; // equipment.json: what can be bought
   structures: Structure[];
   pathWarnings: PathWarning[];
+  seaWarnings: SeaWarning[];
   yardBlocks: YardBlock[];
   containers: Container[];
   ships: ShipView[];

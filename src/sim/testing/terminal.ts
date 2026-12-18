@@ -1,8 +1,8 @@
 // A small made-up terminal for tests of equipment and deliveries. Not used by the game.
 //
 // Map: COAST_MAP (land x 0..2000, z -2000..0) with a city road running
-// north-south at x = 50, a shipping lane from the south map edge, and an
-// anchorage out at sea.
+// north-south at x = 50. Ships come in from the map edge by the sea grid
+// (sim/sea.ts), which also picks the anchorage.
 // Terminal: a road from the city road to a gate, a main road from the gate
 // east to a quay on the coast (front facing east), and a container yard
 // south of the main road (import). exportTerminal adds an export yard north
@@ -11,7 +11,7 @@ import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
 import type {
   GateShape,
-  MapPreset,
+  GameMap,
   QuayShape,
   RoadShape,
   Ship,
@@ -30,7 +30,7 @@ import { spawnShip } from '../systems/ships';
 import { addTug, dispatchTug } from '../systems/tugs';
 import { createWorld, type World } from '../world';
 
-export const TERMINAL_MAP: MapPreset = {
+export const TERMINAL_MAP: GameMap = {
   ...COAST_MAP,
   roads: [
     {
@@ -40,12 +40,6 @@ export const TERMINAL_MAP: MapPreset = {
       ],
       width: 10,
     },
-  ],
-  anchorage: [{ center: [4000, -3500], radius: 800 }],
-  shippingLane: [
-    [4000, -14990],
-    [4000, -6000],
-    [4000, -3500],
   ],
 };
 

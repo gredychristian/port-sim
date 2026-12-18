@@ -20,18 +20,18 @@ interface Site {
 }
 
 // The UI cannot read src/data/: the sites are listed here. A site needs
-// its map preset (tools/build-map) before it can be played.
+// its map preset (npm run geo:build, tools/geo) before it can be played.
 const SITES: Site[] = [
   {
     id: 'surabaya',
     name: 'Surabaya',
-    about: 'Pesisir Selat Madura. Laut dangkal, lahan pantai yang luas.',
+    about: 'Pesisir Selat Madura dekat Tanjung Perak. Pantai landai, lahan datar yang luas.',
     ready: true,
   },
   {
     id: 'batam',
     name: 'Batam',
-    about: 'Pesisir utara Pulau Batam, menghadap Selat Singapura. Laut dalam dekat pantai.',
+    about: 'Pesisir utara Pulau Batam, menghadap Selat Singapura. Lahan berbukit dekat pantai.',
     ready: true,
   },
 ];
