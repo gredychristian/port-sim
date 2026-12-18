@@ -284,6 +284,26 @@ Letak kodenya:
 - Ubah ukuran dermaga dan container yard: item rencana `{ action: 'resize', structureId, rect }` (`RESIZABLE`: `quay` dan `yardBlock`). Bentuk baru dicek seperti objek baru di tempatnya (tidak boleh memutar). Biaya (`resizeCost`): luas yang bertambah dibayar penuh, luas yang berkurang dikembalikan `prices.json buildCost.resizeRefundShare` (0,5) dari harganya, jadi total rencana bisa negatif (panel menulis "Total pengembalian"). Sim (`sim/build.ts`) menolak bila dermaga dipegang kapal, ada alat yang ditugaskan di sana, atau container yard masih berisi container (alasan yang sama dengan bongkar). Bila diterima: struktur diganti objek baru dengan id yang sama, `YardBlock`-nya dibuat ulang untuk grid slot baru, dan graph jalan dibangun ulang (titik layanannya pindah). UI (`ui/design.ts`): dengan alat Pilih, dermaga atau container yard terpilih (sudah dibangun atau masih rencana) punya kotak putih di tengah tiap sisi (`sideHandles`, digambar `pathMarks.ts`). Klik kotak, gerakkan kursor, klik lagi: sisi itu pindah (meter bulat), sisi seberangnya tetap. Klik kanan membatalkan. Yang sudah dibangun mendapat (atau mengganti) item `resize`, dan item itu hilang lagi bila ukurannya kembali seperti semula. Yang masih rencana langsung berubah bentuk. Struktur yang diubah ukurannya disembunyikan di tampilan desain (`resizedIds`), dan preview menggambar bentuk barunya.
 - Snap tepi dan garis bantu (`ui/edgeSnap.ts`): saat sisi dipindah (ubah ukuran), dan saat menggambar persegi panjang baru (panjang sisi pertama dan lebarnya), sisi yang bergerak menempel ke garis sisi lain yang sejajar dalam jangkauan snap (tepi container yard, dermaga, jalan, gate, trestle), paling jauh 400 m di sepanjang arah sisi. Garis itu tampil putus-putus (`PlanPreview.guides`, panjang putus `dashM` mengikuti zoom). Sebelum klik pertama persegi panjang baru, titik di bawah kursor juga menempel ke perpanjangan sisi terdekat dalam jangkauan snap, atau ke perpotongan dua garis sisi bila keduanya dekat (`snapPointToEdges`). Garis bantu dan cincin snap langsung tampil saat hover, dan klik pertama memakai titik itu. Test: `tests/resize.test.ts`, `ui/edgeSnap.test.ts`.
 
+### Model 3D prosedural
+
+GDD 7.1 dan 8.1.
+
+1. **Tempat.** Semua model di `src/render/models/`, satu file per jenis objek (`container.ts`, `feederShip.ts`, `hmc.ts`, `truck.ts`, `tugboat.ts`, `reachStacker.ts`, `rtg.ts`, `structures.ts`). Tiap file mengekspor fungsi pembuat yang mengembalikan `{ lod0: BufferGeometry, lod1: BufferGeometry, parts?: Record<string, Object3D> }`.
+2. **Bentuk.** Gabungan bentuk dasar Three.js (box, cylinder, extrude) yang di-merge dengan `mergeGeometries` dan memakai vertex color dari `src/render/palette.ts`. Tidak ada tekstur. LOD0 untuk jarak dekat (detail penting), LOD1 untuk jarak jauh (siluet saja).
+3. **Dimensi.** Semua ukuran dalam meter dari `src/data/` (container, kapal, alat). Tidak ada angka ukuran yang ditulis langsung di file model.
+4. **Instancing.** Container memakai `InstancedMesh` per ukuran dan LOD, warna lini lewat instance color. Kendaraan dan alat yang jumlahnya banyak juga memakai instancing. Objek dengan bagian bergerak (boom HMC, spreader, gantry RTG) memakai `parts` yang di-update per frame dari snapshot sim.
+5. **Container sebagai satu sumber kebenaran.** Posisi setiap container di snapshot sim selalu satu dari: slot kapal (bay, row, tier), spreader alat, chassis truk, atau slot yard. Render hanya menggambar posisi itu, sehingga container tidak pernah muncul atau hilang tiba-tiba. Container di palka juga digambar.
+6. **Palka kapal.** Sim menyimpan status tutup palka per bay (`closed`, `lifted`, `onQuay`) dan posisi tutup yang sedang diangkat. Urutan kerja per bay: bongkar container geladak di atas tutup palka, angkat tutup palka ke dermaga, kerjakan palka, pasang kembali tutup palka, lalu muat container geladak. Kapal tidak bisa berangkat sebelum semua tutup palka berstatus `closed`. Tutup palka digambar sebagai `parts` kapal dan bisa ditempel ke spreader crane.
+7. **Galeri.** `?gallery` (hanya mode dev) membuka halaman galeri: semua model berjajar di atas grid 1 m, dengan pilihan LOD, label dimensi, dan kamera orbit.
+
+### Penamaan objek
+
+GDD 7.3.
+
+1. Setiap entitas sim punya `name: string` dan `kind` (jenis objek). Nama default dibuat sim saat entitas dibuat: label jenis + nomor urut per jenis (`HMC 1`, `Truk 3`, `Dermaga 1`, `Blok Yard 2`). Nomor tidak dipakai ulang setelah objek dihapus.
+2. Merek disimpan terpisah di data alat dan tidak pernah dipakai sebagai nama.
+3. Command `{ type: 'renameEntity'; id: string; name: string }`: sim memotong spasi, menolak nama kosong atau lebih dari 32 karakter, lalu menyimpannya. Nama ikut tersimpan di save.
+
 ---
 
 ## 5. Alur pesan antara worker dan thread utama
@@ -341,6 +361,7 @@ export type Command =
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
   | { type: 'scheduleService'; unitId: number }
+  | { type: 'renameEntity'; id: string; name: string }
   // Alat dev. devSpawnTrucks ditolak di build produksi.
   | { type: 'devShuffleContainers'; enabled: boolean }   // uji performa (?perf=1)
   | { type: 'devSpawnTrucks'; count: number }           // 1..100 truk debug
@@ -1347,8 +1368,30 @@ Selesai bila: Surabaya dan Batam tampil sebagai terrain 3D dengan pantai mirip a
 
 Selesai bila: kapal di Surabaya dan Batam selalu berlayar di air dari tepi peta ke dermaga, tidak pernah memotong daratan, dan test lolos.
 
-#### Tugas 32: Detailing objek
+#### Tugas 32: Galeri aset dan container
 
-> Baca docs/gdd.md bagian 7.1. Tingkatkan detail model low-poly secara bertahap dengan warna netral: kapal feeder, HMC, container, lalu truk. Tetap pakai instancing untuk container. Ukuran tetap sesuai dimensi nyata.
+Prompt: `prompts/detailing/sesi-1-galeri-container.md`. Selesai bila galeri tampil dan container 20 ft serta 40 ft sudah detail di galeri dan di game.
 
-Selesai bila: keempat objek terlihat lebih detail, FPS tetap minimal 30 di laptop grafis terintegrasi.
+#### Tugas 33: Penamaan objek dan rename
+
+Prompt: `prompts/detailing/sesi-2-penamaan.md`. Selesai bila semua objek punya nama default, panel info menampilkan Nama, Jenis, Merek, dan rename tersimpan di save.
+
+#### Tugas 34: Kapal feeder dan muatannya
+
+Prompt: `prompts/detailing/sesi-3-kapal-feeder.md`. Selesai bila kapal feeder detail, kapasitasnya mirip kapal asli, container di geladak dan di dalam palka terlihat sesuai muatan, dan tutup palka per bay punya status buka dan tutup.
+
+#### Tugas 35: HMC dan animasi angkat container
+
+Prompt: `prompts/detailing/sesi-4-hmc.md`. Selesai bila HMC detail, terlihat mengangkat tutup palka sebelum mengambil container dari dalam palka, memindahkan container antara kapal dan truk, dan memasang kembali tutup palka sebelum kapal pergi.
+
+#### Tugas 36: Truk dan chassis
+
+Prompt: `prompts/detailing/sesi-5-truk.md`. Selesai bila truk dan chassis detail dan container terlihat di atas chassis.
+
+#### Tugas 37: Tugboat, reach stacker, dan RTG
+
+Prompt: `prompts/detailing/sesi-6-tugboat-yard.md`. Selesai bila ketiganya detail dan alat yard terlihat memindahkan container truk ke slot yard.
+
+#### Tugas 38: Dermaga, yard, dan gate
+
+Prompt: `prompts/detailing/sesi-7-struktur.md`. Selesai bila dermaga, trestle, blok yard, dan gate detail.

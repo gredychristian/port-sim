@@ -96,6 +96,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
    4. Kapal Panamax: sekitar 290 m, 4.000 sampai 5.000 TEU, draft sekitar 12 m.
    5. Kapal Neo-Panamax: sekitar 366 m, 12.000 sampai 15.000 TEU, draft sekitar 15 m.
    6. Kapal ULCV: sekitar 400 m, 20.000 sampai 24.000 TEU, draft sekitar 16 m.
+4. Kapasitas container tiap kelas kapal mengikuti kapal asli sebagai acuan, disusun sebagai bay, row, dan tier (di geladak dan di palka). Contoh MVP: feeder sekitar 1.000 TEU, panjang sekitar 147 m, lebar sekitar 23 m.
 
 ### 3.2 Waktu dan kecepatan
 
@@ -338,7 +339,9 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 1. Low-poly tanpa tekstur. Warna berasal dari material polos (flat color).
 2. Rendering siang dan malam tetap ada (lampu sorot dermaga, lampu kendaraan).
 3. Warna realistis dan netral seperti di dunia nyata, tidak colorful, karena ini bukan game anak-anak. Contoh: laut biru keabuan, daratan hijau zaitun dan cokelat kusam, beton dan aspal abu-abu, alat kuning atau oranye yang pudar, container dengan 6 sampai 8 warna shipping line fiktif yang kalem. Aturan ini berlaku untuk objek, jalan, terrain, dan laut.
-4. Detailing objek dilakukan bertahap setelah terrain baru selesai, dimulai dari kapal, HMC, container, lalu truk. Upgrade ke grafis HD bisa dilakukan nanti.
+4. Detailing objek dilakukan bertahap setelah terrain baru selesai: container, kapal feeder, HMC, truk dan chassis, tugboat, reach stacker, RTG, lalu dermaga, yard, dan gate. Tetap low-poly, tetapi detail penting harus terlihat dari jarak kamera normal (contoh: corrugation dan pintu container, rumah geladak dan palka kapal, outrigger dan boom HMC, fender dan bollard dermaga). Semua memakai dimensi asli. Upgrade ke grafis HD bisa dilakukan nanti.
+5. Animasi minimal tetapi jujur: container benar-benar terlihat diangkat crane dari kapal ke truk, dibawa truk, dan disusun di yard, begitu juga sebaliknya. Tidak ada container yang muncul atau hilang begitu saja.
+6. Container di kapal terlihat nyata, baik di geladak maupun di dalam palka: jumlah dan tumpukannya sesuai muatan saat itu, dan berkurang atau bertambah satu per satu saat bongkar muat. Urutan kerja per bay mengikuti praktik nyata: container geladak di atas tutup palka dibongkar dulu, crane mengangkat tutup palka dan menaruhnya di dermaga, lalu mengambil atau memasukkan container di dalam palka. Setelah palka selesai, tutup palka dipasang kembali sebelum container geladak dimuat. Kapal hanya boleh pergi bila semua tutup palka sudah tertutup.
 
 ### 7.2 Kamera dan kontrol
 
@@ -359,7 +362,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    1. Bar atas: uang, tanggal dan jam game, tombol kecepatan, reputasi.
    2. Notifikasi ringkas di pojok (kapal tiba, alat rusak, peringatan reputasi).
 5. Menu bangun: bilah bawah dengan kategori (laut, yard, jalan, gedung, alat).
-6. Panel kanan: detail objek yang diklik (inspector).
+6. Panel kanan: detail objek yang diklik (inspector). Setiap objek (alat, kendaraan, kapal, dermaga, blok yard, gate, gedung) punya nama default berupa jenis objek diikuti nomor urut, bukan merek, misalnya HMC 1, Truk 3, Dermaga 1, Blok Yard 2. Panel menampilkan berurutan: Nama, Jenis objek, lalu Merek. Pemain bisa mengganti nama (rename), dan nama baru tersimpan di save.
 7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik.
 
 ### 7.4 Audio
@@ -382,7 +385,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    6. Test: Vitest untuk logika simulasi.
    7. Hosting: GitHub Pages.
 3. Alur data: worker menjalankan simulasi, lalu tiap tick mengirim snapshot (posisi kendaraan, kapal, container, uang) ke thread utama. Thread utama hanya menggambar dan mengirim perintah pemain ke worker.
-4. Aset 3D: model low-poly dibuat oleh Claude sebagai file glTF di folder assets/. Ukuran mengikuti dimensi nyata di 3.1.
+4. Aset 3D: model low-poly dibuat oleh Claude secara prosedural di kode Three.js (gabungan bentuk dasar yang di-merge agar cocok untuk instancing), dengan 2 tingkat LOD. Ukuran mengikuti dimensi nyata di 3.1. Saat pengembangan ada halaman galeri aset (?gallery) untuk meninjau bentuk tiap model.
 
 ### 8.2 Target performa
 
