@@ -389,6 +389,8 @@ export type SimEvent =
   | { type: 'weatherWarning'; state: WeatherState; windMs: number; at: number }  // warnAheadH sebelum cuaca yang menghentikan crane
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number }      // untuk suara
+  | { type: 'terrainChanged'; area: Rect }
+  | { type: 'berthUnreachable'; quayId: string }
   | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
 ```
 
@@ -522,35 +524,16 @@ Konversi hanya di `shared/units.ts` (contoh `knotsToMs(14)`), dan hanya dipakai 
 - Di sim, posisi memakai `Vec2 = { x: number; z: number }` karena daratan dianggap datar. Ketinggian hanya dipakai render (tumpukan container, tinggi crane).
 - Sudut (rotation, heading) dalam radian, 0 = menghadap timur, berputar berlawanan jarum jam dilihat dari atas.
 
-### Preset peta
+### Terrain (heightmap buatan sendiri)
 
-Peta dibuat **sekali** oleh skrip di `tools/build-map/`, bukan saat game berjalan. Hasilnya JSON di `src/data/maps/`.
+GDD 4.1. Data geo tidak diimpor saat runtime.
 
-```jsonc
-// src/data/maps/surabaya.json (bentuk ringkas, tipe MapPreset di shared/types.ts)
-{
-  "version": 1,
-  "id": "surabaya",
-  "name": "Surabaya",
-  "sizeM": 15000,
-  "origin": { "lat": -7.25, "lon": 112.63 },        // pojok barat daya, untuk atribusi & debug
-  "land": [ [[x, z], [x, z], ...] ],                  // poligon daratan (dari OSM coastline), tanpa lubang
-  "roads": [ { "points": [[x, z], ...], "width": 7 } ],// jalan kota yang sudah ada (tersambung ke gate)
-  "depth": {                                          // grid kedalaman laut (dari GEBCO)
-    "cellM": 50,
-    "cols": 300,
-    "rows": 300,
-    "valuesDm": "base64 Int16Array little-endian, kedalaman dalam desimeter, positif = dalam, 0 di darat"
-  },                                                  // baris 0 = tepi utara (z = -sizeM), kolom 0 = tepi barat
-  "anchorage": [ { "center": [x, z], "radius": 800 } ],
-  "shippingLane": [ [x, z], [x, z], ... ],            // jalur kapal dari tepi peta ke anchorage
-  "attribution": [ "© OpenStreetMap contributors (ODbL)", "GEBCO Compilation Group" ]
-}
-```
-
-Preset yang sudah ada: `surabaya.json` (Tugas 7) dan `batam.json` (Tugas 28, pesisir utara Batam dengan Batu Ampar dan Selat Singapura). Keduanya memakai bentuk dan loader yang sama, jadi peta baru cukup berupa config di `tools/build-map/maps/<id>.json` plus satu pilihan di `SITES` pada `ui/panels/NewGameScreen.tsx`. Save menyimpan `mapId`, dan load mengambil preset dengan id itu (`tests/batamMap.test.ts`).
-
-Cara membuat dan memperbarui peta (termasuk cara mengunduh data OSM dan GEBCO) ada di `tools/build-map/README.md`. Sim memuat preset lewat `sim/maps.ts` dan mengirimnya sekali di `FullState.map`. Fungsi bantu (baca grid kedalaman, cek titik di darat) ada di `shared/map.ts`. Bila preset belum dibuat, `map` bernilai `null` dan render memakai daratan sementara.
+1. **Model data.** `Heightmap` di `src/shared/terrain/`: `size = 256`, `extentM = 15000`, `cellM = extentM / (size - 1)` (sekitar 58,8 m), `heights: Float32Array` dalam meter (laut < 0, darat >= 0), origin di tengah peta. Fungsi murni: `sampleHeight(x, z)` (bilinear), `isLand(x, z)`, `flattenRect(rect, elevation)`. Kedalaman laut tidak dipakai di logika mana pun.
+2. **Sumber offline.** Skrip `tools/geo/` dijalankan manual sekali (bukan bagian dari `npm run build`). Skrip membuat peta kasar Indonesia (masker darat/laut dan elevasi resolusi rendah) ke `src/data/geo/indonesia-coarse.*`, lalu memotong titik preset Surabaya dan Batam menjadi heightmap 256 x 256 dengan garis pantai yang dihaluskan secara prosedural (noise dengan seed tetap). Hasil preset disimpan di `src/data/maps/`. Atribusi sumber data dicatat di `CREDITS.md`.
+3. **Runtime.** Game memuat heightmap preset, lalu menyimpan heightmap aktif di state sim dan di file save (Int16 desimeter, base64). Save lama tanpa heightmap dibuat ulang dari preset site-nya lewat migrasi versi save.
+4. **Perataan area bangun.** Saat `applyPlan` diterima, sim memanggil `flattenRect` untuk setiap footprint struktur di darat, lalu mengirim SimEvent `terrainChanged` dengan kotak area yang berubah.
+5. **Render.** Satu mesh terrain dari heightmap (vertex color netral sesuai GDD 7.1) dan satu plane laut di y = 0. Mode desain memakai mesh yang sama dengan warna datar dan garis kontur sederhana.
+6. **Siap diubah.** Reklamasi dan pengerukan (setelah MVP) cukup memakai API yang sama: ubah `heights`, kirim `terrainChanged`, lalu grid laut dan mesh dibangun ulang hanya di area yang berubah.
 
 Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
 
@@ -558,6 +541,15 @@ Aturan area bangun (GDD 4.1 dan 4.3) dicek di sim memakai data ini:
 - Dermaga harus menempel garis pantai, atau tersambung ke darat lewat trestle.
 - Kedalaman di depan dermaga (dari grid `depth`) menentukan kapal terbesar yang bisa sandar, tetapi baru setelah MVP (`rules.berth.checkDepth`). Di MVP cukup menghadap air.
 - Objek tidak boleh tumpang tindih.
+
+### Jalur kapal (grid laut)
+
+GDD 3.6 butir kapal.
+
+1. `src/sim/nav/seaGrid.ts` membangun grid laut dari heightmap (resolusi sama dengan heightmap, bisa diperhalus 2x). Sel bisa dilayari bila laut dan jaraknya ke darat (distance transform) minimal setengah lebar kapal plus margin.
+2. Pathfinding kapal: A* 8 arah di grid laut, lalu jalur diluruskan (string pulling) dan dihaluskan. Jalur tidak pernah menyentuh sel darat.
+3. Cek keterjangkauan: flood fill dari sel tepi peta. Dermaga yang titik sandarnya tidak terjangkau diberi peringatan (SimEvent `berthUnreachable`) dan tidak dipilih berth allocation.
+4. Grid laut dihitung ulang saat `terrainChanged` atau saat dermaga dibangun atau dibongkar.
 
 ---
 
@@ -1325,3 +1317,23 @@ Selesai bila: game baru bisa dimulai di Batam.
 > Cek semua kriteria di GDD 10.5. Ukur FPS dalam sesi 30 menit di laptop grafis integrasi dan catat di `docs/perf-notes.md`. Tambahkan petunjuk singkat di layar pertama (cara pindah ke mode desain, membangun, dan mengirim tugboat). Pastikan build di GitHub Pages jalan.
 
 Selesai bila: semua kriteria 10.5 terpenuhi dan minimal 3 teman sudah mencoba.
+
+### Setelah MVP berjalan: terrain dan poles visual
+
+#### Tugas 30: Terrain heightmap buatan sendiri
+
+> Baca docs/gdd.md bagian 4.1 dan 7.1, serta docs/architecture.md subbagian "Terrain (heightmap buatan sendiri)". Ganti pemuatan data peta OSM/GEBCO saat runtime dengan heightmap 256 x 256 per peta 15 x 15 km. Buat skrip offline `tools/geo/` untuk peta kasar Indonesia dan preset Surabaya serta Batam. Buat mesh terrain dan laut dengan warna netral. Ratakan area bangun saat `applyPlan`. Simpan heightmap di save dengan migrasi versi. Tulis test sampling, `isLand`, dan `flattenRect`.
+
+Selesai bila: Surabaya dan Batam tampil sebagai terrain 3D dengan pantai mirip aslinya, tidak ada request data geo saat runtime, bangunan berdiri rata, save dan load tetap jalan, dan test lolos.
+
+#### Tugas 31: Jalur kapal di grid laut
+
+> Baca docs/architecture.md subbagian "Jalur kapal (grid laut)". Buat `src/sim/nav/seaGrid.ts`, A* kapal, pelurusan jalur, cek keterjangkauan dari tepi peta, dan peringatan `berthUnreachable`. Ganti jalur kapal tetap dengan hasil pathfinding. Tulis test: jalur tidak pernah melewati sel darat, jalur sempit di bawah lebar kapal ditolak, dan dermaga di teluk tertutup diberi peringatan.
+
+Selesai bila: kapal di Surabaya dan Batam selalu berlayar di air dari tepi peta ke dermaga, tidak pernah memotong daratan, dan test lolos.
+
+#### Tugas 32: Detailing objek
+
+> Baca docs/gdd.md bagian 7.1. Tingkatkan detail model low-poly secara bertahap dengan warna netral: kapal feeder, HMC, container, lalu truk. Tetap pakai instancing untuk container. Ukuran tetap sesuai dimensi nyata.
+
+Selesai bila: keempat objek terlihat lebih detail, FPS tetap minimal 30 di laptop grafis terintegrasi.

@@ -153,7 +153,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 4. Kemacetan terjadi alami: bila kendaraan terlalu ramai atau terlambat, antrean terbentuk di bawah crane, di blok yard, di persimpangan, dan di gate.
 5. Persimpangan memakai sistem reservasi sederhana agar kendaraan tidak saling tabrak dan tidak macet total (deadlock).
 6. Peringatan path tidak valid: bila suatu tujuan (dermaga, blok yard, gate) tidak tersambung jalan, game memberi peringatan dan menandai lokasinya.
-7. Kapal di laut bergerak di jalur pelayaran yang sudah ditentukan, bukan pathfinding bebas.
+7. Kapal mencari jalurnya sendiri di grid laut yang dibuat dari heightmap terrain. Kapal tidak boleh melewati daratan, dan jalurnya harus cukup lebar untuk badan kapal. Game mengecek ada jalur dari tepi peta ke tiap dermaga; bila tidak ada, dermaga itu diberi peringatan. Grid laut dihitung ulang setiap kali terrain berubah. Dengan begitu kapal tidak pernah berjalan di atas daratan.
 
 ### 3.7 Tingkat kedalaman simulasi
 
@@ -170,7 +170,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 3. **Disederhanakan**:
    1. Pemeriksaan bea cukai menjadi timer di CFS.
    2. Pekerja melekat ke alat (lihat 9.1).
-   3. Gerak kapal di laut memakai jalur tetap dan fisika sederhana.
+   3. Gerak kapal di laut memakai pathfinding di grid laut dan fisika sederhana.
 4. **Diabstraksi** (tidak terlihat): isi barang di dalam container, harga komoditas, dan ekonomi dunia luar terminal.
 5. Render ribuan container tetap ringan dengan instancing.
 
@@ -178,13 +178,16 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 ### 4.1 Lahan dan peta
 
-1. Site awal yang bisa dipilih: Surabaya dan Batam. Site lain ditambah setelah MVP.
-2. Peta tiap site dibuat sebagai preset dari data nyata: garis pantai dan jalan dari OpenStreetMap (lisensi ODbL, wajib atribusi), kedalaman laut dari GEBCO.
-3. Ukuran area bermain: 15 x 15 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
-4. Batas area bangun: bangunan harus menempel daratan. Dermaga boleh menjorok ke laut hanya bila tersambung ke darat lewat trestle (jembatan dermaga). Area yang terlalu jauh dari bibir pantai tidak bisa dibangun.
-5. Perluasan lahan (setelah MVP):
-   1. Reklamasi: menambah daratan di laut dangkal, mahal dan lama.
-   2. Pengerukan (dredging): memperdalam kolam dermaga agar kapal besar bisa masuk.
+1. Site awal yang bisa dipilih: Surabaya dan Batam, sebagai titik preset. Memilih titik bebas di peta Indonesia, dengan validasi lokasi, masuk setelah MVP.
+2. Terrain dibuat sendiri oleh game, bukan diimpor dari data geo saat bermain. Setiap peta berupa heightmap 256 x 256 titik untuk area 15 x 15 km (sekitar 60 m per titik). Bentuk pantai dan elevasi mirip aslinya secara kasar, tidak harus persis.
+3. Sumber bentuk: sekali saja secara offline dibuat peta kasar Indonesia (batas darat dan laut, elevasi resolusi rendah) yang disimpan di repo. Lokasi dipotong dari peta itu, garis pantainya dihaluskan secara prosedural, lalu hasilnya disimpan di file save. Atribusi sumber data tetap dicantumkan.
+4. Area bangun di daratan diratakan otomatis, sehingga bangunan selalu berdiri di permukaan datar.
+5. Kedalaman laut diabaikan untuk saat ini: laut dianggap cukup dalam di mana pun.
+6. Ukuran area bermain: 15 x 15 km (cukup untuk 2 sampai 3 dermaga besar, anchorage, dan 2 sampai 3 terminal pesaing setelah MVP).
+7. Batas area bangun: bangunan harus menempel daratan. Dermaga boleh menjorok ke laut hanya bila tersambung ke darat lewat trestle (jembatan dermaga). Area yang terlalu jauh dari bibir pantai tidak bisa dibangun.
+8. Perluasan lahan (setelah MVP). Heightmap sudah disiapkan agar bisa diubah saat bermain:
+   1. Reklamasi: menambah daratan di laut, mahal dan lama.
+   2. Pengerukan dan kolam dermaga baru: menggali daratan atau laut dangkal menjadi kolam untuk dermaga.
    3. Membeli atau menyewa lahan tambahan di sekitar terminal.
 
 ### 4.2 Objek yang bisa dibangun
@@ -210,7 +213,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 ### 4.4 Alat bantu dan tampilan info
 
-1. Overlay informasi: kepadatan yard, kemacetan, utilisasi alat, kondisi alat, kedalaman air.
+1. Overlay informasi: kepadatan yard, kemacetan, utilisasi alat, kondisi alat, elevasi daratan.
 2. Panel statistik: grafik pemasukan, biaya, TEU, dan KPI (lihat 5.4).
 3. UI builder yang bersih dan mudah dinavigasi.
 4. Klik objek apa pun untuk melihat detailnya (kapal, container, alat, blok).
@@ -218,7 +221,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 ### 4.5 Mode desain (masterplan 2D)
 
 1. Semua pembangunan dilakukan lewat mode desain. Permainan dimulai di tampilan 3D dengan modal awal. Saat ingin membangun, pemain pindah ke mode desain.
-2. Mode desain menampilkan peta dari atas dalam 2D, seperti gambar masterplan: garis pantai, kedalaman laut, bangunan yang sudah ada, dan grid ukuran dalam meter. Simulasi tetap berjalan di latar.
+2. Mode desain menampilkan peta dari atas dalam 2D, seperti gambar masterplan: garis pantai, elevasi daratan, bangunan yang sudah ada, dan grid ukuran dalam meter. Simulasi tetap berjalan di latar.
 3. Pemain menggambar dermaga dan trestle, blok yard (di layar disebut **container yard**), jalan (lurus atau melengkung), dan gate. Gambar ini masih rencana: belum dibangun dan belum membayar.
 4. Selama menggambar, game menampilkan ukuran tiap objek, jumlah slot yard, kapal terbesar yang bisa sandar, peringatan aturan (tumpang tindih, di luar area bangun, jalan tidak tersambung), dan total biaya rencana dibandingkan uang yang dimiliki.
 5. Pemain bisa mengubah, menghapus, atau membatalkan seluruh rencana sebelum disetujui. Membongkar bangunan yang sudah jadi juga dilakukan di mode desain. Panjang dan lebar dermaga dan container yard (yang sudah jadi maupun yang masih rencana) bisa diubah dengan menarik sisinya. Luas yang bertambah dibayar sesuai harga bangun. Luas yang berkurang mendapat pengembalian sebagian harganya (bagiannya diatur di data harga). Dermaga atau container yard yang sedang dipakai (ada kapal sandar, alat yang ditugaskan, atau container) tidak bisa diubah ukurannya. Saat menggambar atau mengubah ukuran, sisi yang digerakkan menempel ke garis sisi bangunan atau jalan lain yang sejajar di dekatnya, dan garis itu tampil putus-putus sebagai bantuan. Peruntukan blok yard (impor atau ekspor) tidak dipilih saat menggambar: blok baru berperuntukan impor, dan pemain mengubahnya di tampilan 3D dengan mengklik blok itu, tanpa biaya.
@@ -319,7 +322,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    2. **Kontrak berjangka**: alasan kembali bermain untuk memperpanjang kontrak atau merebut kontrak baru.
    3. **Pesaing AI**: merebut kontrak bila pelayanan pemain buruk, sehingga terminal yang sudah jadi tetap perlu dijaga.
 2. Pendukung:
-   1. **Site nyata yang beragam**: tiap site punya kedalaman, lahan, dan arus kapal berbeda, sehingga rasanya seperti game baru.
+   1. **Site nyata yang beragam**: tiap site punya bentuk pantai, lahan, dan arus kapal berbeda, sehingga rasanya seperti game baru.
    2. **Leaderboard dan tantangan berkala**: setelah komunitas terbentuk (lihat 6.5).
 
 ### 6.5 Konten buatan pemain dan komunitas
@@ -334,8 +337,8 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 
 1. Low-poly tanpa tekstur. Warna berasal dari material polos (flat color).
 2. Rendering siang dan malam tetap ada (lampu sorot dermaga, lampu kendaraan).
-3. Palet usulan: laut biru tua, daratan abu-abu beton, alat kuning atau oranye, container dengan 6 sampai 8 warna shipping line fiktif.
-4. Upgrade ke grafis HD bisa dilakukan nanti.
+3. Warna realistis dan netral seperti di dunia nyata, tidak colorful, karena ini bukan game anak-anak. Contoh: laut biru keabuan, daratan hijau zaitun dan cokelat kusam, beton dan aspal abu-abu, alat kuning atau oranye yang pudar, container dengan 6 sampai 8 warna shipping line fiktif yang kalem. Aturan ini berlaku untuk objek, jalan, terrain, dan laut.
+4. Detailing objek dilakukan bertahap setelah terrain baru selesai, dimulai dari kapal, HMC, container, lalu truk. Upgrade ke grafis HD bisa dilakukan nanti.
 
 ### 7.2 Kamera dan kontrol
 
@@ -420,7 +423,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
    2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
    3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
    4. Lonjakan volume dan event yang lebih sulit.
-3. **Dunia dan bangunan**: site selain Surabaya dan Batam, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan, durasi pembangunan (lihat 4.5).
+3. **Dunia dan bangunan**: pilih titik bebas di peta Indonesia dengan validasi lokasi, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan dan kolam dermaga baru (mengubah heightmap), durasi pembangunan (lihat 4.5).
 4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
 
 ### 9.2 Ide yang ditunda
@@ -445,7 +448,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 ### 10.2 Fitur yang masuk
 
 1. **Mode**: Sandbox dan Career (kalah bila bangkrut atau reputasi di bawah 20 selama 3 bulan game).
-2. **Site**: 2 peta preset, Surabaya dan Batam (keduanya wajib ada).
+2. **Site**: 2 titik preset, Surabaya dan Batam (keduanya wajib ada), dengan terrain heightmap buatan game dan jalur kapal yang tidak menembus daratan.
 3. **Bangun** (ukuran nyata dalam meter): lewat mode desain 2D (lihat 4.5), pemain menggambar dermaga (termasuk trestle), blok yard, jalan (lurus atau melengkung), dan gate sebagai rencana, melihat total biaya, lalu menyetujuinya. Uang langsung dipotong dan bangunan langsung jadi.
 4. **Alokasi yard**: pemain menentukan peruntukan tiap blok (impor atau ekspor).
 5. **Peralatan**: HMC (harbour mobile crane), RTG atau reach stacker, truk internal, tugboat. Alat dikirim setelah dibeli: alat kecil lewat gate, alat besar dan tugboat lewat laut.
@@ -473,7 +476,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 6. Container kosong.
 7. Transshipment, CFS, reefer.
 8. Shift, jumlah, dan gaji pekerja.
-9. Pilih lokasi bebas, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, durasi pembangunan.
+9. Pilih titik bebas di peta Indonesia, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, kolam dermaga baru, durasi pembangunan.
 10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
 11. Autosave, cloud save, leaderboard.
 12. File audio (musik dan efek suara).
