@@ -25,6 +25,8 @@
 // or refund, shared/plan.ts); a planned one simply changes. While a side
 // moves, and while the sides of a new rectangle are drawn, the side snaps
 // onto the line of a parallel side nearby, shown dashed (edgeSnap.ts).
+// Before the first click, the corner under the cursor snaps onto the line
+// of a side nearby (or where two such lines cross), shown the same way.
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -89,7 +91,7 @@ import {
   snapRoadPoint,
   type MoreSnapTargets,
 } from './drawRoad';
-import { segmentsOf, snapEdgeOffset, type SnapSegment } from './edgeSnap';
+import { segmentsOf, snapEdgeOffset, snapPointToEdges, type SnapSegment } from './edgeSnap';
 import { STRUCTURE_LABEL } from './notify';
 import {
   useGameStore,
@@ -231,6 +233,16 @@ function edgeSnapFor(
     edgeSegments(s, skip),
     snapRadiusM(s.hoverMpp),
   );
+}
+
+/**
+ * Corner A of a rectangle for a cursor at p, before the first click:
+ * lined up with the line (or the corner of two lines) of the sides
+ * nearby, else whole meters.
+ */
+function rectStartPoint(s: GameState, p: Vec2): { at: Vec2; guides: [Vec2, Vec2][] } {
+  const snap = snapPointToEdges(p, edgeSegments(s), snapRadiusM(s.hoverMpp));
+  return snap.guides.length > 0 ? snap : { at: snapPoint(p), guides: [] };
 }
 
 /**
@@ -505,7 +517,12 @@ export const draftOf = memo(
       }
       return draft({ shape: roadBetween(s, a, end.at), snap });
     }
-    if (!isDrawTool(tool) || !a) return NO_DRAFT;
+    if (!isDrawTool(tool)) return NO_DRAFT;
+    if (!a) {
+      // Before the first click: where corner A would go, and what it lines up with.
+      const start = rectStartPoint(s, s.hover);
+      return start.guides.length > 0 ? draft({ snap: start.at, guides: start.guides }) : NO_DRAFT;
+    }
     if (!b) {
       const end = rectEndPoint(s, a, s.hover);
       return draft({ guide: [a, end.at], guides: end.guide ? [end.guide] : [] });
@@ -841,7 +858,7 @@ function drawClick(tool: DrawTool, at: Vec2): void {
   const s = get();
   const [a, b] = s.draftPoints;
   if (!a) {
-    set({ draftPoints: [snapPoint(at)] });
+    set({ draftPoints: [rectStartPoint(s, at).at] });
   } else if (!b) {
     const end = rectEndPoint(s, a, at).at;
     if (Math.hypot(end.x - a.x, end.z - a.z) < MIN_SIDE_M) return;

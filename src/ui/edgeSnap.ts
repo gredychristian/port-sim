@@ -83,3 +83,77 @@ export function snapEdgeOffset(
   });
   return { offset: best.offset, guide: [at(from), at(to)] };
 }
+
+/** Lines closer to parallel than this (sine of the angle, about 10 degrees) do not make a corner. */
+const CORNER_MIN_SIN = 0.17;
+
+/** A side's line near a point: where the point lies on it, and the guide along it. */
+interface LineHit {
+  seg: SnapSegment;
+  dir: Vec2; // unit, a to b
+  gap: number; // distance of the point from the line
+}
+
+function lineHits(p: Vec2, segments: readonly SnapSegment[], radiusM: number): LineHit[] {
+  const out: LineHit[] = [];
+  for (const seg of segments) {
+    const dx = seg.b.x - seg.a.x;
+    const dz = seg.b.z - seg.a.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-6) continue;
+    const dir = { x: dx / len, z: dz / len };
+    const t = (p.x - seg.a.x) * dir.x + (p.z - seg.a.z) * dir.z;
+    if (t < -MAX_GAP_ALONG_M || t > len + MAX_GAP_ALONG_M) continue;
+    const gap = Math.abs((p.x - seg.a.x) * -dir.z + (p.z - seg.a.z) * dir.x);
+    if (gap <= radiusM) out.push({ seg, dir, gap });
+  }
+  return out.sort((x, y) => x.gap - y.gap);
+}
+
+/** Point p moved onto the line of hit (at right angles). */
+function onLine(p: Vec2, hit: LineHit): Vec2 {
+  const t = (p.x - hit.seg.a.x) * hit.dir.x + (p.z - hit.seg.a.z) * hit.dir.z;
+  return { x: hit.seg.a.x + hit.dir.x * t, z: hit.seg.a.z + hit.dir.z * t };
+}
+
+/** Where two lines cross; null when (nearly) parallel. */
+function crossing(h1: LineHit, h2: LineHit): Vec2 | null {
+  const den = h1.dir.x * h2.dir.z - h1.dir.z * h2.dir.x;
+  if (Math.abs(den) < CORNER_MIN_SIN) return null;
+  const wx = h2.seg.a.x - h1.seg.a.x;
+  const wz = h2.seg.a.z - h1.seg.a.z;
+  const t = (wx * h2.dir.z - wz * h2.dir.x) / den;
+  return { x: h1.seg.a.x + h1.dir.x * t, z: h1.seg.a.z + h1.dir.z * t };
+}
+
+/** The dashed guide along hit's line, from the far end of its side to `at`. */
+function guideTo(hit: LineHit, at: Vec2): [Vec2, Vec2] {
+  const { a, b } = hit.seg;
+  const da = Math.hypot(at.x - a.x, at.z - a.z);
+  const db = Math.hypot(at.x - b.x, at.z - b.z);
+  return [da >= db ? a : b, at];
+}
+
+/**
+ * A free point (the first corner of a rectangle, before any side exists)
+ * lined up with what is there: moved onto the line of the nearest side
+ * within radiusM, or onto the corner where two such lines cross (lined up
+ * both ways). Not snapped: p as given, no guides.
+ */
+export function snapPointToEdges(
+  p: Vec2,
+  segments: readonly SnapSegment[],
+  radiusM: number,
+): { at: Vec2; guides: [Vec2, Vec2][] } {
+  const hits = lineHits(p, segments, radiusM);
+  const first = hits[0];
+  if (!first) return { at: p, guides: [] };
+  for (const second of hits.slice(1)) {
+    const corner = crossing(first, second);
+    if (corner && Math.hypot(corner.x - p.x, corner.z - p.z) <= radiusM * Math.SQRT2) {
+      return { at: corner, guides: [guideTo(first, corner), guideTo(second, corner)] };
+    }
+  }
+  const at = onLine(p, first);
+  return { at, guides: [guideTo(first, at)] };
+}
