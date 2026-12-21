@@ -44,6 +44,7 @@ import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
 import { defaultName } from './naming';
 import { updateSeaWarnings } from './sea';
 import { PRICES } from './prices';
+import { QUAY_LANES } from './quays';
 import { pay, spendable } from './systems/economy';
 import type { World } from './world';
 
@@ -57,6 +58,7 @@ export const BUILD_RULES: BuildRules = {
   yard: rules.yard,
   road: rules.road,
   gate: rules.gate,
+  quayMinWidthM: Math.ceil(QUAY_LANES.widthM), // whole meters, as the quay is drawn
 };
 
 export function applyPlan(w: World, plan: Plan): CommandResult {

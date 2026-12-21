@@ -24,14 +24,13 @@ const upgradeTerminal = (w: World, upgradeId: string) =>
 const spentOnUpgrades = (w: World) =>
   -w.ledger.filter((e) => e.kind === 'upgrade').reduce((n, e) => n + e.amount, 0);
 
-/** Game seconds of the first lift an HMC starts for a berthed ship, at this upgrade level. */
+/** Game seconds of the first lift (a half cycle) an HMC starts for a berthed ship, at this upgrade level. */
 function firstLiftS(level: number): number {
   const { w, hmc } = equippedTerminal(1);
   for (let i = 0; i < level; i++) expect(upgradeUnit(w, hmc.id).ok).toBe(true);
   berthedShip(w, 2);
-  const lifting = () => w.jobs.find((j) => j.craneId === hmc.id && j.liftUntil !== undefined);
-  runUntil(w, () => lifting() !== undefined);
-  return lifting()!.liftUntil! - (w.gameTime - 1); // set during the step just run
+  runUntil(w, () => hmc.motion?.half === 'pick');
+  return hmc.motion!.endAt - hmc.motion!.keys[0]!.t;
 }
 
 describe('unit upgrade', () => {

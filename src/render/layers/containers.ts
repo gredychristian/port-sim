@@ -30,7 +30,7 @@
 // in a highlight color (setHighlight).
 import * as THREE from 'three';
 import type { ContainerChange, FullState } from '../../shared/protocol';
-import { CONTAINER_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
+import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
 import { bay40Of, isDeckTier, slotXZ, stowBaseY } from '../../shared/shipStowage';
 import type { Container, ContainerSize, ContainerSpec, YardBlock } from '../../shared/types';
 import { chooseLod, distanceToBox, LOD0_MAX_DISTANCE_M, type Box3Like, type Lod } from '../lod';
@@ -49,8 +49,8 @@ const CELL_M = 64;
 const CELL_HEIGHT_M = 6 * CONTAINER_HEIGHT_M;
 const FIRST_CAPACITY = 64;
 
-/** Says where a mover holds a container this frame (movers.carryMatrix). */
-export type CarryMatrix = (moverId: number, out: THREE.Matrix4) => boolean;
+/** Says where a mover holds a container heightM tall this frame (movers.carryMatrix). */
+export type CarryMatrix = (moverId: number, out: THREE.Matrix4, heightM: number) => boolean;
 
 /** Two InstancedMesh, LOD0 and LOD1, that share one set of instances. Only one is visible. */
 class LodPool {
@@ -565,7 +565,8 @@ export function createContainerLayer(
         if (!c) continue;
         const holder =
           c.loc.at === 'unit' ? c.loc.unitId : c.loc.at === 'gateTruck' ? c.loc.truckId : null;
-        if (holder === null || !carryMatrix(holder, matrix)) continue; // its truck is not drawn
+        const heightM = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
+        if (holder === null || !carryMatrix(holder, matrix, heightM)) continue; // its truck is not drawn
         matrix.scale(carryScale.set(1, heightScale(c), 1));
         pos.setFromMatrixPosition(matrix);
         const lod: Lod = !designView && pos.distanceTo(camPos) < LOD0_MAX_DISTANCE_M ? 0 : 1;

@@ -310,7 +310,8 @@ function startHatchMoves(w: World): void {
       .filter((o) => o !== crane)
       .map((o) => craneStretch(w, quay, o));
     takeHatchMove(
-      { crane, quay, others, alongAt: (p) => alongOf(quay, cranePoint(quay, crane, p)) },
+      w,
+      { crane, quay, others, alongAt: (p) => alongOf(quay, cranePoint(w, quay, crane, p)) },
       ships,
       (ship) => hatchMovesOf(w, ship),
     );
@@ -345,7 +346,7 @@ function startDischarges(w: World): void {
         const c = w.containers.get(j.containerId)!;
         const at = bayPoint(w, c);
         if (!at || c.loc.at !== 'ship' || !canComeOff(w, c)) return [];
-        const to = alongOf(quay, cranePoint(quay, crane, at));
+        const to = alongOf(quay, cranePoint(w, quay, crane, at));
         return [{ j, c, to, d: Math.abs(to - from), tier: c.loc.tier }];
       })
       .sort((a, b) => a.d - b.d || b.tier - a.tier || a.j.id - b.j.id);
@@ -466,7 +467,7 @@ function startLoad(
       const spots = stowSpots(w, ship, o.c.size, loads).flatMap((s) => {
         const p = shipBayPoint(w, ship.id, s.bay, o.c.size);
         if (!p) return [];
-        const to = alongOf(quay, cranePoint(quay, crane, p));
+        const to = alongOf(quay, cranePoint(w, quay, crane, p));
         return [{ ...s, to, d: Math.abs(to - from) }];
       });
       // The zone wanted now first (the hold until its part is reached), a hold

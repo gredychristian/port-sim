@@ -339,6 +339,8 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
         state: h.state,
         pos: h.pos ? { ...h.pos } : null,
         heading: h.heading ?? null,
+        level: h.level ?? 0,
+        craneId: h.craneId ?? null,
       })),
     };
   });

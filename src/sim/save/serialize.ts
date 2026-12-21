@@ -22,6 +22,8 @@
 import type { Speed } from '../../shared/protocol';
 import type {
   Container,
+  CraneKey,
+  CraneMotion,
   ContainerFlow,
   ContainerLoc,
   Contract,
@@ -76,7 +78,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -109,7 +111,7 @@ export interface SaveData {
   weather: WeatherSave; // since version 14
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17; kind and name since 19
-  ships: Ship[]; // since version 5; kind since 19; hatches since 20
+  ships: Ship[]; // since version 5; kind since 19; hatches since 20 (cover stacks on the quay since 21)
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8
@@ -888,7 +890,9 @@ function checkHatch(
   const whole = (n: unknown, field: string, min: number): number =>
     isWholeNumber(n) && n >= min ? n : bad(`${name}${field}`);
   if (v.craneId !== undefined) h.craneId = whole(v.craneId, '.craneId', 1);
-  if (v.liftUntil !== undefined) h.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
+  if (v.move !== undefined) {
+    h.move = v.move === 'open' || v.move === 'close' ? v.move : bad(`${name}.move`);
+  }
   if (v.pos !== undefined) h.pos = point(v.pos, `${name}.pos`);
   if (v.heading !== undefined) {
     h.heading =
@@ -896,6 +900,10 @@ function checkHatch(
         ? v.heading
         : bad(`${name}.heading`);
   }
+  if (v.level !== undefined) h.level = whole(v.level, '.level', 0);
+  // A crane moving it knows which way; a cover taken off has its place on the quay kept.
+  if ((h.craneId === undefined) !== (h.move === undefined)) return bad(`${name}.move`);
+  if (h.move === 'open' && (!h.pos || h.heading === undefined)) return bad(`${name}.pos`);
   // On the quay it lies somewhere; a lifted cover is on its way to a crane's spreader.
   if (state === 'onQuay' && (!h.pos || h.heading === undefined)) return bad(`${name}.pos`);
   if (state === 'lifted' && h.craneId === undefined) return bad(`${name}.craneId`);
@@ -974,7 +982,47 @@ function checkUnit(v: unknown, field: string): Unit {
   }
   if (v.riskS !== undefined) unit.riskS = whole(v.riskS, '.riskS', 0);
   if (v.speedLevel !== undefined) unit.speedLevel = whole(v.speedLevel, '.speedLevel', 1);
+  if (v.motion !== undefined) unit.motion = checkMotion(v.motion, bad, num, whole, point);
   return unit;
+}
+
+/** Checks the hook motion of a saved HMC (CraneMotion), its fields in the order of the type. */
+function checkMotion(
+  v: unknown,
+  bad: (name: string) => never,
+  num: (n: unknown, name: string) => number,
+  whole: (n: unknown, name: string, min: number) => number,
+  point: (p: unknown, name: string) => Vec2,
+): CraneMotion {
+  const m = isObject(v) ? v : bad('.motion');
+  if (!Array.isArray(m.keys) || m.keys.length === 0) return bad('.motion.keys');
+  const keys: CraneKey[] = m.keys.map((k: unknown, i: number) => {
+    const n = `.motion.keys[${i}]`;
+    const o = isObject(k) ? k : bad(n);
+    const radius = num(o.radius, `${n}.radius`);
+    return {
+      t: whole(o.t, `${n}.t`, 0),
+      angle: num(o.angle, `${n}.angle`),
+      radius: radius >= 0 ? radius : bad(`${n}.radius`),
+      y: num(o.y, `${n}.y`),
+      yaw: num(o.yaw, `${n}.yaw`),
+    };
+  });
+  const out: CraneMotion = {
+    center: point(m.center, '.motion.center'),
+    heading: num(m.heading, '.motion.heading'),
+    keys,
+    latchAt: m.latchAt === null ? null : whole(m.latchAt, '.motion.latchAt', 0),
+    endAt: whole(m.endAt, '.motion.endAt', 0),
+    spreader: 20,
+  };
+  if (m.shipId !== undefined) out.shipId = whole(m.shipId, '.motion.shipId', 1);
+  out.spreader = m.spreader === 20 || m.spreader === 40 ? m.spreader : bad('.motion.spreader');
+  if (m.half !== undefined) {
+    out.half = m.half === 'pick' || m.half === 'place' ? m.half : bad('.motion.half');
+  }
+  if (m.waiting !== undefined) out.waiting = m.waiting === true ? true : bad('.motion.waiting');
+  return out;
 }
 
 /** Checks the post of a saved unit. */

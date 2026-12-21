@@ -94,6 +94,27 @@ export const MOVER = {
   rtgSill: 0x5d6670,
 } as const;
 
+/**
+ * The detailed HMC (models/hmc.ts), as vertex colors: a grey undercarriage
+ * and outriggers, a faded yellow superstructure, tower, and boom, a dark
+ * grey counterweight, a light cabin with dark windows, a faded orange
+ * spreader.
+ */
+export const HMC = {
+  chassis: 0x5d6670,
+  pad: 0x40464c,
+  tyre: 0x2a2c2e,
+  rim: 0x85898c,
+  body: 0xcdb15a, // faded yellow
+  bodyDark: 0xa88f45, // the same in shade: the slewing ring, the boom lacing
+  counterweight: 0x4b5157,
+  cabin: 0xdcd9d0,
+  window: 0x2a3036,
+  rope: 0x2b2e31,
+  spreader: 0xc09a5b, // faded orange
+  headblock: 0x5d6670,
+} as const;
+
 /** Ships (layers/ships.ts): the plain stand-in of a class without a detailed model. */
 export const SHIP = {
   hull: 0x4e3532, // dark red-brown

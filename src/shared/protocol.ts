@@ -14,6 +14,7 @@ import type {
   ContractSla,
   ContainerLoc,
   ContainerSpec,
+  CraneMotion,
   EquipmentItem,
   EquipmentKind,
   FaultKind,
@@ -188,11 +189,27 @@ export interface ShipLoadView {
   capacityTeu: number; // all its slots (shared/shipStowage.ts stowageTeu)
 }
 
-/** One hatch cover: where it is, and on the quay where it lies (its middle) and its heading. */
+/**
+ * One hatch cover: where it is; on the quay where its stack stands (its
+ * middle), its heading, and its level in the stack (0 = on the quay); the
+ * HMC moving it (lifted: it hangs on that crane's spreader).
+ */
 export interface HatchView {
   state: HatchState;
   pos: Vec2 | null;
   heading: number | null;
+  level: number;
+  craneId: number | null;
+}
+
+/**
+ * The hook of one HMC (shared/craneMotion.ts): its current or last
+ * motion. The render draws the boom, the rope, and the spreader from it,
+ * at its own game time between snapshots.
+ */
+export interface CraneView {
+  id: number;
+  motion: CraneMotion;
 }
 
 /** KPI of one ship visit so far: berth time, moves, and moves per hour per crane. */
@@ -339,6 +356,7 @@ export interface Snapshot {
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
+  cranes: CraneView[]; // few (<= 40): every HMC in every snapshot
   ships: ShipView[];
   containerChanges: ContainerChange[];
   // All structures, but only when they changed since the previous snapshot

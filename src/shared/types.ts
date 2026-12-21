@@ -114,11 +114,56 @@ export interface Hatch {
   state: HatchState;
   /** The HMC moving it: from the moment it takes the work until the cover is down again. */
   craneId?: number;
-  /** gameTime the crane finishes its lift (picking the cover up or putting it down). */
-  liftUntil?: number;
-  /** onQuay: where the cover lies on the quay (its middle), and its heading. */
+  /** While a crane moves it: off the hold to the quay (open), or back on (close). */
+  move?: 'open' | 'close';
+  /**
+   * Its place on the quay (sim/hatches.ts quayCoverSpot): the middle of the
+   * stack it lies in, its heading, and its level in the stack (0 = on the
+   * quay). Kept from the moment a crane takes it off until it is back on
+   * its hold, so no other cover takes that place meanwhile.
+   */
   pos?: Vec2;
   heading?: number;
+  level?: number;
+}
+
+/**
+ * One key pose of a crane's hook (shared/craneMotion.ts): at gameTime t
+ * the spreader hangs `radius` meters from the crane's slewing center in
+ * the direction `angle` (radians, 0 = east, counter-clockwise from above),
+ * its bottom at world height y, its long side turned to `yaw`.
+ */
+export interface CraneKey {
+  t: number;
+  angle: number;
+  radius: number;
+  y: number;
+  yaw: number;
+}
+
+/**
+ * What an HMC's hook does (runtime state, saved with the unit): key poses
+ * in time order; between two keys the hook turns round the center
+ * (angle and radius) and moves up or down. After the last key it stays in
+ * that pose relative to the crane. latchAt: gameTime the spreader locks
+ * onto or lets go of its load (null once done); endAt: the time of the
+ * last key.
+ */
+export interface CraneMotion {
+  center: Vec2;
+  /** The crane's heading then: after the last key the pose turns with the crane. */
+  heading: number;
+  keys: CraneKey[];
+  latchAt: number | null;
+  endAt: number;
+  /** The ship it works for (KPI: its time counts until the hook is up again). */
+  shipId?: number;
+  /** Length the spreader is set to for this load (a hatch cover: 40). */
+  spreader: ContainerSize;
+  /** Picking a load up or putting it down; none for a parked boom. */
+  half?: 'pick' | 'place';
+  /** The hook only swung over its spot and waits there (for a truck, or for the place to open). */
+  waiting?: boolean;
 }
 
 /** Moves of one crane for one ship, and the time it worked for it (KPI, GDD 5.4.1). */
@@ -312,6 +357,8 @@ export interface Unit {
   riskS?: number;
   /** Level of its unit upgrade (sim/upgrades.ts): faster. None = not upgraded. */
   speedLevel?: number;
+  /** HMC: what its hook does now, or did last (systems/cranes.ts). None = parked boom. */
+  motion?: CraneMotion;
 }
 
 /**
@@ -548,6 +595,7 @@ export interface RulesData {
   gate: GateRules;
   traffic: TrafficRules;
   ships: ShipRules;
+  quay: QuayRules;
   tugs: TugRules;
   deliveries: DeliveryRules;
   imports: ImportRules;
@@ -762,6 +810,11 @@ export interface JobRules {
   /** A vehicle with no route tries again this often (game seconds). */
   retryS: number;
   /**
+   * An HMC swings its load at least this far above everything under it
+   * (the ships at its quay, the trucks, the cover stacks), meters.
+   */
+  hookClearanceM: number;
+  /**
    * Containers being brought to one crane for loading at once (each on
    * its own terminal truck): one at the crane, the others on their way.
    */
@@ -802,8 +855,21 @@ export interface ShipRules {
   berthGapM: number;
   /** A towed ship turns in toward its berth from this far out from the quay front, meters. */
   approachOffsetM: number;
-  /** A hatch cover put down on the quay lies this far inside the quay front, meters. */
-  hatchQuayGapM: number;
+}
+
+/**
+ * The lanes of a quay, from the water inward (GDD 4.3, shared/quayLanes.ts):
+ * the HMC lane (as wide as the widest HMC), the truck lane under the crane
+ * (as wide as a terminal truck), a row for the hatch cover stacks and a
+ * buffer, and the return road. Meters.
+ */
+export interface QuayRules {
+  frontGapM: number; // quay front to the HMC lane
+  laneGapM: number; // between the HMC lane, the truck lane, and the cover row
+  coverRowM: number; // width of the cover row (a cover lies turned: its length across the row)
+  coverGapM: number; // between two cover stacks along the row
+  coverStackMax: number; // covers in one stack
+  returnLaneM: number; // the road behind, trucks going back
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
@@ -906,7 +972,10 @@ export interface ContractPrices {
  * the UI in FullState).
  */
 export type BuildRules = Pick<RulesData, 'build' | 'berth' | 'yard' | 'road' | 'gate'> &
-  Pick<PricesData, 'buildCost'>;
+  Pick<PricesData, 'buildCost'> & {
+    /** Narrowest quay: all its lanes (shared/quayLanes.ts), from rules.json quay and equipment.json. */
+    quayMinWidthM: number;
+  };
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -990,8 +1059,63 @@ export interface EquipmentItem {
     spanRows?: number; // RTG: container rows between its legs
     speedKn?: number; // tugboat, sailing on its own
     bollardPullT?: number; // tugboat
+    deckHeightM?: number; // terminal truck: top of its chassis, where a container stands
   };
   footprint: { lengthM: number; widthM: number };
+  /** HMC: the parts of one half cycle (shares of 3600 / movesPerHour / 2, adding up to 1). */
+  cycle?: CraneCycle;
+  /** HMC: sizes of the procedural model (render/models/hmc.ts). */
+  modelSpec?: HmcModelSpec;
+}
+
+/**
+ * One half of a crane cycle (pick a load up, or put it down), as shares of
+ * its time: slew (turn and luff to above the spot, hook at travel height),
+ * lower (hook down), latch (twistlocks on or off), hoist (hook up again).
+ */
+export interface CraneCycle {
+  slew: number;
+  lower: number;
+  latch: number;
+  hoist: number;
+}
+
+/**
+ * Sizes of the HMC model (equipment.json modelSpec, render/models/hmc.ts),
+ * meters. Along = the crane's heading (+x), across = z, y up from the
+ * ground. The boom is outreachM - boom.pivotForwardM long, so at its
+ * lowest it reaches specs.outreachM.
+ */
+export interface HmcModelSpec {
+  undercarriage: {
+    lengthM: number;
+    widthM: number;
+    heightM: number; // top of the undercarriage (the slewing ring)
+    clearanceM: number; // ground to its underside
+    axles: number; // wheel lines along each side
+    wheelM: number; // wheel diameter
+  };
+  outrigger: { padM: number; beamM: number }; // pads at the corners of the footprint
+  superstructure: {
+    lengthM: number;
+    widthM: number;
+    heightM: number; // machinery house on the slewing ring
+    tailM: number; // from the slewing axis back to its rear (the counterweight)
+    counterweightM: number; // depth of the counterweight block at the rear
+  };
+  tower: { heightM: number; widthM: number; forwardM: number }; // its middle, forward of the axis (< 0: behind)
+  cabin: { lengthM: number; widthM: number; heightM: number; belowTopM: number };
+  boom: {
+    pivotForwardM: number; // boom foot, forward of the slewing axis
+    pivotHeightM: number;
+    depthM: number; // lattice depth at the foot
+    widthM: number;
+    tipDepthM: number; // depth at the tip
+    minLuffDeg: number;
+    maxLuffDeg: number;
+    minRopeM: number; // the hook stays at least this far below the boom tip
+  };
+  spreader: { heightM: number; headblockM: number; ropeRadiusM: number };
 }
 
 export interface EquipmentData {

@@ -19,7 +19,12 @@
 // center line), y = up from the keel. Heights need the model's sizes
 // (ShipModelSpec), so a class without a model has no heights.
 // No Three.js, no DOM: the sim and the render both use this.
-import { CONTAINER_HEIGHT_M, CONTAINER_LENGTH_M, CONTAINER_WIDTH_M } from './geometry';
+import {
+  CONTAINER_HEIGHT_M,
+  CONTAINER_LENGTH_M,
+  CONTAINER_WIDTH_M,
+  HIGH_CUBE_HEIGHT_M,
+} from './geometry';
 import type { ContainerSize, ShipClass, ShipStowage, StowZone } from './types';
 
 /** Length of one 40 ft bay plus the gap to the next, meters. */
@@ -119,14 +124,42 @@ export function hatchOpeningM(s: ShipStowage): { lengthM: number; widthM: number
   };
 }
 
+/** Room left between the covers of two neighbouring bays, meters. */
+const COVER_SEAM_M = 0.05;
+
 /**
  * Size of a hatch cover, meters: it rests on the coaming around the
- * opening, and is as wide as the deck stacks it carries.
+ * opening, and is as wide as the deck stacks it carries. Along the ship it
+ * overhangs the opening by the hatch margin, but never so far that it
+ * touches the cover of the next bay.
  */
 export function hatchCoverM(s: ShipStowage): { lengthM: number; widthM: number } {
   const open = hatchOpeningM(s);
   const deckW = s.deck.rows * rowPitchM(s) - s.rowGapM;
-  return { lengthM: open.lengthM + 2 * s.hatchMarginM, widthM: Math.max(open.widthM, deckW) };
+  const lengthM = Math.min(open.lengthM + 2 * s.hatchMarginM, bayPitchM(s) - COVER_SEAM_M);
+  return { lengthM, widthM: Math.max(open.widthM, deckW) };
+}
+
+/** Height of the top of a closed hatch cover above the keel (model y), or null without a model. */
+export function hatchTopY(cls: ShipClass): number | null {
+  const m = cls.model;
+  return m ? m.depthM + m.hatchCoamingM + m.hatchCoverM : null;
+}
+
+/**
+ * Height of a ship's highest point above its keel: a full deck stack of
+ * high cubes, the deckhouse with its mast, the funnel, or the fore mast.
+ * Without a model: three drafts (a rough stand-in).
+ */
+export function shipTopM(cls: ShipClass): number {
+  const m = cls.model;
+  if (!m) return cls.draftM * 3;
+  return Math.max(
+    m.depthM + m.hatchCoamingM + m.hatchCoverM + cls.stowage.deck.tiers * HIGH_CUBE_HEIGHT_M,
+    m.depthM + m.house.decks * m.house.deckHeightM + m.mast.heightM,
+    m.depthM + m.funnel.heightM,
+    m.depthM + m.forecastleHeightM + m.foreMast.heightM,
+  );
 }
 
 /** Height of the bottom of tier 1 in the hold, or of the first deck tier (model y). */

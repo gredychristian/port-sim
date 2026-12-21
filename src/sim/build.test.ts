@@ -177,7 +177,7 @@ describe('applyPlan', () => {
       center: { x: 2260, z: -1500 },
       rotation: Math.PI / 2,
       lengthM: 200,
-      widthM: 30,
+      widthM: 45,
     };
     const result = applyPlan(w, {
       items: [
@@ -188,7 +188,7 @@ describe('applyPlan', () => {
     expect(result).toEqual({ ok: true });
     expect(w.structures.map((s) => s.type)).toEqual(['trestle', 'quay']);
     expect(w.money).toBe(
-      1e12 - 260 * 10 * PRICES.buildCost.trestlePerM2 - 200 * 30 * PRICES.buildCost.quayPerM2,
+      1e12 - 260 * 10 * PRICES.buildCost.trestlePerM2 - 200 * 45 * PRICES.buildCost.quayPerM2,
     );
     // The quay alone, without its trestle, is rejected.
     const alone = applyPlan(world(1e12), { items: [{ key: 1, action: 'build', shape: quay }] });

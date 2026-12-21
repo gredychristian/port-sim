@@ -1,8 +1,10 @@
 // Build a Snapshot from World (docs/architecture.md section 5).
 import { type FleetView, type Snapshot } from '../shared/protocol';
+import { craneView } from './craneWork';
 import { equipmentItem } from './equipment';
 import { perfMovers } from './perf';
 import { contractsView } from './systems/contracts';
+import { isCrane } from './systems/cranes';
 import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
 import { financeView } from './systems/economy';
@@ -109,6 +111,7 @@ export function buildSnapshot(w: World): Snapshot {
     weather: weatherView(w),
     terminalUpgrades: terminalUpgradeViews(w),
     movers: movers(w),
+    cranes: w.units.filter(isCrane).map((u) => craneView(w, u)),
     ships: shipViews(w, shipWork(w)),
     containerChanges,
     structures,

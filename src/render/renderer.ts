@@ -71,10 +71,11 @@ export function createRenderer(container: HTMLElement): Renderer {
   scene.add(terrain.object);
 
   const movers = createMoverLayer();
-  const ships = createShipLayer();
+  // A hatch cover on a crane hangs under its spreader.
+  const ships = createShipLayer((id, out) => movers.spreaderMatrix(id, out));
   // Containers on trucks and cranes go where the movers hold them; those on board in the ship's group.
   const containers = createContainerLayer(
-    (id, out) => movers.carryMatrix(id, out),
+    (id, out, heightM) => movers.carryMatrix(id, out, heightM),
     ships.cargoHost,
   );
   const structures = createStructureLayer();
@@ -103,6 +104,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     terrain.setMap(full.map);
     setGround(full.map?.terrain ?? null);
     containers.reset(full);
+    movers.setEquipment(full.equipment);
     structures.setWorld(full.map, full.buildRules);
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
@@ -130,6 +132,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     if (s.pathWarnings || s.seaWarnings) showWarnings();
     movers.push(s.movers, performance.now());
+    movers.pushCranes(s.cranes, s.gameTime, s.speed, performance.now());
     ships.push(s.ships, performance.now());
     weather.setWeather(s.weather.state, s.weather.windMs);
   });
@@ -245,7 +248,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.update(dt);
       weather.update(dt, camera);
     }
-    movers.update(now);
+    movers.update(now, designOn ? design.camera : camera, designOn);
     ships.update(now, designOn ? design.camera : camera, designOn);
     containers.update(designOn ? design.camera : camera, designOn);
     renderer.render(scene, designOn ? design.camera : camera);

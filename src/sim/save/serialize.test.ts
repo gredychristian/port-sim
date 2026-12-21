@@ -11,7 +11,14 @@ import { isShipSlot } from '../../shared/shipStowage';
 import { bookExports, loadImports } from '../cargo';
 import { shipClassOf, spawnShip } from '../systems/ships';
 import { weatherSeed } from '../systems/weather';
-import { QUAY, addUnit, terminal } from '../testing/terminal';
+import {
+  QUAY,
+  addUnit,
+  berthedShip,
+  equippedTerminal,
+  runUntil,
+  terminal,
+} from '../testing/terminal';
 import { createWorld, type World } from '../world';
 import {
   SAVE_FORMAT,
@@ -1186,5 +1193,63 @@ describe('save version 19 -> 20 (hatch covers, task 34)', () => {
     a.loc = { ...b.loc };
     a.size = b.size;
     expect(() => loadWorld(JSON.stringify(save))).toThrow('bertumpuk');
+  });
+});
+
+describe('save version 20 -> 21 (crane motion, covers on the quay, task 35)', () => {
+  /** A crane lifting a cover off its hold, a container job waiting for it. */
+  function liftingCover(): { w: World; hmc: Unit } {
+    const { w, hmc } = equippedTerminal(2);
+    const ship = berthedShip(w, 80);
+    runUntil(
+      w,
+      () => ship.hatches!.some((h) => h.state === 'lifted') && hmc.motion !== undefined,
+      200_000,
+    );
+    return { w, hmc };
+  }
+
+  it('save -> load -> save gives the same JSON with a hook on its way and a cover on it', () => {
+    const { w, hmc } = liftingCover();
+    const json = saveWorld(w, SAVED_AT);
+    const loaded = loadWorld(json);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+    expect(loaded.units.find((u) => u.id === hmc.id)!.motion).toEqual(hmc.motion);
+    // And it goes on the same way.
+    for (let i = 0; i < 300; i++) {
+      stepWorld(w);
+      stepWorld(loaded);
+    }
+    expect(saveWorld(loaded, SAVED_AT)).toBe(saveWorld(w, SAVED_AT));
+  });
+
+  it('puts a cover on an old spreader back, and frees an HMC without a container job', () => {
+    const { w, hmc } = liftingCover();
+    const v20 = JSON.parse(saveWorld(w, SAVED_AT));
+    v20.version = 20;
+    const crane = v20.units.find((u: { id: number }) => u.id === hmc.id);
+    delete crane.motion;
+    delete crane.jobId;
+    crane.state = 'working';
+    const ship = v20.ships[0];
+    const p = ship.hatches.findIndex((h: { state: string }) => h.state === 'lifted');
+    // Version 20: a cover off its hold had its place on the quay, and a lift end time.
+    ship.hatches[p] = {
+      state: 'lifted',
+      craneId: hmc.id,
+      liftUntil: 99,
+      pos: { x: 1, z: 2 },
+      heading: 0,
+    };
+    const q = (p + 1) % ship.hatches.length;
+    ship.hatches[q] = { state: 'lifted', craneId: hmc.id, liftUntil: 99 }; // on its way back
+    const loaded = loadWorld(JSON.stringify(v20));
+    const hs = loaded.ships[0]!.hatches!;
+    expect(hs[p]).toEqual({ state: 'onQuay', pos: { x: 1, z: 2 }, heading: 0 });
+    expect(hs[q]).toEqual({ state: 'closed' });
+    expect(loaded.units.find((u) => u.id === hmc.id)!.state).toBe('idle');
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
   });
 });

@@ -2,12 +2,30 @@
 // berth point of a ship, and the approach point out at sea in front of it.
 // Used by the tugboats (systems/tugs.ts), the carriers (systems/
 // deliveries.ts), the cranes, and the sea routes (sim/sea.ts).
+//
+// Also the lanes of a quay (GDD 4.3, shared/quayLanes.ts): the HMCs stand
+// in the lane along the front, the trucks under them in the truck lane,
+// the hatch covers in the cover row behind (sim/hatches.ts).
 import { quayFront } from '../shared/berth';
+import { angleToDir } from '../shared/geometry';
+import { quayLanes, type QuayLanes } from '../shared/quayLanes';
 import type { GameMap, QuayShape, RulesData, ShipClass, Structure, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
+import { EQUIPMENT } from './equipment';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
+
+/** Widest footprint (across) of the equipment of a kind, meters. */
+function widestOf(kind: 'hmc' | 'terminalTruck'): number {
+  return Math.max(0, ...EQUIPMENT.filter((i) => i.kind === kind).map((i) => i.footprint.widthM));
+}
+
+/** The lanes of every quay: for the widest HMC and the widest terminal truck. */
+export const QUAY_LANES: QuayLanes = quayLanes(rules.quay, {
+  craneWidthM: widestOf('hmc'),
+  truckWidthM: widestOf('terminalTruck'),
+});
 
 export type Quay = Structure & QuayShape;
 
@@ -48,4 +66,20 @@ export function approachPoint(quay: Quay, map: GameMap, atM: number, cls: ShipCl
 export function quayOf(w: World, id: number | undefined): Quay | undefined {
   const s = w.structures.find((x) => x.id === id);
   return s?.type === 'quay' ? s : undefined;
+}
+
+/** Direction from the quay out to sea, across its front (without a map: its left side). */
+export function quayOut(w: World, quay: Quay): Vec2 {
+  return w.map ? quayFrame(quay, w.map).out : angleToDir(quay.rotation + Math.PI / 2);
+}
+
+/** A point of a quay: `along` meters from its middle along its length, `fromFrontM` in from its front. */
+export function quayPoint(w: World, quay: Quay, along: number, fromFrontM: number): Vec2 {
+  const out = quayOut(w, quay);
+  const d = angleToDir(quay.rotation);
+  const k = quay.widthM / 2 - fromFrontM;
+  return {
+    x: quay.center.x + d.x * along + out.x * k,
+    z: quay.center.z + d.z * along + out.z * k,
+  };
 }

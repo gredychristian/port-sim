@@ -6,6 +6,7 @@ import { isYardPlacementValid } from '../src/shared/geometry';
 import type { Container, ContainerLoc } from '../src/shared/types';
 import { stepWorld } from '../src/sim/clock';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
+import { liftS } from '../src/sim/rail';
 import { berthedShip, equippedTerminal, runUntil } from '../src/sim/testing/terminal';
 import type { World } from '../src/sim/world';
 
@@ -43,7 +44,9 @@ describe('import flow', () => {
     expect(hmc.state).toBe('working');
     runUntil(w, () => c!.loc.at === 'unit' && c!.loc.unitId === trucks[0]!.id);
     expect(w.jobs[0]!.stage).toBe('toYard');
-    expect(hmc.state).toBe('idle');
+    // It works on until its empty spreader is up again, then it is free.
+    expect(hmc.state).toBe('working');
+    runUntil(w, () => hmc.state === 'idle', liftS(hmc));
 
     // The ship is done: it asks for the tugboat and leaves.
     runUntil(w, () => ship.tugId !== undefined);

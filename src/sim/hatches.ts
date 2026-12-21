@@ -21,18 +21,28 @@
 // A cover move is crane work without a container: the crane takes it when
 // free (startHatchMoves, before it takes containers), moves along the quay
 // to the bay, and lifts the cover in two halves of its cycle, like a
-// container: closed -> lifted (on its spreader) -> onQuay, and back the
-// same way. Hatch.craneId marks the cover as taken from the start, so no
-// container is planned for that bay's hold or deck meanwhile. No random
-// numbers here.
+// container (systems/cranes.ts): closed -> lifted (on its spreader) ->
+// onQuay, and back the same way. Hatch.craneId marks the cover as taken
+// from the start, so no container is planned for that bay's hold or deck
+// meanwhile.
+//
+// On the quay the covers lie in the cover row (GDD 4.3, sim/quays.ts),
+// turned so their length lies across the row, in stacks of up to
+// rules.json quay.coverStackMax: a cover goes on top of the nearest stack
+// the crane reaches that has room, or, with none, in the nearest free place
+// beside them. Its place is kept from the moment a crane takes it off. A
+// stack is taken down from the top only: a cover with another on it stays
+// on the quay until that one is back on its hold. No random numbers here.
 import { angleToDir } from '../shared/geometry';
+import { maxHookRadiusM, minHookRadiusM } from '../shared/craneMotion';
 import { bay40Of, bay40X, hasStowage, hatchCoverM, isDeckTier } from '../shared/shipStowage';
+import { GROUND_M } from '../shared/terrain/heightmap';
 import type { ContainerSize, Hatch, RulesData, Ship, ShipClass, Unit, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
-import { addCraneTime } from './kpi';
-import { quayFrame, quayOf, type Quay } from './quays';
+import { hmcSpecOf, travelY } from './craneWork';
+import { QUAY_LANES, quayOf, quayPoint, type Quay } from './quays';
 import { shipClassOf } from './systems/ships';
-import { alongOf, freeUnit, liftS, moveToward, speedMs, stretchClear, stretchOf } from './rail';
+import { alongOf, halfLengthM, stretchClear, stretchOf } from './rail';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -156,32 +166,125 @@ export function bayCenter(ship: Ship, cls: ShipClass, p: number): Vec2 {
   return { x: ship.pos.x + d.x * k, z: ship.pos.z + d.z * k };
 }
 
-/** Direction from the quay out to sea, across its front. */
-function quayOut(w: World, quay: Quay): Vec2 {
-  return w.map ? quayFrame(quay, w.map).out : angleToDir(quay.rotation + Math.PI / 2);
+/** Where a cover lies (or will lie) on the quay: the middle of its stack, its heading, its level. */
+export interface CoverSpot {
+  pos: Vec2;
+  heading: number;
+  level: number;
+}
+
+/** A cover with a place on a quay: on it, on its way there, or kept for it. */
+interface QuayCover {
+  ship: Ship;
+  p: number;
+  along: number; // its middle, along the quay
+  halfM: number; // half of its length along the quay (the cover's width)
+  level: number;
+}
+
+/** The covers that have a place on a quay now. */
+function quayCovers(w: World, quay: Quay): QuayCover[] {
+  const out: QuayCover[] = [];
+  for (const ship of w.ships) {
+    if (ship.berthId !== quay.id || !ship.hatches) continue;
+    const cls = shipClassOf(ship.classId);
+    if (!cls) continue;
+    const halfM = hatchCoverM(cls.stowage).widthM / 2;
+    ship.hatches.forEach((h, p) => {
+      if (!h.pos) return;
+      out.push({ ship, p, along: alongOf(quay, h.pos), halfM, level: h.level ?? 0 });
+    });
+  }
+  return out;
+}
+
+/** Two places along a quay that are the same stack. */
+const SAME_STACK_M = 0.5;
+
+/**
+ * A place in the cover row of a ship's quay for the cover of 40 ft bay p,
+ * which `crane` takes off standing level with the bay: on top of the
+ * nearest stack of the same covers with room, else the nearest free place
+ * in the row. Places are on a grid along the quay, one cover width and
+ * rules.json quay.coverGapM apart; only those the crane reaches with its
+ * hook at travel height. null = the row has no room it reaches.
+ */
+export function quayCoverSpot(w: World, ship: Ship, p: number, crane: Unit): CoverSpot | null {
+  const cls = shipClassOf(ship.classId);
+  const quay = quayOf(w, ship.berthId);
+  const hmc = hmcSpecOf(crane);
+  if (!cls || !quay || !hmc) return null;
+  const cover = hatchCoverM(cls.stowage);
+  if (cover.lengthM > rules.quay.coverRowM) return null; // the row is too narrow for it
+  const gap = rules.quay.coverGapM;
+  const pitch = cover.widthM + gap;
+  const count = Math.floor((quay.lengthM - gap) / pitch);
+  if (count < 1) return null;
+  const covers = quayCovers(w, quay);
+  // Where the crane stands to take the cover off, and how far its hook reaches.
+  const from = alongOf(quay, craneAt(w, quay, crane, bayCenter(ship, cls, p)));
+  const across = QUAY_LANES.coverM - QUAY_LANES.craneM;
+  const hookHeight = travelY(w, quay.id) - GROUND_M;
+  const reach = maxHookRadiusM(hmc.spec, hmc.outreachM, hookHeight);
+  const near = minHookRadiusM(hmc.spec, hmc.outreachM);
+  let best: { along: number; level: number; d: number; stack: boolean } | null = null;
+  for (let k = 0; k < count; k++) {
+    const along = -quay.lengthM / 2 + gap + cover.widthM / 2 + k * pitch;
+    const d = Math.abs(along - from);
+    const r = Math.hypot(d, across);
+    if (r > reach || r < near) continue;
+    let level = 0;
+    let free = true;
+    for (const o of covers) {
+      if (Math.abs(o.along - along) < SAME_STACK_M && o.halfM === cover.widthM / 2) {
+        if (o.ship.classId !== ship.classId) free = false; // another size: not on top of it
+        level = Math.max(level, o.level + 1);
+      } else if (Math.abs(o.along - along) < o.halfM + cover.widthM / 2 + gap - 1e-6) {
+        free = false; // a cover lying across this place
+      }
+    }
+    if (!free || level >= rules.quay.coverStackMax) continue;
+    const stack = level > 0;
+    // A stack with room first (the covers go up), then the nearest.
+    const better = !best || (stack && !best.stack) || (stack === best.stack && d < best.d - 1e-9);
+    if (better) best = { along, level, d, stack };
+  }
+  if (!best) return null;
+  return {
+    pos: quayPoint(w, quay, best.along, QUAY_LANES.coverM),
+    heading: quay.rotation + Math.PI / 2, // its length across the row
+    level: best.level,
+  };
 }
 
 /**
- * Where the cover of 40 ft bay p is put down on the quay: level with its
- * bay, just inside the quay front (rules.json ships.hatchQuayGapM), turned
- * like the ship. A cover is shorter than a bay's pitch, so the covers of
- * neighbouring bays never lie on each other.
+ * True when nothing lies on the cover of 40 ft bay p on the quay (and no
+ * cover is on its way onto it): it may be taken back to its hold.
  */
-export function hatchQuaySpot(
-  w: World,
-  ship: Ship,
-  cls: ShipClass,
-  p: number,
-): { pos: Vec2; heading: number } {
-  const c = bayCenter(ship, cls, p);
+export function coverOnTop(w: World, ship: Ship, p: number): boolean {
+  const h = ship.hatches?.[p];
   const quay = quayOf(w, ship.berthId);
-  const out = quay ? quayOut(w, quay) : angleToDir(ship.heading + Math.PI / 2);
-  const back =
-    cls.beamM / 2 +
-    rules.ships.berthGapM +
-    hatchCoverM(cls.stowage).widthM / 2 +
-    rules.ships.hatchQuayGapM;
-  return { pos: { x: c.x - out.x * back, z: c.z - out.z * back }, heading: ship.heading };
+  if (!h?.pos || !quay) return true;
+  const along = alongOf(quay, h.pos);
+  const level = h.level ?? 0;
+  return quayCovers(w, quay).every(
+    (o) =>
+      (o.ship === ship && o.p === p) ||
+      Math.abs(o.along - along) >= SAME_STACK_M ||
+      o.level < level,
+  );
+}
+
+/** Where an HMC works at a point: level with it on the quay, in the HMC lane. */
+export function craneAt(w: World, quay: Quay, crane: Unit, at: Vec2): Vec2 {
+  const room = Math.max(0, quay.lengthM / 2 - halfLengthM(crane));
+  const along = Math.max(-room, Math.min(room, alongOf(quay, at)));
+  return quayPoint(w, quay, along, craneLaneM(quay));
+}
+
+/** The HMC lane of a quay, from its front (inside the quay, even an old narrow one). */
+export function craneLaneM(quay: Quay): number {
+  return Math.min(QUAY_LANES.craneM, quay.widthM / 2);
 }
 
 /** The cover a crane is moving, if any, with its ship and bay. */
@@ -217,95 +320,82 @@ export interface CraneSeat {
 /**
  * The cover moves of the berthed ships of a quay, and which one a free
  * crane takes: the nearest along the quay whose way is clear of the other
- * cranes. True when it took one (the crane is working from now on).
+ * cranes, and that can be done now (a cover taken off needs a place on the
+ * quay, kept for it from now on; one put back must be on top of its
+ * stack). True when it took one (the crane is working from now on).
  */
 export function takeHatchMove(
+  w: World,
   seat: CraneSeat,
   ships: readonly Ship[],
   wanted: (ship: Ship) => { p: number; op: 'open' | 'close' }[],
 ): boolean {
   const { crane, quay } = seat;
   const from = alongOf(quay, crane.pos);
-  let best: { hatch: Hatch; d: number } | null = null;
+  const options: { ship: Ship; p: number; op: 'open' | 'close'; d: number }[] = [];
   for (const ship of ships) {
     const cls = shipClassOf(ship.classId);
     if (!cls || !ship.hatches) continue;
-    for (const { p } of wanted(ship)) {
+    for (const { p, op } of wanted(ship)) {
       const to = seat.alongAt(bayCenter(ship, cls, p));
-      const d = Math.abs(to - from);
-      if (best && d >= best.d) continue;
       if (!stretchClear(stretchOf(crane, from, to), seat.others, rules.jobs.unitGapM)) continue;
-      best = { hatch: ship.hatches[p]!, d };
+      options.push({ ship, p, op, d: Math.abs(to - from) });
     }
   }
-  if (!best) return false;
-  best.hatch.craneId = crane.id;
-  crane.state = 'working';
-  return true;
+  options.sort((a, b) => a.d - b.d);
+  for (const { ship, p, op } of options) {
+    const h = ship.hatches![p]!;
+    if (op === 'close' && !coverOnTop(w, ship, p)) continue;
+    const spot =
+      op === 'open'
+        ? quayCoverSpot(w, ship, p, crane)
+        : h.pos && { pos: h.pos, heading: h.heading ?? 0, level: h.level ?? 0 };
+    if (!spot) continue; // no room on the quay it reaches
+    // A new object, its fields in the order of the type (a save loads back to the same JSON).
+    ship.hatches![p] = {
+      state: h.state,
+      craneId: crane.id,
+      move: op,
+      pos: spot.pos,
+      heading: spot.heading,
+      level: spot.level,
+    };
+    crane.state = 'working';
+    return true;
+  }
+  return false;
 }
 
-/**
- * One step of a cover move by its crane: along the quay to the bay, then
- * the two halves of the lift. `goal` = where the crane stands for the bay.
- * When the wind stops the cranes, only a lift under way and a cover on the
- * spreader go on (it is put down); nothing new starts.
- */
-export function hatchStep(
-  w: World,
-  ship: Ship,
-  cls: ShipClass,
-  p: number,
-  crane: Unit,
-  goal: Vec2,
-  dt: number,
-  stopped: boolean,
-): void {
-  const h = ship.hatches![p]!;
-  if (stopped && h.liftUntil === undefined && h.state !== 'lifted') return;
-  addCraneTime(w, ship.id, crane.id, dt);
-  if (!moveToward(crane, goal, speedMs(crane) * dt)) return;
-  if (h.liftUntil === undefined) {
-    h.liftUntil = w.gameTime + liftS(crane);
-    w.events.push({ type: 'craneMove', unitId: crane.id });
-    return;
-  }
-  if (w.gameTime < h.liftUntil) return;
-  delete h.liftUntil;
-  finishHalf(w, ship, cls, p, h);
-  if (h.craneId === undefined) freeUnit(crane);
-}
-
-/**
- * The end of one half of a cover lift. A cover lifted off the quay keeps
- * its place there (pos) until it is on its hold again; one lifted off the
- * hold has none yet: that is how a lifted cover knows where it goes.
- */
-function finishHalf(w: World, ship: Ship, cls: ShipClass, p: number, h: Hatch): void {
-  if (h.state === 'closed' || h.state === 'onQuay') {
-    h.state = 'lifted';
-    return;
-  }
-  if (h.pos) {
-    // Back on its hold.
+/** The cover is down at the end of a move: on the quay (open) or on its hold (close). */
+export function coverDown(h: Hatch): void {
+  if (h.move === 'open') {
+    h.state = 'onQuay';
+  } else {
     h.state = 'closed';
     delete h.pos;
     delete h.heading;
-  } else {
-    const spot = hatchQuaySpot(w, ship, cls, p);
-    h.state = 'onQuay';
-    h.pos = spot.pos;
-    h.heading = spot.heading;
+    delete h.level;
   }
   delete h.craneId;
+  delete h.move;
 }
 
 /**
  * A cover whose crane is gone (sold, or a save from before): the move is
- * finished at once, so no cover hangs in the air.
+ * ended at once, so no cover hangs in the air. One not lifted yet stays
+ * where it is; one on the spreader goes where it was going.
  */
-export function finishOrphanMove(w: World, ship: Ship, cls: ShipClass, p: number): void {
+export function finishOrphanMove(ship: Ship, p: number): void {
   const h = ship.hatches![p]!;
-  delete h.liftUntil;
-  if (h.state === 'lifted') finishHalf(w, ship, cls, p, h);
+  if (h.state === 'lifted') {
+    coverDown(h);
+    return;
+  }
+  if (h.state === 'closed') {
+    delete h.pos;
+    delete h.heading;
+    delete h.level;
+  }
   delete h.craneId;
+  delete h.move;
 }

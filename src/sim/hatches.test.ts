@@ -1,11 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { bay40Of, isDeckTier } from '../shared/shipStowage';
-import type { Ship } from '../shared/types';
+import type { Hatch, Ship } from '../shared/types';
+import rules from '../data/rules.json';
 import { bookExports, shipsAtWork } from './cargo';
-import { hatchMoveWanted, type BayLoads, type ExportPlan } from './hatches';
+import {
+  coverOnTop,
+  hatchMoveWanted,
+  quayCoverSpot,
+  type BayLoads,
+  type ExportPlan,
+} from './hatches';
 import { loadWorld, saveWorld } from './save/serialize';
 import { shipClassOf } from './systems/ships';
-import { berthedShip, exportTerminal, fetchShip, incomingShip, runUntil } from './testing/terminal';
+import { QUAY_LANES } from './quays';
+import {
+  QUAY,
+  berthedShip,
+  exportTerminal,
+  fetchShip,
+  incomingShip,
+  runUntil,
+} from './testing/terminal';
 import type { World } from './world';
 
 /** Where each container on board a ship is: "hold:p" or "deck:p" by container id. */
@@ -122,7 +137,74 @@ describe('hatch covers', () => {
     expect(events).toContain('lifted');
     expect(events.at(-1)).toBe('closed');
     expect(ship.hatches![5]!.pos).toBeUndefined();
-    expect(hmc.state).toBe('idle');
+    runUntil(w, () => hmc.state === 'idle', 100); // its hook goes up again
+  });
+
+  it('stacks the covers in the cover row of the quay, takes them back top first, and counts no move for them', () => {
+    const { w } = exportTerminal(3);
+    const ship = incomingShip(w, 80);
+    fetchShip(w, ship);
+    const total = zones(w, ship).size;
+    let prev: Hatch[] = ship.hatches!.map((h) => ({ ...h }));
+    runUntil(
+      w,
+      () => {
+        const hs = ship.hatches!;
+        hs.forEach((h, p) => {
+          if (h.state === 'onQuay') {
+            // In the cover row, behind the truck lane, at most coverStackMax high.
+            const fromFront = QUAY.center.x + QUAY.widthM / 2 - h.pos!.x;
+            expect(fromFront).toBeCloseTo(QUAY_LANES.coverM, 6);
+            expect(h.level!).toBeLessThan(rules.quay.coverStackMax);
+          }
+          // Off the quay again: nothing of this stack was above it.
+          const was = prev[p]!;
+          if (was.state === 'onQuay' && h.state !== 'onQuay') {
+            for (const o of prev) {
+              if (o === was || o.state !== 'onQuay') continue;
+              if (Math.abs(o.pos!.z - was.pos!.z) < 0.5) expect(o.level!).toBeLessThan(was.level!);
+            }
+          }
+        });
+        prev = hs.map((h) => ({ ...h }));
+        return ship.tugId !== undefined;
+      },
+      600_000,
+    );
+    // The KPI: one move per container, none for the covers.
+    const visit = ship.tally!; // the tugboat is coming: the visit's count is final
+    expect(visit.discharged).toBe(total);
+    expect(visit.cranes.reduce((n, c) => n + c.moves, 0)).toBe(total);
+  }, 30_000);
+
+  it('puts a cover on top of a stack with room, then beside it; only the top one comes off', () => {
+    const { w, hmc } = exportTerminal(1);
+    const ship = berthedShip(w, 0);
+    const hs = ship.hatches!;
+    const put = (p: number) => {
+      const spot = quayCoverSpot(w, ship, p, hmc)!;
+      hs[p] = { state: 'onQuay', pos: spot.pos, heading: spot.heading, level: spot.level };
+      return spot;
+    };
+    const first = put(2);
+    expect(first.level).toBe(0);
+    const levels = [first.level];
+    for (const p of [3, 4]) {
+      const s = put(p);
+      expect(s.pos).toEqual(first.pos); // on the same stack
+      levels.push(s.level);
+    }
+    expect(levels).toEqual([0, 1, 2]);
+    // The stack is full (coverStackMax 3): the next lies beside it.
+    const beside = put(5);
+    expect(beside.level).toBe(0);
+    expect(beside.pos).not.toEqual(first.pos);
+    expect(Math.abs(beside.pos.x - first.pos.x)).toBeLessThan(1e-6); // the same row
+    // Last on, first off.
+    expect(coverOnTop(w, ship, 4)).toBe(true);
+    expect(coverOnTop(w, ship, 3)).toBe(false);
+    expect(coverOnTop(w, ship, 2)).toBe(false);
+    expect(coverOnTop(w, ship, 5)).toBe(true);
   });
 
   it('keeps the covers and the places on board through save and load', () => {

@@ -1,75 +1,95 @@
-// System: harbour mobile cranes (HMC) at work (GDD 3.5 and 3.7, Tasks 18
-// and 19).
+// System: harbour mobile cranes (HMC) at work (GDD 3.5 and 3.7, Tasks 18,
+// 19, 34, and 35).
 //
-// An HMC posted to a quay unloads the ships berthed there. The job queue
+// An HMC posted to a quay stands in the quay's HMC lane (GDD 4.3,
+// sim/quays.ts) and unloads the ships berthed there. The job queue
 // (systems/jobs.ts) gives it a container on top of a stack on board,
 // together with a terminal truck. Then the crane:
-// 1. moves along the quay (straight, off the road, at specs.maxSpeedKmh)
+// 1. moves along the quay (straight, in its lane, at specs.maxSpeedKmh)
 //    until it is level with the container's bay;
-// 2. lifts the container off the ship (half a cycle of
-//    specs.movesPerHour) and holds it until the truck stands under it;
-// 3. puts it on the truck (the other half). The truck drives to the yard
-//    (stage toYard) and the crane is free for the next container.
+// 2. picks the container up: it swings the hook over it, lowers it onto
+//    the container (into the hold, down to its tier, when it is there),
+//    locks on (the container is on the spreader from now on), and hoists
+//    it up (half a cycle of specs.movesPerHour, sim/craneWork.ts);
+// 3. puts it on the truck: it swings over the truck lane beside it and
+//    waits there until the truck stands under it, lowers the container
+//    onto the truck's chassis, lets go (the truck drives to the yard), and
+//    hoists the empty spreader up again (the other half).
 //
 // Loading (Task 19): the job queue gives each crane a few load jobs at a
 // time (rules.json jobs.loadsPerCrane), each with its place on board
 // (toShip) and a terminal truck that fetches the container from the yard.
 // A free crane takes the first of its jobs whose truck stands under the
 // crane (lowest job id); with none there yet, it moves to the bay of its
-// first job and waits. Then it lifts the container off the truck (the
-// truck is free again), and puts it on board on top of its stack.
+// first job and waits. Then it picks the container off the truck (the
+// truck is free once the hook is up), swings over its place on board (and
+// waits there while the place does not take it yet), and puts it on top
+// of its stack.
 //
 // Hatch covers (Task 34, sim/hatches.ts): a free crane first takes a cover
 // move its ships need (the job queue hands them out before containers),
-// and a load is put on board only when its hold is open or its deck's
+// with the same two halves: off its hold onto the quay's cover row, or
+// back. A load is put on board only when its hold is open or its deck's
 // cover is on. The time spent on covers counts as crane work (KPI), the
 // cover moves are not container moves.
 //
-// Each move and the time a crane works for a ship count toward the KPI
+// The crane is free again once its hook is up after the last half. Each
+// move and the time a crane works for a ship count toward the KPI
 // (sim/kpi.ts). Cranes on one quay keep their distance and never pass each
 // other (sim/rail.ts). No random numbers here.
 //
 // Wind over the safe limit (systems/weather.ts, rules.json weather
-// craneMaxWindMs): a crane finishes the lift under way and puts down a
-// container it holds, but starts nothing else and does not move along the
-// quay until the wind drops. That time is not counted as crane work (KPI).
+// craneMaxWindMs): a crane finishes the motion under way and puts down a
+// load it holds, but starts nothing else and does not move along the quay
+// until the wind drops. That time is not counted as crane work (KPI).
 //
 // Runs after the job queue, before the vehicles drive (docs/architecture.md section 6).
 import { angleToDir } from '../../shared/geometry';
-import type { Container, ContainerSize, Job, Unit, Vec2 } from '../../shared/types';
+import type {
+  Container,
+  ContainerSize,
+  Job,
+  Ship,
+  ShipClass,
+  Unit,
+  Vec2,
+} from '../../shared/types';
 import { bay40Of, slotX } from '../../shared/shipStowage';
 import { moveContainer, topTierOf } from '../cargo';
+import {
+  continueHalf,
+  coverOnHoldTarget,
+  coverOnQuayTarget,
+  halfDone,
+  hookBusy,
+  latchNow,
+  shipPickTarget,
+  shipPlaceTarget,
+  startHalf,
+  truckTarget,
+  type HookTarget,
+} from '../craneWork';
 import { equipmentItem } from '../equipment';
 import {
   bayCenter,
+  coverDown,
+  craneAt,
   deckOpen,
   finishOrphanMove,
   hatchOfCrane,
-  hatchStep,
   holdOpen,
 } from '../hatches';
 import { addCraneTime, countMove } from '../kpi';
+import { QUAY_LANES, quayPoint } from '../quays';
 import { earnStevedoring } from './economy';
-import {
-  alongOf,
-  atAlong,
-  freeUnit,
-  halfLengthM,
-  lift,
-  liftS,
-  moveToward,
-  speedMs,
-  stretchOf,
-  takeUnit,
-  type Stretch,
-} from '../rail';
+import { alongOf, freeUnit, moveToward, speedMs, stretchOf, takeUnit, type Stretch } from '../rail';
 import type { World } from '../world';
 import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
-import { quayFrame, quayOf, type Quay } from './tugs';
+import { quayOf, type Quay } from './tugs';
 import { cranesStopped } from './weather';
 
-/** Room between a crane and the truck it serves, meters. */
+/** Room kept between a truck and the ends of the quay, meters. */
 const TRUCK_GAP_M = 1;
 
 export function isCrane(u: Unit): boolean {
@@ -118,11 +138,9 @@ function loadPoint(w: World, job: Job): Vec2 | null {
   return shipBayPoint(w, job.shipId, job.toShip.bay, c.size);
 }
 
-/** Where a crane stands to work at a point: level with it on the quay, keeping its place across. */
-export function cranePoint(quay: Quay, crane: Unit, at: Vec2): Vec2 {
-  const room = Math.max(0, quay.lengthM / 2 - halfLengthM(crane));
-  const along = Math.max(-room, Math.min(room, alongOf(quay, at)));
-  return atAlong(quay, crane.pos, along);
+/** Where a crane stands to work at a point: level with it on the quay, in the HMC lane. */
+export function cranePoint(w: World, quay: Quay, crane: Unit, at: Vec2): Vec2 {
+  return craneAt(w, quay, crane, at);
 }
 
 /** Where the crane of a job goes: level with the container's bay; null = nowhere (no ship). */
@@ -133,13 +151,13 @@ export function craneGoal(w: World, crane: Unit, job: Job): Vec2 | null {
   if (job.kind === 'load') {
     // Level with its place on board; it stays there while it lifts.
     const p = loadPoint(w, job);
-    return p ? cranePoint(quay, crane, p) : null;
+    return p ? cranePoint(w, quay, crane, p) : null;
   }
-  if (job.liftUntil === undefined && c.loc.at === 'ship') {
+  if (c.loc.at === 'ship') {
     const p = bayPoint(w, c);
-    return p ? cranePoint(quay, crane, p) : null;
+    return p ? cranePoint(w, quay, crane, p) : null;
   }
-  return { ...crane.pos }; // lifting or holding: it stays
+  return { ...crane.pos }; // holding it: it stays
 }
 
 /** Where a crane moving a hatch cover stands: level with the cover's bay. */
@@ -148,7 +166,7 @@ function hatchGoal(w: World, crane: Unit): Vec2 | null {
   const move = hatchOfCrane(w, crane);
   const cls = move && shipClassOf(move.ship.classId);
   if (!quay || !move || !cls) return null;
-  return cranePoint(quay, crane, bayCenter(move.ship, cls, move.p));
+  return cranePoint(w, quay, crane, bayCenter(move.ship, cls, move.p));
 }
 
 /**
@@ -179,15 +197,15 @@ export function craneStretch(w: World, quay: Quay, crane: Unit): Stretch {
   if (goal) at.push(alongOf(quay, goal));
   for (const j of loadsOf(w, crane)) {
     const p = loadPoint(w, j);
-    if (p) at.push(alongOf(quay, cranePoint(quay, crane, p)));
+    if (p) at.push(alongOf(quay, cranePoint(w, quay, crane, p)));
   }
   return stretchOf(crane, Math.min(...at), Math.max(...at));
 }
 
 /**
- * Where a truck stands under a crane: beside it on the land side of the
- * quay, kept inside the quay. Heading = the quay's. `at` = where the crane
- * stands (or will stand) to serve it.
+ * Where a truck stands under a crane: in the truck lane of the quay, level
+ * with the crane, kept inside the quay. Heading = the quay's. `at` = where
+ * the crane stands (or will stand) to serve it.
  */
 export function truckSpotAt(
   w: World,
@@ -196,29 +214,18 @@ export function truckSpotAt(
   truck: Unit,
   at: Vec2 = crane.pos,
 ): Vec2 {
-  const out = w.map ? quayFrame(quay, w.map).out : angleToDir(quay.rotation + Math.PI / 2);
-  const craneW = equipmentItem(crane.equipmentId)?.footprint.widthM ?? 0;
   const t = equipmentItem(truck.equipmentId)?.footprint ?? { lengthM: 0, widthM: 0 };
-  const back = craneW / 2 + TRUCK_GAP_M + t.widthM / 2;
-  const p = { x: at.x - out.x * back, z: at.z - out.z * back };
-  // Inside the quay: along by the truck's length, across by its width.
-  const left = angleToDir(quay.rotation + Math.PI / 2);
   const roomA = Math.max(0, quay.lengthM / 2 - t.lengthM / 2 - TRUCK_GAP_M);
-  const roomC = Math.max(0, quay.widthM / 2 - t.widthM / 2 - TRUCK_GAP_M);
-  const a = Math.max(-roomA, Math.min(roomA, alongOf(quay, p)));
-  const c = (p.x - quay.center.x) * left.x + (p.z - quay.center.z) * left.z;
-  const cc = Math.max(-roomC, Math.min(roomC, c));
-  const along = angleToDir(quay.rotation);
-  return {
-    x: quay.center.x + along.x * a + left.x * cc,
-    z: quay.center.z + along.z * a + left.z * cc,
-  };
+  const along = Math.max(-roomA, Math.min(roomA, alongOf(quay, at)));
+  // An old quay narrower than its lanes: the truck still stands on it.
+  const lane = Math.min(QUAY_LANES.truckM, quay.widthM - t.widthM / 2 - TRUCK_GAP_M);
+  return quayPoint(w, quay, along, lane);
 }
 
 /** Where the truck of a load job stands at the quay: under the crane at its place on board. */
 export function loadTruckSpot(w: World, quay: Quay, crane: Unit, truck: Unit, job: Job): Vec2 {
   const p = loadPoint(w, job);
-  return truckSpotAt(w, quay, crane, truck, p ? cranePoint(quay, crane, p) : crane.pos);
+  return truckSpotAt(w, quay, crane, truck, p ? cranePoint(w, quay, crane, p) : crane.pos);
 }
 
 /**
@@ -244,7 +251,13 @@ function takeLoads(w: World, dt: number): void {
 /** One step of the crane system. */
 export function cranes(w: World, dt: number): void {
   const stopped = cranesStopped(w);
-  hatchMoves(w, dt, stopped);
+  const counted = new Set<number>(); // cranes whose work time this step is counted
+  const work = (shipId: number | undefined, crane: Unit) => {
+    if (counted.has(crane.id)) return;
+    counted.add(crane.id);
+    addCraneTime(w, shipId, crane.id, dt);
+  };
+  hatchMoves(w, dt, stopped, work);
   if (!stopped) takeLoads(w, dt);
   let done: Job[] | null = null;
   for (const job of w.jobs) {
@@ -254,40 +267,142 @@ export function cranes(w: World, dt: number): void {
     if (!crane || !c) continue;
     if (crane.jobId !== job.id) continue; // a load waiting for its turn
     const holding = c.loc.at === 'unit' && c.loc.unitId === crane.id;
-    if (stopped && job.liftUntil === undefined && !holding) continue; // stands still in the wind
-    addCraneTime(w, job.shipId, crane.id, dt);
-    const goal = craneGoal(w, crane, job);
-    if (!goal || !moveToward(crane, goal, speedMs(crane) * dt)) continue;
-    const half = liftS(crane);
+    if (stopped && !holding && !hookBusy(w, crane)) continue; // stands still in the wind
+    work(job.shipId, crane);
     if (job.kind === 'load') {
-      if (loadStep(w, job, crane, c, half)) (done ??= []).push(job);
-      continue;
-    }
-    if (c.loc.at === 'ship') {
-      if (lift(w, job, crane, half)) moveContainer(w, c, { at: 'unit', unitId: crane.id });
-      continue;
-    }
-    // Holding it: put it down once the truck stands under the crane.
-    if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id) continue;
-    if (!job.truckParked || job.truckId === undefined) continue;
-    if (lift(w, job, crane, half)) {
-      moveContainer(w, c, { at: 'unit', unitId: job.truckId });
-      freeUnit(crane);
-      countMove(w, job.shipId, crane.id, 'discharge');
-      earnStevedoring(w, c);
-      delete job.craneId;
-      delete job.truckParked;
-      job.stage = 'toYard';
+      if (loadStep(w, job, crane, c, dt)) (done ??= []).push(job);
+    } else {
+      dischargeStep(w, job, crane, c, dt);
     }
   }
   if (done) {
     const gone = done;
     w.jobs = w.jobs.filter((j) => !gone.includes(j));
   }
+  // A crane whose load is down works until its hook is up again; then it is free.
+  for (const crane of w.units) {
+    if (!isCrane(crane) || crane.state !== 'working' || crane.jobId !== undefined) continue;
+    if (hatchOfCrane(w, crane)) continue;
+    if (hookBusy(w, crane)) work(crane.motion?.shipId, crane);
+    else freeUnit(crane);
+  }
+}
+
+/**
+ * Moves the crane to its spot for a job (only while its hook is still).
+ * True once it stands there.
+ */
+function goTo(crane: Unit, goal: Vec2 | null, dt: number): boolean {
+  return goal !== null && moveToward(crane, goal, speedMs(crane) * dt);
+}
+
+/**
+ * One step of a discharge at the crane: down onto the container on board,
+ * up with it, over the truck lane, down onto the truck once it stands
+ * there, and up again.
+ */
+function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number): void {
+  const quay = crane.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
+  const truck = w.units.find((u) => u.id === job.truckId);
+  if (latchNow(w, crane)) {
+    if (c.loc.at === 'ship') {
+      moveContainer(w, c, { at: 'unit', unitId: crane.id }); // on the spreader
+    } else if (truck) {
+      moveContainer(w, c, { at: 'unit', unitId: truck.id }); // on the truck: it may go
+      countMove(w, job.shipId, crane.id, 'discharge');
+      earnStevedoring(w, c);
+      delete job.craneId;
+      delete job.truckParked;
+      delete crane.jobId; // working until its hook is up
+      job.stage = 'toYard';
+      return;
+    }
+  }
+  if (hookBusy(w, crane)) return;
+  const ship = w.ships.find((s) => s.id === job.shipId);
+  if (c.loc.at === 'ship') {
+    if (!ship || !goTo(crane, craneGoal(w, crane, job), dt)) return;
+    const target = shipPickTarget(w, ship, c);
+    if (target) startHalf(w, crane, 'pick', target, opts(job, c.size));
+    return;
+  }
+  if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !truck || !quay) return;
+  const target = truckTarget(truck, truckSpotAt(w, quay, crane, truck), quay.rotation, c);
+  placeHalf(w, crane, target, job.truckParked === true, opts(job, c.size));
+}
+
+/**
+ * The put-down half of a load the crane holds: swing over the target
+ * (and wait there while `ready` is false), then down, let go, and up.
+ */
+function placeHalf(
+  w: World,
+  crane: Unit,
+  target: HookTarget,
+  ready: boolean,
+  o: ReturnType<typeof opts>,
+): void {
+  const m = crane.motion;
+  if (m?.half === 'place' && m.waiting) {
+    if (ready) continueHalf(w, crane, target);
+    return;
+  }
+  // The pick half is over (or a save from before had none): swing over the spot.
+  if (m?.half !== 'place') startHalf(w, crane, 'place', target, { ...o, wait: !ready });
+}
+
+/** The options of a half cycle for a job's container. */
+function opts(job: Job, size: ContainerSize) {
+  return { wait: false, shipId: job.shipId, spreader: size };
+}
+
+/**
+ * One step of a load at the crane, which stands at its place: off the
+ * truck (the truck is free once the hook is up), then on board. True when
+ * it is on board.
+ */
+function loadStep(w: World, job: Job, crane: Unit, c: Container, dt: number): boolean {
+  const ship = w.ships.find((s) => s.id === job.shipId);
+  const truck = w.units.find((u) => u.id === job.truckId);
+  const holding = c.loc.at === 'unit' && c.loc.unitId === crane.id;
+  if (latchNow(w, crane)) {
+    if (!holding && truck && c.loc.at === 'unit' && c.loc.unitId === truck.id) {
+      moveContainer(w, c, { at: 'unit', unitId: crane.id }); // on the spreader
+    } else if (holding && ship && job.toShip) {
+      const { bay, row } = job.toShip;
+      const tier = topTierOf(w, ship, job.toShip);
+      moveContainer(w, c, { at: 'ship', shipId: ship.id, bay, row, tier });
+      countMove(w, job.shipId, crane.id, 'load');
+      earnStevedoring(w, c);
+      delete crane.jobId; // working until its hook is up
+      return true;
+    }
+  }
+  if (hookBusy(w, crane)) return false;
+  if (truck && c.loc.at === 'unit' && c.loc.unitId === truck.id) {
+    if (!goTo(crane, craneGoal(w, crane, job), dt)) return false;
+    startHalf(w, crane, 'pick', truckTarget(truck, truck.pos, truck.heading, c), opts(job, c.size));
+    return false;
+  }
+  if (!holding || !ship || !job.toShip) return false;
+  // The hook is up with it: the truck is free again.
+  if (truck) {
+    freeUnit(truck);
+    delete job.truckId;
+    delete job.truckParked;
+  }
+  const target = shipPlaceTarget(w, ship, c, job.toShip);
+  if (target) placeHalf(w, crane, target, loadPlaceOpen(w, job), opts(job, c.size));
+  return false;
 }
 
 /** One step of each hatch cover move under way (sim/hatches.ts). */
-function hatchMoves(w: World, dt: number, stopped: boolean): void {
+function hatchMoves(
+  w: World,
+  dt: number,
+  stopped: boolean,
+  work: (shipId: number | undefined, crane: Unit) => void,
+): void {
   for (const ship of w.ships) {
     const hs = ship.hatches;
     if (!hs) continue;
@@ -298,40 +413,61 @@ function hatchMoves(w: World, dt: number, stopped: boolean): void {
       const crane = w.units.find((u) => u.id === craneId);
       const goal = crane && hatchGoal(w, crane);
       if (!crane || !goal) {
-        finishOrphanMove(w, ship, cls, p);
-        if (crane?.state === 'working' && crane.jobId === undefined) freeUnit(crane);
+        finishOrphanMove(ship, p);
+        if (crane?.state === 'working' && crane.jobId === undefined && !hookBusy(w, crane)) {
+          freeUnit(crane);
+        }
         continue;
       }
-      hatchStep(w, ship, cls, p, crane, goal, dt, stopped);
+      const h = hs[p]!;
+      if (stopped && h.state !== 'lifted' && !hookBusy(w, crane)) continue; // still in the wind
+      work(ship.id, crane);
+      coverStep(w, ship, cls, p, crane, goal, dt);
     }
   }
 }
 
 /**
- * One step of a load at the crane, which stands at its place: off the
- * truck (the truck is free again), then on board. True when it is on board.
+ * One step of a cover move by its crane: along the quay to the bay, then
+ * the two halves: off its hold (or the quay), and onto the quay (or its
+ * hold). `goal` = where the crane stands for the bay.
  */
-function loadStep(w: World, job: Job, crane: Unit, c: Container, half: number): boolean {
-  if (c.loc.at === 'unit' && c.loc.unitId === job.truckId) {
-    if (lift(w, job, crane, half)) {
-      moveContainer(w, c, { at: 'unit', unitId: crane.id });
-      freeUnit(w.units.find((u) => u.id === job.truckId));
-      delete job.truckId;
-      delete job.truckParked;
+function coverStep(
+  w: World,
+  ship: Ship,
+  cls: ShipClass,
+  p: number,
+  crane: Unit,
+  goal: Vec2,
+  dt: number,
+): void {
+  const h = ship.hatches![p]!;
+  if (latchNow(w, crane)) {
+    if (h.state !== 'lifted') {
+      h.state = 'lifted'; // on the spreader
+    } else {
+      coverDown(h); // the crane works until its hook is up
+      return;
     }
-    return false;
   }
-  if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !job.toShip) return false;
-  // Holds it until its place takes it (the planning keeps covers still while loads go their way).
-  if (job.liftUntil === undefined && !loadPlaceOpen(w, job)) return false;
-  if (!lift(w, job, crane, half)) return false;
-  const ship = w.ships.find((s) => s.id === job.shipId);
-  if (!ship) return false;
-  const { bay, row } = job.toShip;
-  const tier = topTierOf(w, ship, job.toShip);
-  moveContainer(w, c, { at: 'ship', shipId: ship.id, bay, row, tier });
-  freeUnit(crane);
-  countMove(w, job.shipId, crane.id, 'load');
-  earnStevedoring(w, c);
-  return true;
+  if (hookBusy(w, crane)) return;
+  const onHold = coverOnHoldTarget(ship, cls, bayCenter(ship, cls, p));
+  const spot =
+    h.pos && h.heading !== undefined
+      ? { pos: h.pos, heading: h.heading, level: h.level ?? 0 }
+      : null;
+  const onQuay = spot ? coverOnQuayTarget(cls, spot) : null;
+  const o = { wait: false, shipId: ship.id, spreader: 40 as const };
+  if (h.state !== 'lifted') {
+    const from = h.move === 'close' ? onQuay : onHold;
+    if (!from || !goTo(crane, goal, dt)) return;
+    startHalf(w, crane, 'pick', from, o);
+    return;
+  }
+  const to = h.move === 'close' ? onHold : onQuay;
+  if (!to) {
+    coverDown(h); // no place kept (a save from before): it goes back on its hold
+    return;
+  }
+  if (!halfDone(w, crane, 'place')) startHalf(w, crane, 'place', to, o);
 }

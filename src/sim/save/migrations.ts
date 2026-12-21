@@ -171,7 +171,64 @@ export const migrations: Record<number, Migration> = {
   // and a load's place on board says hold or deck. The feeder class is
   // feeder-1000 now, with its slots in a hold and on deck: see stowOldSave.
   19: (s) => ({ ...stowOldSave(s), version: 20 }),
+  // Version 21 (Task 35, the HMC and its hook): an HMC keeps its hook
+  // motion (units[].motion), and a cover on the quay its stack level; the
+  // lift timers of the cranes (liftUntil of quay jobs and of covers) are
+  // gone. See hookOldSave.
+  20: (s) => ({ ...hookOldSave(s), version: 21 }),
 };
+
+/**
+ * Version 20 -> 21: crane lifts under way start again from where the load
+ * is. A cover on a crane's spreader goes back where it came from (onto
+ * the quay at its place, or onto its hold), and a crane that was coming
+ * for a cover lets it be: the job queue hands the move out again. An HMC
+ * left working without a container job is free.
+ */
+function hookOldSave(s: RawSave): RawSave {
+  const out: RawSave = { ...s };
+  const jobs = rawList(s.jobs);
+  if (jobs) {
+    out.jobs = jobs.map((j) => {
+      if (j.stage !== 'quay' || j.liftUntil === undefined) return j;
+      const rest = { ...j };
+      delete rest.liftUntil;
+      return rest;
+    });
+  }
+  const ships = rawList(s.ships);
+  if (ships) {
+    out.ships = ships.map((x) => {
+      const hatches = rawList(x.hatches);
+      if (!hatches) return x;
+      return {
+        ...x,
+        hatches: hatches.map((h) => {
+          const rest = { ...h };
+          delete rest.liftUntil;
+          delete rest.craneId;
+          if (rest.state === 'lifted') rest.state = rest.pos ? 'onQuay' : 'closed';
+          if (rest.state === 'closed') {
+            delete rest.pos;
+            delete rest.heading;
+          }
+          return rest;
+        }),
+      };
+    });
+  }
+  const units = rawList(s.units);
+  if (units) {
+    out.units = units.map((u) =>
+      equipmentItem(String(u.equipmentId))?.kind === 'hmc' &&
+      u.state === 'working' &&
+      u.jobId === undefined
+        ? { ...u, state: 'idle' }
+        : u,
+    );
+  }
+  return out;
+}
 
 /** Ship classes renamed since: old id -> new id. */
 export const RENAMED_CLASSES: Readonly<Record<string, string>> = { 'feeder-1700': 'feeder-1000' };

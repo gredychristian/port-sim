@@ -1,5 +1,5 @@
 {
-  "version": 21,
+  "version": 22,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -20,8 +20,15 @@
     "maxAnchorWaitH": 24,
     "anchorSpacingM": 400,
     "berthGapM": 2,
-    "approachOffsetM": 400,
-    "hatchQuayGapM": 1
+    "approachOffsetM": 400
+  },
+  "quay": {
+    "frontGapM": 1,
+    "laneGapM": 1,
+    "coverRowM": 14,
+    "coverGapM": 1,
+    "coverStackMax": 3,
+    "returnLaneM": 6
   },
   "tugs": { "baseSpacingM": 50, "towGapM": 5 },
   "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 2 },
@@ -45,7 +52,7 @@
     "slaBerthBaseH": 6,
     "slaBerthPerTeuH": 0.1
   },
-  "jobs": { "unitGapM": 4, "retryS": 30, "loadsPerCrane": 2 },
+  "jobs": { "unitGapM": 4, "retryS": 30, "hookClearanceM": 2, "loadsPerCrane": 2 },
   "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 },
   "maintenance": {
     "wearPerHour": 0.006,

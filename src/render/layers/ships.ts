@@ -3,11 +3,12 @@
 // A class with a model spec in ships.json (the feeder) is drawn with
 // models/feederShip.ts: the hull, the holds, the deckhouse, and a hatch
 // cover per 40 ft bay as a moving part. The covers follow the sim's hatch
-// states (ShipView.hatches): closed on their coaming, lifted (for now
-// hanging over their bay at the height of a full deck stack, until the
-// HMC model holds it on its spreader, Task 35), or on the quay where the
-// sim put it down. Each ship picks LOD0 or LOD1 by its distance to the
-// camera (render/lod.ts); in the design view always LOD1.
+// states (ShipView.hatches): closed on their coaming, lifted (hanging
+// under the spreader of the HMC that carries it, Task 35; over its bay if
+// that crane is not drawn), or on the quay where the sim put it down, on
+// top of the covers under it in its stack (HatchView.level). Each ship
+// picks LOD0 or LOD1 by its distance to the camera (render/lod.ts); in
+// the design view always LOD1.
 //
 // A class without a model spec (the carrier) is a plain stand-in at the
 // real size of its class: a hull with a pointed bow, a cargo block, and a
@@ -151,7 +152,10 @@ function hatchKeyOf(s: ShipView): string {
   return s.hatches.map((h) => (h.state === 'closed' ? 'c' : 'o')).join('');
 }
 
-export function createShipLayer(): ShipLayer {
+/** Says where a crane's spreader is this frame (bottom middle, turned to its yaw): movers.spreaderMatrix. */
+export type SpreaderMatrix = (craneId: number, out: THREE.Matrix4) => boolean;
+
+export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipLayer {
   const group = new THREE.Group();
   group.name = 'ships';
 
@@ -245,21 +249,35 @@ export function createShipLayer(): ShipLayer {
     drawn.delete(id);
   };
 
-  /** Puts the covers where the sim says: on the hold, over it, or on the quay. */
+  const spreader = new THREE.Matrix4();
+  const spreaderPos = new THREE.Vector3();
+  const spreaderRot = new THREE.Quaternion();
+  const spreaderScale = new THREE.Vector3();
+
+  /** Puts the covers where the sim says: on the hold, on a crane's spreader, or on the quay. */
   const placeCovers = (d: DrawnShip, s: ShipView) => {
     if (d.model.kind !== 'detailed') return;
     const cls = d.model.cls;
+    const thick = cls.model?.hatchCoverM ?? 0; // the cover model's thickness
     d.covers.forEach((cover, p) => {
       const h = s.hatches[p];
       const closedAt = (d.model as Detailed).covers[p]!.position;
       if (h?.state === 'onQuay' && h.pos) {
         if (cover.parent !== group) group.add(cover);
-        cover.position.set(h.pos.x, LAND_HEIGHT_M, h.pos.z);
-        cover.rotation.y = h.heading ?? 0;
+        cover.position.set(h.pos.x, LAND_HEIGHT_M + h.level * thick, h.pos.z);
+        cover.rotation.set(0, h.heading ?? 0, 0);
+        return;
+      }
+      if (h?.state === 'lifted' && h.craneId !== null && spreaderOf(h.craneId, spreader)) {
+        // Under the spreader: the cover's top at its bottom.
+        spreader.decompose(spreaderPos, spreaderRot, spreaderScale);
+        if (cover.parent !== group) group.add(cover);
+        cover.position.set(spreaderPos.x, spreaderPos.y - thick, spreaderPos.z);
+        cover.quaternion.copy(spreaderRot);
         return;
       }
       if (cover.parent !== d.group) d.group.add(cover);
-      cover.rotation.y = 0;
+      cover.rotation.set(0, 0, 0);
       cover.position.copy(closedAt);
       if (h?.state === 'lifted') cover.position.y += cls.stowage.deck.tiers * CONTAINER_HEIGHT_M;
     });

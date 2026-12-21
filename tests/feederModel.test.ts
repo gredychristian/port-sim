@@ -137,6 +137,8 @@ describe('containers on board', () => {
       state: 'closed' as const,
       pos: null,
       heading: null,
+      level: 0,
+      craneId: null,
     }));
     shipLayer.push([shipView(closed)], 0);
     shipLayer.update(0, camera, false);
@@ -155,7 +157,7 @@ describe('containers on board', () => {
 
     // The cover of 40 ft bay 2 comes off: the hold container shows.
     const open = closed.map((h, p) =>
-      p === 2 ? { state: 'onQuay' as const, pos: { x: 900, z: -1980 }, heading: 0.4 } : h,
+      p === 2 ? { ...h, state: 'onQuay' as const, pos: { x: 900, z: -1980 }, heading: 0.4 } : h,
     );
     shipLayer.push([shipView(open)], 50);
     shipLayer.update(100, camera, false);

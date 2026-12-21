@@ -24,7 +24,7 @@ const quay = (z: number, lengthM: number): QuayShape => ({
   center: { x: 2000, z },
   rotation: NORTH,
   lengthM,
-  widthM: 30,
+  widthM: 45,
 });
 
 function seaWorld(): World {
@@ -201,8 +201,8 @@ describe('a visit with a tugboat', () => {
 
     runUntil(w, () => ship.state === 'berthed');
     expect(w.events.some((e) => e.type === 'shipBerthed' && e.shipId === ship.id)).toBe(true);
-    // Alongside the quay front (x 2015): half its beam plus the gap, facing along it.
-    expect(ship.pos.x).toBeCloseTo(2015 + FEEDER.beamM / 2 + rules.ships.berthGapM, 6);
+    // Alongside the quay front (x 2022.5): half its beam plus the gap, facing along it.
+    expect(ship.pos.x).toBeCloseTo(2022.5 + FEEDER.beamM / 2 + rules.ships.berthGapM, 6);
     expect(Math.abs(Math.cos(ship.heading))).toBeLessThan(1e-9);
     expect(ship.tugId).toBeUndefined();
     expect(t.tugTask).toBeUndefined();

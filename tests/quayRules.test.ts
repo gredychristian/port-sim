@@ -8,7 +8,7 @@ import { built } from '../src/shared/testing/built';
 
 const NORTH = Math.PI / 2;
 
-const quay = (x: number, z: number, lengthM = 200, widthM = 30): QuayShape => ({
+const quay = (x: number, z: number, lengthM = 200, widthM = 45): QuayShape => ({
   type: 'quay',
   center: { x, z },
   rotation: NORTH,
@@ -42,6 +42,15 @@ describe('quay and trestle rules', () => {
     expect(reasons([build(quay(2000, -1500))])).toEqual([]);
   });
 
+  it('rejects a quay narrower than its lanes: HMC, trucks, hatch covers, and the return road', () => {
+    const min = BUILD_RULES.quayMinWidthM;
+    expect(min).toBe(40);
+    expect(reasons([build(quay(2000, -1500, 200, min))])).toEqual([]);
+    expect(reasons([build(quay(2000, -1500, 200, min - 1))])).toEqual([
+      'Dermaga terlalu sempit: lebar paling sedikit 40 m (lajur HMC, lajur truk, baris tutup palka, dan jalan balik).',
+    ]);
+  });
+
   it('rejects a quay out at sea on its own', () => {
     expect(reasons([build(quay(2260, -1500))])).toEqual([
       'Dermaga harus menempel daratan atau tersambung ke trestle.',
@@ -49,7 +58,7 @@ describe('quay and trestle rules', () => {
   });
 
   it('accepts a quay at sea joined to a trestle from the land, even overlapping it', () => {
-    // Trestle x 1990..2250, quay x 2245..2275.
+    // Trestle x 1990..2250, quay x 2237.5..2282.5.
     expect(reasons([build(trestle(2120, -1500)), build(quay(2260, -1500))])).toEqual([]);
   });
 

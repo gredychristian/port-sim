@@ -195,28 +195,32 @@ function holds(c: Spec, near: boolean): THREE.BufferGeometry {
   const guides = new Surface(FEEDER.cellGuide);
   const D = m.depthM;
   const top = D + m.hatchCoamingM;
-  const ct = c.stowage.hatchMarginM; // the coaming the cover rests on
   const st = c.stowage;
+  // The coaming the cover rests on: across as thick as the hatch margin;
+  // along the ship no thicker than the cover's overhang, so neighbouring
+  // coamings never meet.
+  const ct = st.hatchMarginM;
+  const ca = Math.min(ct, (hatchCoverM(st).lengthM - hatchOpeningM(st).lengthM) / 2);
   for (const o of openings(c)) {
     const { x0, x1, hw } = o;
     // Coaming: outside walls and the rim on top.
-    s.box([x0 - ct, D, -hw - ct], [x1 + ct, top, hw + ct], ['py', 'ny']);
+    s.box([x0 - ca, D, -hw - ct], [x1 + ca, top, hw + ct], ['py', 'ny']);
     s.quad(
-      [x0 - ct, top, -hw - ct],
-      [x1 + ct, top, -hw - ct],
-      [x1 + ct, top, -hw],
-      [x0 - ct, top, -hw],
+      [x0 - ca, top, -hw - ct],
+      [x1 + ca, top, -hw - ct],
+      [x1 + ca, top, -hw],
+      [x0 - ca, top, -hw],
       [0, 1, 0],
     );
     s.quad(
-      [x0 - ct, top, hw],
-      [x1 + ct, top, hw],
-      [x1 + ct, top, hw + ct],
-      [x0 - ct, top, hw + ct],
+      [x0 - ca, top, hw],
+      [x1 + ca, top, hw],
+      [x1 + ca, top, hw + ct],
+      [x0 - ca, top, hw + ct],
       [0, 1, 0],
     );
-    s.quad([x0 - ct, top, -hw], [x0, top, -hw], [x0, top, hw], [x0 - ct, top, hw], [0, 1, 0]);
-    s.quad([x1, top, -hw], [x1 + ct, top, -hw], [x1 + ct, top, hw], [x1, top, hw], [0, 1, 0]);
+    s.quad([x0 - ca, top, -hw], [x0, top, -hw], [x0, top, hw], [x0 - ca, top, hw], [0, 1, 0]);
+    s.quad([x1, top, -hw], [x1 + ca, top, -hw], [x1 + ca, top, hw], [x1, top, hw], [0, 1, 0]);
     // Hold walls, facing in, from the floor to the coaming's top.
     const y0 = m.doubleBottomM;
     s.quad([x0, y0, -hw], [x1, y0, -hw], [x1, top, -hw], [x0, top, -hw], [0, 0, 1]);

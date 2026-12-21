@@ -34,7 +34,9 @@ import type {
 } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
 import { equipmentItem, isLandKind, moverKindOf } from '../equipment';
+import { craneLaneM } from '../hatches';
 import { goodGates } from '../nav/roadGraph';
+import { quayPoint } from '../quays';
 import type { World } from '../world';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
 
@@ -184,9 +186,23 @@ function destination(w: World, u: Unit): Destination | null {
   return area && node !== null ? { node, area } : null;
 }
 
+/**
+ * Where a unit parks in an area: an HMC on a quay in the quay's HMC lane
+ * (GDD 4.3), any other unit anywhere in the area.
+ */
+function parkArea(w: World, u: Unit, area: Structure): RectShape {
+  if (u.kind !== 'hmc' || area.type !== 'quay') return area;
+  return {
+    center: quayPoint(w, area, 0, craneLaneM(area)),
+    rotation: area.rotation,
+    lengthM: area.lengthM,
+    widthM: footprintOf(u).widthM + 2 * PARK_MARGIN_M,
+  };
+}
+
 /** The unit has arrived: it stands in the area, clear of the others. */
 function park(w: World, u: Unit, dest: Destination, from: Vec2): void {
-  u.pos = freeSpot(w, u, dest.area, from);
+  u.pos = freeSpot(w, u, parkArea(w, u, dest.area), from);
   u.heading = dest.area.rotation;
   if (u.state === 'delivering') w.events.push({ type: 'equipmentDelivered', unitId: u.id });
   u.state = 'idle';

@@ -36,13 +36,27 @@ function button(text: string, onClick: () => void): HTMLButtonElement {
   return b;
 }
 
+/** The LOD an object of a part belongs to: its nearest 'lod0' or 'lod1' (itself or above). */
+function lodOfObject(o: THREE.Object3D): Lod | null {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) {
+    if (p.name === 'lod0') return 0;
+    if (p.name === 'lod1') return 1;
+  }
+  return null;
+}
+
+/** The parts that are not inside another part: adding these adds them all. */
+function rootParts(entry: GalleryEntry): THREE.Object3D[] {
+  return Object.values(entry.lods.parts ?? {}).filter((p) => p.parent === null);
+}
+
 /** Triangles of a model in one LOD, its parts included when they are shown. */
 function trianglesWithParts(entry: GalleryEntry, lod: Lod): number {
   let n = triangleCount(lod === 0 ? entry.lods.lod0 : entry.lods.lod1);
   if (!entry.showParts) return n;
-  for (const part of Object.values(entry.lods.parts ?? {})) {
+  for (const part of rootParts(entry)) {
     part.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.name === `lod${lod}`) n += triangleCount(o.geometry);
+      if (o instanceof THREE.Mesh && lodOfObject(o) === lod) n += triangleCount(o.geometry);
     });
   }
   return n;
@@ -90,7 +104,11 @@ export function createGallery(
   // The copies of one model stand side by side across (z), centered on z = 0.
   const material = modelMaterial();
   const meshes: [THREE.InstancedMesh, THREE.InstancedMesh][] = [];
-  const partGroups: THREE.Object3D[] = []; // moving parts (hatch covers), each with lod0 and lod1 meshes
+  const partGroups: THREE.Object3D[] = []; // moving parts (hatch covers, crane parts), each with lod0 and lod1
+  const animations: {
+    animate: NonNullable<GalleryEntry['animate']>;
+    parts: Record<string, THREE.Object3D | undefined>;
+  }[] = [];
   const labelTexts: { entry: GalleryEntry; tris: HTMLElement }[] = [];
   let x = 0;
   const matrix = new THREE.Matrix4();
@@ -114,11 +132,21 @@ export function createGallery(
     ];
     meshes.push(pair);
     if (entry.showParts) {
-      for (const part of Object.values(entry.lods.parts ?? {})) {
+      const copies: THREE.Object3D[] = [];
+      for (const part of rootParts(entry)) {
         const copy = part.clone();
         copy.position.x += xc;
         scene.add(copy);
         partGroups.push(copy);
+        copies.push(copy);
+      }
+      if (entry.animate) {
+        // The parts of the copy by name (the nested ones were cloned with their root).
+        const parts: Record<string, THREE.Object3D | undefined> = {};
+        for (const name of Object.keys(entry.lods.parts ?? {})) {
+          parts[name] = copies.map((c) => c.getObjectByName(name)).find((o) => o !== undefined);
+        }
+        animations.push({ animate: entry.animate, parts });
       }
     }
 
@@ -199,7 +227,9 @@ export function createGallery(
       far.visible = lod === 1;
     }
     for (const g of partGroups) {
-      for (const child of g.children) child.visible = child.name === `lod${lod}`;
+      g.traverse((o) => {
+        if (o.name === 'lod0' || o.name === 'lod1') o.visible = o.name === `lod${lod}`;
+      });
     }
     lodButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === lod)));
     for (const { entry, tris } of labelTexts) {
@@ -236,7 +266,9 @@ export function createGallery(
   resize();
 
   let frameId = 0;
-  const frame = () => {
+  const startMs = performance.now();
+  const frame = (now: number) => {
+    for (const a of animations) a.animate(a.parts, (now - startMs) / 1000);
     controls.update();
     renderer.render(scene, camera);
     labels.render(scene, camera);

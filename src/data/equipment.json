@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -10,7 +10,39 @@
       "lifeYears": 25,
       "delivery": { "by": "sea", "leadDays": 2, "batch": 1 },
       "specs": { "movesPerHour": 25, "outreachM": 48, "maxLiftT": 124, "maxSpeedKmh": 5 },
-      "footprint": { "lengthM": 18, "widthM": 14 }
+      "footprint": { "lengthM": 18, "widthM": 14 },
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "modelSpec": {
+        "undercarriage": {
+          "lengthM": 14,
+          "widthM": 8,
+          "heightM": 3.4,
+          "clearanceM": 1.1,
+          "axles": 6,
+          "wheelM": 1.3
+        },
+        "outrigger": { "padM": 2, "beamM": 0.9 },
+        "superstructure": {
+          "lengthM": 12,
+          "widthM": 7.4,
+          "heightM": 4.2,
+          "tailM": 8,
+          "counterweightM": 2.4
+        },
+        "tower": { "heightM": 30, "widthM": 3.4, "forwardM": -0.4 },
+        "cabin": { "lengthM": 2.8, "widthM": 2.4, "heightM": 2.6, "belowTopM": 4 },
+        "boom": {
+          "pivotForwardM": 2.5,
+          "pivotHeightM": 9,
+          "depthM": 2.6,
+          "widthM": 2,
+          "tipDepthM": 1,
+          "minLuffDeg": 5,
+          "maxLuffDeg": 84,
+          "minRopeM": 4
+        },
+        "spreader": { "heightM": 0.9, "headblockM": 1.5, "ropeRadiusM": 0.05 }
+      }
     },
     {
       "id": "rtg-6-1",
@@ -48,7 +80,7 @@
       "refModel": "Terberg YT223",
       "lifeYears": 10,
       "delivery": { "by": "road", "leadDays": 0.5, "batch": 4 },
-      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
+      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30, "deckHeightM": 1.5 },
       "footprint": { "lengthM": 18, "widthM": 2.6 }
     },
     {

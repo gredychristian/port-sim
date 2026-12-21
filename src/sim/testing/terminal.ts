@@ -62,13 +62,17 @@ export const GATE: GateShape = {
   ...rules.gate,
 };
 
-/** On the east coast, running north-south; its front faces east. 300 m long. */
+/**
+ * On the east coast, running north-south; its front faces east. 300 m
+ * long, 45 m wide (room for all its lanes, GDD 4.3); its land side at
+ * x = 1985, where the main road ends.
+ */
 export const QUAY: QuayShape = {
   type: 'quay',
-  center: { x: 2000, z: -1000 },
+  center: { x: 2007.5, z: -1000 },
   rotation: Math.PI / 2,
   lengthM: 300,
-  widthM: 30,
+  widthM: 45,
 };
 
 /** South of the main road, touching it. */
