@@ -132,22 +132,27 @@ export function createGallery(
     ];
     meshes.push(pair);
     if (entry.showParts) {
-      const copies: THREE.Object3D[] = [];
-      for (const part of rootParts(entry)) {
-        const copy = part.clone();
-        copy.position.x += xc;
-        scene.add(copy);
-        partGroups.push(copy);
-        copies.push(copy);
-      }
-      if (entry.animate) {
-        // The parts of the copy by name (the nested ones were cloned with their root).
-        const parts: Record<string, THREE.Object3D | undefined> = {};
-        for (const name of Object.keys(entry.lods.parts ?? {})) {
-          parts[name] = copies.map((c) => c.getObjectByName(name)).find((o) => o !== undefined);
+      // Each copy gets its own parts, beside it.
+      entry.copies.forEach((_, i) => {
+        const zc = (i - (entry.copies.length - 1) / 2) * step;
+        const copies: THREE.Object3D[] = [];
+        for (const part of rootParts(entry)) {
+          const copy = part.clone();
+          copy.position.x += xc;
+          copy.position.z += zc;
+          scene.add(copy);
+          partGroups.push(copy);
+          copies.push(copy);
         }
-        animations.push({ animate: entry.animate, parts });
-      }
+        if (entry.animate) {
+          // The parts of the copy by name (the nested ones were cloned with their root).
+          const parts: Record<string, THREE.Object3D | undefined> = {};
+          for (const name of Object.keys(entry.lods.parts ?? {})) {
+            parts[name] = copies.map((c) => c.getObjectByName(name)).find((o) => o !== undefined);
+          }
+          animations.push({ animate: entry.animate, parts });
+        }
+      });
     }
 
     const label = document.createElement('div');

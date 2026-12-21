@@ -14,7 +14,9 @@
 //   culling (the bounding sphere of their instances).
 // - On a truck or held by a crane a container moves. These few are drawn
 //   in small meshes filled again every frame, at the spot the mover layer
-//   gives (carryMatrix), each in the LOD of its own distance.
+//   gives (carryMatrix), each in the LOD of its own distance. On a truck's
+//   chassis each stands at its place of shared/chassis.ts: a 40 ft or a
+//   lone 20 ft in the middle, two 20 ft at the ends of the 40 ft slot.
 // - On a ship (Task 34) they stand in their slot (bay, row, tier,
 //   shared/shipStowage.ts), drawn in pools like the yard's but inside the
 //   ship's group (ShipCargoHost.frameOf), so they sail with it without
@@ -29,6 +31,7 @@
 // pick() finds the container under the cursor; the selected one is drawn
 // in a highlight color (setHighlight).
 import * as THREE from 'three';
+import { chassisLoadOffsets, type ChassisLoad } from '../../shared/chassis';
 import type { ContainerChange, FullState } from '../../shared/protocol';
 import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
 import { bay40Of, isDeckTier, slotXZ, stowBaseY } from '../../shared/shipStowage';
@@ -49,8 +52,16 @@ const CELL_M = 64;
 const CELL_HEIGHT_M = 6 * CONTAINER_HEIGHT_M;
 const FIRST_CAPACITY = 64;
 
-/** Says where a mover holds a container heightM tall this frame (movers.carryMatrix). */
-export type CarryMatrix = (moverId: number, out: THREE.Matrix4, heightM: number) => boolean;
+/**
+ * Says where a mover holds a container heightM tall this frame, alongM
+ * along its length from the holder's spot (movers.carryMatrix).
+ */
+export type CarryMatrix = (
+  moverId: number,
+  out: THREE.Matrix4,
+  heightM: number,
+  alongM?: number,
+) => boolean;
 
 /** Two InstancedMesh, LOD0 and LOD1, that share one set of instances. Only one is visible. */
 class LodPool {
@@ -466,6 +477,7 @@ export function createContainerLayer(
 
   const camPos = new THREE.Vector3();
   const carryScale = new THREE.Vector3();
+  const byHolder = new Map<number, ChassisLoad[]>(); // carried containers per truck or crane, this frame
 
   return {
     object: group,
@@ -560,17 +572,29 @@ export function createContainerLayer(
 
       if (!moving) return;
       for (const size of SIZES) for (const b of moving[size]) b.begin();
+      byHolder.clear();
       for (const id of carried) {
         const c = containers.get(id);
         if (!c) continue;
         const holder =
           c.loc.at === 'unit' ? c.loc.unitId : c.loc.at === 'gateTruck' ? c.loc.truckId : null;
-        const heightM = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
-        if (holder === null || !carryMatrix(holder, matrix, heightM)) continue; // its truck is not drawn
-        matrix.scale(carryScale.set(1, heightScale(c), 1));
-        pos.setFromMatrixPosition(matrix);
-        const lod: Lod = !designView && pos.distanceTo(camPos) < LOD0_MAX_DISTANCE_M ? 0 : 1;
-        moving[c.size][lod].add(id, matrix, colorOf(c));
+        if (holder === null) continue;
+        const loads = byHolder.get(holder);
+        if (loads) loads.push({ id, size: c.size });
+        else byHolder.set(holder, [{ id, size: c.size }]);
+      }
+      for (const [holder, loads] of byHolder) {
+        const offsets = loads.length > 1 ? chassisLoadOffsets(loads) : null;
+        for (const { id } of loads) {
+          const c = containers.get(id)!;
+          const heightM = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
+          const alongM = offsets?.get(id) ?? 0;
+          if (!carryMatrix(holder, matrix, heightM, alongM)) continue; // its truck is not drawn
+          matrix.scale(carryScale.set(1, heightScale(c), 1));
+          pos.setFromMatrixPosition(matrix);
+          const lod: Lod = !designView && pos.distanceTo(camPos) < LOD0_MAX_DISTANCE_M ? 0 : 1;
+          moving[c.size][lod].add(id, matrix, colorOf(c));
+        }
       }
       for (const size of SIZES) for (const b of moving[size]) b.end();
     },

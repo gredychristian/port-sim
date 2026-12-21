@@ -24,16 +24,24 @@
 // carried load (container or hatch cover) hangs under the spreader
 // (carryMatrix, spreaderMatrix). Without an HMC model in the equipment
 // data, the plain stand-in boxes are drawn instead.
+//
+// Trucks (Task 36), the terminal's and the cargo owners', are the
+// detailed model (models/truck.ts), drawn with instancing by
+// layers/trucks.ts: the tractor bends about the kingpin in a turn, the
+// front wheels steer, the wheels roll. The containers on a truck stand on
+// its chassis deck (carryMatrix with the offset of shared/chassis.ts).
+// Without a truck model in the data, the stand-in boxes are drawn.
 import * as THREE from 'three';
 import { poseAt } from '../../shared/craneMotion';
 import { MOVER_STRIDE, MoverKind, type CraneView } from '../../shared/protocol';
 import { CONTAINER_WIDTH_M } from '../../shared/geometry';
 import { TIME_SCALE } from '../../shared/time';
-import type { CraneKey, EquipmentItem } from '../../shared/types';
+import type { CraneKey, EquipmentItem, GateTruckRules } from '../../shared/types';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildHmcModel, hasHmcModel, poseHmc, type HmcItem } from '../models/hmc';
 import { LAND_HEIGHT_M } from './terrain';
+import { createTruckDrawer, type TruckModelInput } from './trucks';
 import { MOVER } from '../palette';
 
 // Sizes from equipment.json footprints (render may not import data/).
@@ -95,8 +103,11 @@ interface Frame {
 
 export interface MoverLayer {
   object: THREE.Object3D;
-  /** The equipment catalog (full state): the HMC model and the truck deck height. */
-  setEquipment(items: EquipmentItem[]): void;
+  /**
+   * The equipment catalog and the cargo owners' trucks (full state): the
+   * HMC model, the truck models, and their deck heights.
+   */
+  setEquipment(items: EquipmentItem[], gateTrucks?: GateTruckRules): void;
   push(movers: Float32Array, timeMs: number): void; // a new snapshot arrived
   /** The cranes of the same snapshot, with its game time and speed. */
   pushCranes(cranes: CraneView[], gameTime: number, speed: number, timeMs: number): void;
@@ -105,10 +116,12 @@ export interface MoverLayer {
   pick(raycaster: THREE.Raycaster): number | null; // id of the nearest object hit
   /**
    * Sets out to where object id holds a container heightM tall this frame
-   * (bottom middle, turned with the object or the spreader). False if the
-   * object is not drawn or does not carry containers. Valid after update().
+   * (bottom middle, turned with the object or the spreader), moved alongM
+   * along the container's length (a truck: its place on the chassis,
+   * shared/chassis.ts). False if the object is not drawn or does not carry
+   * containers. Valid after update().
    */
-  carryMatrix(id: number, out: THREE.Matrix4, heightM: number): boolean;
+  carryMatrix(id: number, out: THREE.Matrix4, heightM: number, alongM?: number): boolean;
   /** Sets out to the bottom middle of crane id's spreader, turned to its yaw. False if not drawn. */
   spreaderMatrix(id: number, out: THREE.Matrix4): boolean;
 }
@@ -249,6 +262,7 @@ export function createMoverLayer(): MoverLayer {
   const group = new THREE.Group();
   group.name = 'movers';
   for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
+  const trucks = createTruckDrawer(group); // the detailed trucks (setEquipment)
 
   // The detailed HMC (setEquipment), and the cranes drawn with it.
   let hmc: { item: HmcItem; lods: ModelLods } | null = null;
@@ -387,14 +401,28 @@ export function createMoverLayer(): MoverLayer {
   return {
     object: group,
 
-    setEquipment(items) {
+    setEquipment(items, gateTrucks) {
       for (const id of [...cranes.keys()]) dropCrane(id);
       const item = items.find(hasHmcModel);
       hmc = item ? { item, lods: buildHmcModel(item) } : null;
       // The truck stand-in with its deck at the catalog's height.
-      const deck =
-        items.find((i) => i.kind === 'terminalTruck')?.specs.deckHeightM ?? DEFAULT_TRUCK_DECK_M;
+      const terminal = items.find((i) => i.kind === 'terminalTruck');
+      const deck = terminal?.specs.deckHeightM ?? DEFAULT_TRUCK_DECK_M;
       CARRY[MoverKind.truck] = { forwardM: 0, upM: deck, yaw: 0 };
+      if (gateTrucks) CARRY[MoverKind.externalTruck]!.upM = gateTrucks.deckHeightM;
+      // The detailed trucks.
+      const models: TruckModelInput[] = [];
+      if (terminal?.truckModel) {
+        models.push({ kind: MoverKind.truck, spec: terminal.truckModel, deckM: deck });
+      }
+      if (gateTrucks?.truckModel) {
+        models.push({
+          kind: MoverKind.externalTruck,
+          spec: gateTrucks.truckModel,
+          deckM: gateTrucks.deckHeightM,
+        });
+      }
+      trucks.setModels(models);
       for (const k of kinds.values()) {
         for (const p of k.parts) {
           group.remove(p.mesh);
@@ -431,8 +459,9 @@ export function createMoverLayer(): MoverLayer {
         counts.set(data[o + 1]!, (counts.get(data[o + 1]!) ?? 0) + 1);
       }
       for (const [kind, k] of kinds) {
-        // HMCs with the detailed model are drawn one by one (update).
-        k.count = kind === MoverKind.hmc && hmc ? 0 : (counts.get(kind) ?? 0);
+        // HMCs with the detailed model are drawn one by one (update), trucks by their drawer.
+        const own = (kind === MoverKind.hmc && hmc) || trucks.has(kind);
+        k.count = own ? 0 : (counts.get(kind) ?? 0);
         for (const p of k.parts) {
           if (k.count > p.mesh.instanceMatrix.count) {
             // More objects than room: replace the mesh with a bigger one.
@@ -452,6 +481,7 @@ export function createMoverLayer(): MoverLayer {
       hooks.clear();
       camera?.getWorldPosition(camPos);
       const craneT = craneClock(nowMs);
+      trucks.begin(camera ? camPos : null, designView ?? false);
       // t goes 0 -> 1 over one snapshot interval after cur arrived.
       const interval = prev ? Math.max(1, cur.timeMs - prev.timeMs) : 1;
       const t = prev ? Math.min(1, Math.max(0, (nowMs - cur.timeMs) / interval)) : 1;
@@ -482,6 +512,10 @@ export function createMoverLayer(): MoverLayer {
           drawCrane(d[o]!, x, z, heading, craneT, camera, designView);
           continue;
         }
+        if (trucks.has(d[o + 1]!)) {
+          trucks.add(d[o]!, d[o + 1]!, x, z, heading);
+          continue;
+        }
         pos.set(x, k.baseY, z);
         rot.setFromAxisAngle(up, heading);
         matrix.compose(pos, rot, one);
@@ -490,6 +524,7 @@ export function createMoverLayer(): MoverLayer {
         k.ids[i] = d[o]!;
         for (const part of k.parts) part.mesh.setMatrixAt(i, matrix);
       }
+      trucks.end();
       for (const [id, c] of cranes) if (c.seen !== frameNo) dropCrane(id);
       for (const k of kinds.values()) {
         k.ids.length = k.count;
@@ -516,6 +551,8 @@ export function createMoverLayer(): MoverLayer {
         const [hit] = raycaster.intersectObject(c.root, true);
         if (hit && (!best || hit.distance < best.distance)) best = { id, distance: hit.distance };
       }
+      const truck = trucks.pick(raycaster);
+      if (truck && (!best || truck.distance < best.distance)) best = truck;
       return best?.id ?? null;
     },
 
@@ -527,7 +564,8 @@ export function createMoverLayer(): MoverLayer {
       return true;
     },
 
-    carryMatrix(id, out, heightM) {
+    carryMatrix(id, out, heightM, alongM = 0) {
+      if (trucks.carryMatrix(id, out, alongM)) return true;
       const h = hooks.get(id);
       if (h) {
         // Under the spreader: the container's top at the spreader's bottom.
@@ -542,13 +580,14 @@ export function createMoverLayer(): MoverLayer {
       const k = kinds.get(kind);
       if (!spot || !k) return false;
       const heading = poses[at + 2]!;
+      const yaw = heading + spot.yaw;
       // The model's +x turned by heading points to (cos, -sin) on the ground.
       carryPos.set(
-        poses[at]! + Math.cos(heading) * spot.forwardM,
+        poses[at]! + Math.cos(heading) * spot.forwardM + Math.cos(yaw) * alongM,
         k.baseY + spot.upM,
-        poses[at + 1]! - Math.sin(heading) * spot.forwardM,
+        poses[at + 1]! - Math.sin(heading) * spot.forwardM - Math.sin(yaw) * alongM,
       );
-      carryRot.setFromAxisAngle(up, heading + spot.yaw);
+      carryRot.setFromAxisAngle(up, yaw);
       out.compose(carryPos, carryRot, one);
       return true;
     },

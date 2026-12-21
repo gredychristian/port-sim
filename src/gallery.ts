@@ -4,17 +4,25 @@
 // in the game the same data comes from the sim in the full state.
 import containersJson from './data/containers.json';
 import equipmentJson from './data/equipment.json';
+import rulesJson from './data/rules.json';
 import linesJson from './data/shipping-lines.json';
 import shipsJson from './data/ships.json';
 import { createGallery } from './render/gallery';
 import { galleryEntries } from './render/models';
-import type { ContainerSpec, EquipmentData, ShippingLinesData, ShipsData } from './shared/types';
+import type {
+  ContainerSpec,
+  EquipmentData,
+  RulesData,
+  ShippingLinesData,
+  ShipsData,
+} from './shared/types';
 import './ui/theme.css';
 
 const container: ContainerSpec = containersJson;
 const lines: ShippingLinesData = linesJson;
 const ships: ShipsData = shipsJson;
 const equipment = equipmentJson as EquipmentData;
+const rules: RulesData = rulesJson;
 
 const scene = document.getElementById('scene');
 const root = document.getElementById('root');
@@ -28,5 +36,6 @@ createGallery(
     lines: lines.lines,
     ships: ships.classes,
     equipment: equipment.items,
+    gateTrucks: rules.gateTrucks,
   }),
 );

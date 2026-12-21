@@ -115,6 +115,44 @@ export const HMC = {
   headblock: 0x5d6670,
 } as const;
 
+/**
+ * The detailed trucks (models/truck.ts, layers/trucks.ts). The cab and
+ * hood are white in the model and take an instance color: the terminal's
+ * own faded orange for its trucks, one of the dull colors of `external`
+ * for the cargo owners' trucks (picked by truck id). The rest are vertex
+ * colors: a dark frame and chassis, black tyres, grey rims, an aluminium
+ * fuel tank, dark windows, muted lamps.
+ */
+export const TRUCK = {
+  terminal: 0xc09a5b, // faded orange, like the terminal's other equipment
+  external: [
+    0xd6d4cc, // off-white
+    0x5f6f80, // dull blue
+    0x7c4c44, // dull red
+    0x5c6854, // dull green
+    0xb3a88f, // beige
+    0x6d7176, // grey
+    0x86704f, // ochre brown
+  ],
+  paint: 0xffffff, // takes the instance color as it is
+  roof: 0xe9e9e9, // the same paint a little darker
+  frame: 0x33373b,
+  bumper: 0x44484c,
+  grille: 0x26292c,
+  window: 0x2a3036,
+  lamp: 0xd6d2c2,
+  tailLamp: 0x7a3c35,
+  tyre: 0x262829,
+  rim: 0x8a8e92,
+  tank: 0xa7abae, // aluminium
+  exhaust: 0x3a3d40,
+  fifthWheel: 0x2d3034,
+  chassis: 0x4b5055,
+  chassisDark: 0x363a3e,
+  twistlock: 0x8f8a7e,
+  mudflap: 0x222425,
+} as const;
+
 /** Ships (layers/ships.ts): the plain stand-in of a class without a detailed model. */
 export const SHIP = {
   hull: 0x4e3532, // dark red-brown

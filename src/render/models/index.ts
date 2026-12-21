@@ -2,13 +2,23 @@
 // render/gallery.ts). A new model file adds its entries here, with the
 // data it is built from added to ModelSpecs (src/gallery.ts reads it from
 // src/data/, which render/ may not import).
-import type * as THREE from 'three';
-import type { ContainerSpec, EquipmentItem, ShipClass, ShippingLine } from '../../shared/types';
-import { CONTAINER_FALLBACK, NO_TINT } from '../palette';
+import * as THREE from 'three';
+import { chassisLoadOffsets } from '../../shared/chassis';
+import type {
+  ContainerSize,
+  ContainerSpec,
+  EquipmentItem,
+  GateTruckRules,
+  ShipClass,
+  ShippingLine,
+  TruckModelSpec,
+} from '../../shared/types';
+import { CONTAINER_FALLBACK, NO_TINT, TRUCK } from '../palette';
 import type { ModelLods } from './build';
 import { buildContainerModel } from './container';
 import { buildFeederShipModel, feederHeightM, hasShipModel } from './feederShip';
 import { buildHmcModel, hasHmcModel, hmcHeightM, poseHmc } from './hmc';
+import { buildTruckModel, setWheelTurn } from './truck';
 
 /** The data the models are built from. */
 export interface ModelSpecs {
@@ -16,6 +26,7 @@ export interface ModelSpecs {
   lines: ShippingLine[]; // shipping-lines.json: container colors
   ships: ShipClass[]; // ships.json classes: those with a model spec get a model
   equipment: EquipmentItem[]; // equipment.json: the items with a model spec get a model
+  gateTrucks: GateTruckRules; // rules.json: the cargo owners' truck model
 }
 
 /** One model in the gallery, drawn once or a few times side by side. */
@@ -31,11 +42,93 @@ export interface GalleryEntry {
   animate?: (parts: Record<string, THREE.Object3D | undefined>, timeS: number) => void;
 }
 
+/**
+ * A truck in the gallery: the paint in the copies' colors, the other
+ * pieces and the wheels as parts, and the containers of `loads` on the
+ * chassis where the game puts them (shared/chassis.ts). The wheels roll
+ * and the front ones steer, slowly.
+ */
+function truckEntry(
+  name: string,
+  spec: TruckModelSpec,
+  deckM: number,
+  colors: readonly number[],
+  loads: ContainerSize[],
+  containers: Record<ContainerSize, ModelLods>,
+  containerSpec: ContainerSpec,
+  lineColor: string | number,
+): GalleryEntry {
+  const lods = buildTruckModel(spec, deckM);
+  const l = lods.layout;
+  if (loads.length > 0) {
+    const material = new THREE.MeshLambertMaterial({ color: lineColor, vertexColors: true });
+    const offsets = chassisLoadOffsets(loads.map((size, i) => ({ id: i + 1, size })));
+    const near = new THREE.Group();
+    const far = new THREE.Group();
+    loads.forEach((size, i) => {
+      for (const [group, geometry] of [
+        [near, containers[size].lod0],
+        [far, containers[size].lod1],
+      ] as const) {
+        const m = new THREE.Mesh(geometry, material);
+        m.position.set(l.load + offsets.get(i + 1)!, deckM, 0);
+        group.add(m);
+      }
+    });
+    near.name = 'lod0';
+    far.name = 'lod1';
+    const load = new THREE.Group();
+    load.name = 'load';
+    load.add(near, far);
+    lods.parts!.load = load;
+  }
+  return {
+    name,
+    sizeM: {
+      length: l.lengthM,
+      width: l.widthM,
+      height: Math.max(l.heightM, loads.length > 0 ? deckM + containerSpec.heightM : 0),
+    },
+    lods,
+    copies: colors.map((color) => ({ color })),
+    showParts: true,
+    animate: (parts, t) => {
+      parts.wheels?.traverse((o) => {
+        if (o.name !== 'wheel') return;
+        const steer = o.userData.steer ? 0.5 * Math.sin(t * 0.6) : 0;
+        setWheelTurn(o, steer, -(t * 2) / (o.userData.radius as number)); // 2 m/s
+      });
+    },
+  };
+}
+
 export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
   const c = specs.container;
   const c20 = buildContainerModel(c, 20);
   const c40 = buildContainerModel(c, 40);
   const color = specs.lines[0]?.color ?? CONTAINER_FALLBACK;
+  const boxes = { 20: c20, 40: c40 };
+  const trucks: GalleryEntry[] = [];
+  const terminal = specs.equipment.find((i) => i.kind === 'terminalTruck' && i.truckModel);
+  if (terminal?.truckModel) {
+    const name = `${terminal.brand} ${terminal.model} (${terminal.id})`;
+    const deck = terminal.specs.deckHeightM ?? 0;
+    const entry = (label: string, loads: ContainerSize[]) =>
+      truckEntry(label, terminal.truckModel!, deck, [TRUCK.terminal], loads, boxes, c, color);
+    trucks.push(
+      entry(name, []),
+      entry(`${name}: 1 × 40 ft`, [40]),
+      entry(`${name}: 2 × 20 ft`, [20, 20]),
+    );
+  }
+  const g = specs.gateTrucks;
+  const external = (label: string, colors: readonly number[], loads: ContainerSize[]) =>
+    truckEntry(label, g.truckModel, g.deckHeightM, colors, loads, boxes, c, color);
+  trucks.push(
+    external(`Truk eksternal: ${TRUCK.external.length} warna`, TRUCK.external, []),
+    external('Truk eksternal: 1 × 40 ft', [TRUCK.external[1]], [40]),
+    external('Truk eksternal: 2 × 20 ft', [TRUCK.external[0]], [20, 20]),
+  );
   const ships = specs.ships.filter(hasShipModel).flatMap((cls): GalleryEntry[] => {
     const lods = buildFeederShipModel(cls);
     const sizeM = { length: cls.lengthM, width: cls.beamM, height: feederHeightM(cls) };
@@ -77,6 +170,7 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
     };
   });
   return [
+    ...trucks,
     ...cranes,
     ...ships,
     {

@@ -114,6 +114,7 @@ export function createSimApi(): SimApi {
         shipClasses: ships.classes,
         carrierClass: ships.carrier,
         equipment: [...EQUIPMENT],
+        gateTrucks: rules.gateTrucks,
         structures: w.structures,
         pathWarnings: w.pathWarnings,
         seaWarnings: w.seaWarnings,

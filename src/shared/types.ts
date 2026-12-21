@@ -825,6 +825,8 @@ export interface JobRules {
 export interface GateTruckRules {
   lengthM: number;
   maxSpeedKmh: number;
+  deckHeightM: number; // top of the chassis, where a container stands
+  truckModel: TruckModelSpec; // render/models/truck.ts
 }
 
 /** Bought equipment on its way (GDD 3.5.4, rules.json deliveries). */
@@ -1069,6 +1071,63 @@ export interface EquipmentItem {
   cycle?: CraneCycle;
   /** HMC: sizes of the procedural model (render/models/hmc.ts). */
   modelSpec?: HmcModelSpec;
+  /** Terminal truck: sizes of the tractor and chassis model (render/models/truck.ts). */
+  truckModel?: TruckModelSpec;
+}
+
+/**
+ * Sizes of a truck model: a tractor head pulling a 40 ft container chassis
+ * (equipment.json truckModel for the terminal truck, rules.json gateTrucks
+ * for the cargo owners' trucks; render/models/truck.ts). Meters. Along =
+ * the truck's heading (+x), across = z (+z is the right side), y up from
+ * the ground. The deck height (where a container stands) is the terminal
+ * truck's specs.deckHeightM, or gateTrucks.deckHeightM.
+ */
+export interface TruckModelSpec {
+  /**
+   * The middle of the chassis deck (a 40 ft container's middle), forward of
+   * the vehicle's middle (its sim position). 0 for the terminal truck: the
+   * HMC puts a container at the truck's position.
+   */
+  loadForwardM: number;
+  tractor: {
+    lengthM: number;
+    widthM: number;
+    frameHeightM: number; // top of the frame rails
+    frontAxleM: number; // front bumper to the front axle
+    rearAxleM: number; // front bumper to the first rear axle
+    rearAxles: number; // 1, or 2 (a tandem)
+    axleSpacingM: number; // between the tandem axles
+    wheelM: number; // diameter
+    tyreM: number; // width of one tyre; the rear wheels are twin tyres
+    fifthWheelM: number; // front bumper to the middle of the fifth wheel (the kingpin)
+    cab: {
+      frontM: number; // front bumper to the cab's front
+      lengthM: number;
+      widthM: number;
+      floorM: number; // its underside above the ground
+      topM: number; // its roof above the ground
+      sideM: number; // its middle right (+) or left (-) of the truck's middle
+    };
+    /** The engine cover (absent on a cab-over tractor). */
+    hood?: { lengthM: number; widthM: number; heightM: number; sideM: number };
+    tank: { lengthM: number; diameterM: number }; // fuel tank, on the side
+    exhaust: { topM: number; diameterM: number }; // upright pipe behind the cab
+  };
+  chassis: {
+    lengthM: number;
+    widthM: number;
+    beamM: number; // depth of the main beams under the deck
+    kingpinM: number; // the chassis front to its kingpin
+    axleM: number; // the chassis rear to the middle of its axle group
+    axles: number;
+    axleSpacingM: number;
+    wheelM: number;
+    tyreM: number; // width of one tyre (twin tyres)
+    legsM: number; // the chassis front to its landing legs; 0 = none
+  };
+  maxArticulationDeg: number; // tractor against chassis, in a tight turn
+  maxSteerDeg: number; // the front wheels
 }
 
 /**

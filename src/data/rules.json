@@ -1,5 +1,5 @@
 {
-  "version": 23,
+  "version": 24,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -56,7 +56,50 @@
     "slaBerthPerTeuH": 0.1
   },
   "jobs": { "unitGapM": 4, "retryS": 30, "hookClearanceM": 2, "loadsPerCrane": 2 },
-  "gateTrucks": { "lengthM": 17, "maxSpeedKmh": 30 },
+  "gateTrucks": {
+    "lengthM": 17,
+    "maxSpeedKmh": 30,
+    "deckHeightM": 1.4,
+    "truckModel": {
+      "loadForwardM": -1.6,
+      "tractor": {
+        "lengthM": 6.2,
+        "widthM": 2.5,
+        "frameHeightM": 0.9,
+        "frontAxleM": 1.4,
+        "rearAxleM": 4.6,
+        "rearAxles": 2,
+        "axleSpacingM": 1.3,
+        "wheelM": 1.05,
+        "tyreM": 0.3,
+        "fifthWheelM": 5,
+        "cab": {
+          "frontM": 0.05,
+          "lengthM": 2.2,
+          "widthM": 2.45,
+          "floorM": 1.15,
+          "topM": 3.2,
+          "sideM": 0
+        },
+        "tank": { "lengthM": 1.2, "diameterM": 0.6 },
+        "exhaust": { "topM": 3.6, "diameterM": 0.15 }
+      },
+      "chassis": {
+        "lengthM": 12.4,
+        "widthM": 2.45,
+        "beamM": 0.4,
+        "kingpinM": 1.2,
+        "axleM": 2.2,
+        "axles": 3,
+        "axleSpacingM": 1.31,
+        "wheelM": 0.95,
+        "tyreM": 0.3,
+        "legsM": 3
+      },
+      "maxArticulationDeg": 60,
+      "maxSteerDeg": 35
+    }
+  },
   "maintenance": {
     "wearPerHour": 0.006,
     "agingPerDay": 0.001,

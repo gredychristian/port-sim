@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -81,7 +81,47 @@
       "lifeYears": 10,
       "delivery": { "by": "road", "leadDays": 0.5, "batch": 4 },
       "specs": { "teuCapacity": 2, "maxSpeedKmh": 30, "deckHeightM": 1.5 },
-      "footprint": { "lengthM": 18, "widthM": 2.6 }
+      "footprint": { "lengthM": 18, "widthM": 2.6 },
+      "truckModel": {
+        "loadForwardM": 0,
+        "tractor": {
+          "lengthM": 5.6,
+          "widthM": 2.55,
+          "frameHeightM": 1,
+          "frontAxleM": 1.25,
+          "rearAxleM": 4.35,
+          "rearAxles": 1,
+          "axleSpacingM": 0,
+          "wheelM": 1.1,
+          "tyreM": 0.32,
+          "fifthWheelM": 4.2,
+          "cab": {
+            "frontM": 0.55,
+            "lengthM": 1.75,
+            "widthM": 1.5,
+            "floorM": 1.2,
+            "topM": 3.1,
+            "sideM": -0.5
+          },
+          "hood": { "lengthM": 2.5, "widthM": 1, "heightM": 1.9, "sideM": 0.75 },
+          "tank": { "lengthM": 1, "diameterM": 0.55 },
+          "exhaust": { "topM": 3.4, "diameterM": 0.14 }
+        },
+        "chassis": {
+          "lengthM": 12.5,
+          "widthM": 2.5,
+          "beamM": 0.4,
+          "kingpinM": 1.6,
+          "axleM": 1.9,
+          "axles": 2,
+          "axleSpacingM": 1.31,
+          "wheelM": 1,
+          "tyreM": 0.3,
+          "legsM": 0
+        },
+        "maxArticulationDeg": 60,
+        "maxSteerDeg": 35
+      }
     },
     {
       "id": "tug-asd-28",

@@ -104,7 +104,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     terrain.setMap(full.map);
     setGround(full.map?.terrain ?? null);
     containers.reset(full);
-    movers.setEquipment(full.equipment);
+    movers.setEquipment(full.equipment, full.gateTrucks);
     structures.setWorld(full.map, full.buildRules);
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
