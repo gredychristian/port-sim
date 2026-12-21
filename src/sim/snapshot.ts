@@ -29,6 +29,8 @@ export function fleetView(w: World): FleetView {
     units: w.units.map((u) => ({
       id: u.id,
       equipmentId: u.equipmentId,
+      kind: u.kind,
+      name: u.name,
       state: u.state,
       post: u.post ? { ...u.post } : null,
       conditionPct: Math.round(u.condition * 100),

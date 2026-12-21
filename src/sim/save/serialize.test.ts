@@ -3,9 +3,13 @@ import { gameMapOf } from '../../shared/map';
 import type { Unit } from '../../shared/types';
 import { stepWorld } from '../clock';
 import { applyPlan, yardBlocksOf } from '../build';
+import { applyCommand } from '../commands';
 import { getMapPreset } from '../maps';
+import { newUnitName } from '../naming';
 import { acceptContract, makeOffer } from '../systems/contracts';
+import { spawnShip } from '../systems/ships';
 import { weatherSeed } from '../systems/weather';
+import { QUAY, addUnit, terminal } from '../testing/terminal';
 import { createWorld, type World } from '../world';
 import {
   SAVE_FORMAT,
@@ -36,6 +40,8 @@ function playedWorld(): World {
     {
       id: 40,
       type: 'testBox',
+      kind: 'testBox',
+      name: 'Kotak Uji 1',
       center: { x: 1234.5, z: -876.25 },
       rotation: 0.3,
       lengthM: 100,
@@ -44,6 +50,8 @@ function playedWorld(): World {
     {
       id: 41,
       type: 'trestle',
+      kind: 'trestle',
+      name: 'Trestle 1',
       center: { x: 2120, z: -1500 },
       rotation: 0,
       lengthM: 260,
@@ -52,6 +60,8 @@ function playedWorld(): World {
     {
       id: 42,
       type: 'quay',
+      kind: 'quay',
+      name: 'Dermaga 1',
       center: { x: 2260, z: -1500 },
       rotation: 1.5,
       lengthM: 200,
@@ -60,6 +70,8 @@ function playedWorld(): World {
     {
       id: 39,
       type: 'yardBlock',
+      kind: 'yardBlock',
+      name: 'Blok Yard 1',
       center: { x: 1500, z: -800 },
       rotation: 0.25,
       lengthM: 180,
@@ -69,6 +81,8 @@ function playedWorld(): World {
     {
       id: 38,
       type: 'road',
+      kind: 'road',
+      name: 'Jalan 1',
       center: { x: 1500, z: -760 },
       rotation: 0.25,
       lengthM: 120.5,
@@ -78,6 +92,8 @@ function playedWorld(): World {
     {
       id: 37,
       type: 'gate',
+      kind: 'gate',
+      name: 'Gate 1',
       center: { x: 1400, z: -700 },
       rotation: 3,
       lengthM: 30,
@@ -91,6 +107,7 @@ function playedWorld(): World {
       classId: 'feeder-1700',
       lineId: 'lembayung',
       contractId: 0,
+      kind: 'ship',
       name: 'MV Lembayung',
       state: 'approaching',
       pos: { x: 5700.25, z: -13500.5 },
@@ -106,6 +123,7 @@ function playedWorld(): World {
       classId: 'feeder-1700',
       lineId: 'arunika',
       contractId: 0,
+      kind: 'ship',
       name: 'MV Arunika',
       state: 'anchored',
       pos: { x: 7027.1, z: -8847.3 },
@@ -119,6 +137,7 @@ function playedWorld(): World {
       classId: 'feeder-1700',
       lineId: 'kencana',
       contractId: 0,
+      kind: 'ship',
       name: 'MV Kencana',
       state: 'departing',
       pos: { x: 6300, z: -9700 },
@@ -131,6 +150,7 @@ function playedWorld(): World {
       classId: 'feeder-1700',
       lineId: 'nirwana',
       contractId: 0,
+      kind: 'ship',
       name: 'MV Nirwana',
       state: 'towing',
       pos: { x: 3000.5, z: -1800 },
@@ -150,6 +170,7 @@ function playedWorld(): World {
       classId: 'feeder-1700',
       lineId: 'kencana',
       contractId: 0,
+      kind: 'ship',
       name: 'MV Selat Biru',
       state: 'berthed',
       pos: { x: 2289.5, z: -1410 },
@@ -165,6 +186,8 @@ function playedWorld(): World {
     {
       id: 34,
       equipmentId: 'tug-asd-28',
+      kind: 'tug',
+      name: 'Tugboat 1',
       state: 'working',
       pos: { x: 3100.25, z: -1850 },
       heading: 2.2,
@@ -177,6 +200,8 @@ function playedWorld(): World {
     {
       id: 36,
       equipmentId: 'tug-asd-28',
+      kind: 'tug',
+      name: 'Tugboat 2',
       state: 'traveling',
       pos: { x: 6000, z: -9900 },
       heading: 0.4,
@@ -490,6 +515,8 @@ describe('equipment in the save (version 7)', () => {
       {
         id: 43,
         equipmentId: 'hmc-lhm-420',
+        kind: 'hmc',
+        name: 'HMC 1',
         state: 'idle',
         pos: { x: 2250, z: -1500 },
         heading: 1.5,
@@ -501,6 +528,8 @@ describe('equipment in the save (version 7)', () => {
       {
         id: 44,
         equipmentId: 'rtg-6-1',
+        kind: 'rtg',
+        name: 'RTG Barat',
         state: 'traveling',
         pos: { x: 1600, z: -800 },
         heading: 0.25,
@@ -512,6 +541,8 @@ describe('equipment in the save (version 7)', () => {
       {
         id: 45,
         equipmentId: 'terminal-truck',
+        kind: 'terminalTruck',
+        name: 'Truk 1',
         state: 'idle',
         pos: { x: 1400, z: -700 },
         heading: 0,
@@ -527,7 +558,8 @@ describe('equipment in the save (version 7)', () => {
       classId: 'heavy-lift-carrier',
       lineId: '',
       contractId: 0,
-      name: 'Angkut Konekrane',
+      kind: 'ship',
+      name: 'Kapal angkut berat 1',
       state: 'anchored',
       pos: { x: 4000, z: -3500 },
       heading: 1.57,
@@ -659,6 +691,8 @@ describe('maintenance in the save (version 12)', () => {
     w.units.push({
       id: 38,
       equipmentId: 'tug-asd-28',
+      kind: 'tug',
+      name: 'Tugboat 3',
       state: 'broken',
       pos: { x: 3000, z: -1800 },
       heading: 0,
@@ -867,6 +901,7 @@ describe('upgrades in the save (version 16)', () => {
     const unit = (equipmentId: string, speedLevel?: number): Unit => ({
       id: w.nextId++,
       equipmentId,
+      ...newUnitName(w, equipmentId),
       state: 'idle',
       pos: { x: 100, z: -100 },
       heading: 0,
@@ -989,5 +1024,108 @@ describe('terrain in the save (version 18)', () => {
     expect(() => parseSave(withField(good, 'terrain', { size: 256, heightsDm: 'AAAA' }))).toThrow(
       '"terrain.heightsDm"',
     );
+  });
+});
+
+describe('names in the save (version 19)', () => {
+  /** A terminal with units of several kinds, two ships, an accepted contract, and an offer. */
+  function namedWorld(): World {
+    const { w } = terminal();
+    addUnit(w, 'terminal-truck', QUAY.center);
+    addUnit(w, 'hmc-lhm-420', QUAY.center);
+    addUnit(w, 'terminal-truck', QUAY.center);
+    for (const classId of ['feeder-1700', 'heavy-lift-carrier']) {
+      const s = spawnShip(w, { classId, lineId: '', contractId: 0 });
+      if (typeof s === 'string') throw new Error(s);
+    }
+    acceptContract(w, makeOffer(w, 7200).id); // its ship comes later
+    makeOffer(w, 7200); // not answered yet
+    return w;
+  }
+
+  it('save -> load -> save keeps the names, the renames, and the counters', () => {
+    const w = namedWorld();
+    const quay = w.structures.find((s) => s.type === 'quay')!;
+    applyCommand(w, { type: 'renameEntity', id: quay.id, name: 'Dermaga Barat' });
+    applyCommand(w, { type: 'renameEntity', id: w.units[1]!.id, name: 'Crane Utara' });
+    applyCommand(w, { type: 'renameEntity', id: w.ships[0]!.id, name: 'Si Biru' });
+    const first = saveWorld(w, SAVED_AT);
+    const loaded = loadWorld(first);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(first);
+    expect(loaded.structures.find((s) => s.id === quay.id)?.name).toBe('Dermaga Barat');
+    expect(loaded.units.map((u) => u.name)).toEqual(['Truk 1', 'Crane Utara', 'Truk 2']);
+    expect(loaded.ships.map((s) => s.name)).toEqual(['Si Biru', 'Kapal angkut berat 1']);
+    expect(loaded.contracts.active[0]!.shipName).toBe('Feeder 2');
+    // The counters go on after load: no number is given twice.
+    expect(loaded.nameCounters).toEqual(w.nameCounters);
+    expect(addUnit(loaded, 'terminal-truck', QUAY.center).name).toBe('Truk 3');
+  });
+
+  it('refuses a bad name or kind', () => {
+    const data = JSON.parse(saveWorld(namedWorld(), SAVED_AT));
+    const bad = (change: (d: typeof data) => void) => {
+      const copy = JSON.parse(JSON.stringify(data));
+      change(copy);
+      return () => parseSave(JSON.stringify(copy));
+    };
+    expect(bad((d) => (d.structures[0].name = ''))).toThrow('"structures[0].name"');
+    expect(bad((d) => (d.structures[0].kind = 'quay'))).toThrow('"structures[0].kind"');
+    expect(bad((d) => (d.units[0].name = ' Truk 1'))).toThrow('"units[0].name"');
+    expect(bad((d) => (d.units[0].kind = 'hmc'))).toThrow('"units[0].kind"');
+    expect(bad((d) => (d.ships[0].name = 'x'.repeat(33)))).toThrow('"ships[0].name"');
+    expect(bad((d) => delete d.contracts.active[0].shipName)).toThrow(
+      '"contracts.active[0].shipName"',
+    );
+    expect(bad((d) => (d.nameCounters = { hmc: 0 }))).toThrow('"nameCounters.hmc"');
+  });
+
+  it('loads a version 18 save: default names in id order per kind, counters from there', () => {
+    const v18 = JSON.parse(saveWorld(namedWorld(), SAVED_AT));
+    v18.version = 18;
+    delete v18.nameCounters;
+    for (const x of [...v18.structures, ...v18.units, ...v18.ships]) {
+      delete x.kind;
+      delete x.name;
+    }
+    // Version 18 had made-up ship names, also on offers and contracts.
+    v18.ships.forEach((s: { name: string }, i: number) => (s.name = `MV Lama ${i}`));
+    v18.contracts.offers[0].shipName = 'MV Tawaran';
+    v18.contracts.active[0].shipName = 'MV Kontrak';
+    v18.structures.reverse(); // names go by id, not by the order in the file
+    const loaded = loadWorld(JSON.stringify(v18));
+
+    const byId = [...loaded.structures].sort((a, b) => a.id - b.id);
+    expect(byId.map((s) => [s.kind, s.name])).toEqual([
+      ['gate', 'Gate 1'],
+      ['road', 'Jalan 1'],
+      ['road', 'Jalan 2'],
+      ['quay', 'Dermaga 1'],
+      ['yardBlock', 'Blok Yard 1'],
+    ]);
+    expect(loaded.units.map((u) => [u.kind, u.name])).toEqual([
+      ['terminalTruck', 'Truk 1'],
+      ['hmc', 'HMC 1'],
+      ['terminalTruck', 'Truk 2'],
+    ]);
+    // Ships and the accepted contract's ship (still to come) count together, per class.
+    expect(loaded.ships.map((s) => [s.kind, s.name])).toEqual([
+      ['ship', 'Feeder 1'],
+      ['ship', 'Kapal angkut berat 1'],
+    ]);
+    expect(loaded.contracts.active[0]!.shipName).toBe('Feeder 2');
+    expect(loaded.contracts.offers[0]).not.toHaveProperty('shipName');
+    expect(loaded.nameCounters).toEqual({
+      gate: 1,
+      hmc: 1,
+      quay: 1,
+      road: 2,
+      'ship:feeder-1700': 2,
+      'ship:heavy-lift-carrier': 1,
+      terminalTruck: 2,
+      yardBlock: 1,
+    });
+    // New objects go on counting, and it saves as the new version.
+    expect(addUnit(loaded, 'hmc-lhm-420', QUAY.center).name).toBe('HMC 2');
+    expect(JSON.parse(saveWorld(loaded, SAVED_AT)).version).toBe(SAVE_VERSION);
   });
 });

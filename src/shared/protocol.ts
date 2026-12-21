@@ -15,6 +15,7 @@ import type {
   ContainerLoc,
   ContainerSpec,
   EquipmentItem,
+  EquipmentKind,
   FaultKind,
   GameMode,
   GameOverReason,
@@ -70,6 +71,8 @@ export type Command =
   // Upgrades (GDD 10.2, Task 25): the next level of one unit's upgrade, or of a terminal upgrade.
   | { type: 'upgradeUnit'; unitId: number }
   | { type: 'upgradeTerminal'; upgradeId: string }
+  // Names (GDD 7.3.6): a unit, ship, or structure gets the name the player typed (sim/naming.ts).
+  | { type: 'renameEntity'; id: number; name: string }
   // Dev only, perf test mode (?perf=1): move 50 random containers per real second.
   | { type: 'devShuffleContainers'; enabled: boolean }
   // Dev mode only: trucks driving between a gate and the yard blocks (Task 14).
@@ -189,6 +192,8 @@ export interface ShipVisitKpi {
 export interface UnitView {
   id: number;
   equipmentId: string;
+  kind: EquipmentKind;
+  name: string; // "HMC 1", or the name the player gave it
   state: UnitState;
   post: UnitPost | null;
   conditionPct: number; // whole percent, 0..100

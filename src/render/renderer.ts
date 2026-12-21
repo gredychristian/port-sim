@@ -147,10 +147,11 @@ export function createRenderer(container: HTMLElement): Renderer {
   const stopPlan = onPlanPreview(showPlan);
 
   // Selection: left click picks the object under the cursor, right click
-  // clears it. Ships, equipment (movers), containers, and container yards
-  // can be picked. Ships are at sea, equipment stands on the quays and
-  // yards, containers stand on the yards: ships first, then equipment,
-  // then containers, then the yard under them.
+  // clears it. Ships, equipment (movers), containers, and structures
+  // (container yards, quays, trestles, roads, gates) can be picked. Ships
+  // are at sea, equipment stands on the quays and yards, containers stand
+  // on the yards: ships first, then equipment, then containers, then the
+  // structure under them.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (x: number, y: number): number | null => {

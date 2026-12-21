@@ -68,6 +68,9 @@ export interface World {
   weatherRng: Rng; // the weather's own random numbers, seeded from the seed (saved with the weather)
   upgrades: Record<string, number>; // terminal upgrades bought: id -> level (sim/upgrades.ts)
   nextId: number; // single counter for every object ID
+  // Default names (sim/naming.ts): the last number given per kind ("hmc",
+  // "quay") or ship class ("ship:feeder-1700"). Only goes up: never reused.
+  nameCounters: Record<string, number>;
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot
   roadGraph: RoadGraph; // built from the structures (nav/roadGraph.ts), never saved
@@ -127,6 +130,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     weatherRng,
     upgrades: {},
     nextId: 1,
+    nameCounters: {},
     structures: [],
     structuresChanged: false,
     roadGraph,

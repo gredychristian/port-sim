@@ -54,8 +54,8 @@ describe('applyPlan', () => {
     expect(result).toEqual({ ok: true });
     expect(w.money).toBe(100_000_000_000 - 2 * BOX_COST);
     expect(w.structures).toEqual([
-      { id: 100, ...box(500, -500) },
-      { id: 101, ...box(1000, -1000) },
+      { id: 100, kind: 'testBox', name: 'Kotak Uji 1', ...box(500, -500) },
+      { id: 101, kind: 'testBox', name: 'Kotak Uji 2', ...box(1000, -1000) },
     ]);
     expect(w.nextId).toBe(102);
   });
@@ -142,7 +142,10 @@ describe('applyPlan', () => {
       plan({ key: 1, action: 'demolish', structureId: 100 }, build(2, box(520, -500))),
     );
     expect(result).toEqual({ ok: true });
-    expect(w.structures).toEqual([{ id: 101, ...box(520, -500) }]);
+    // A new name number: the demolished box's "Kotak Uji 1" is not used again.
+    expect(w.structures).toEqual([
+      { id: 101, kind: 'testBox', name: 'Kotak Uji 2', ...box(520, -500) },
+    ]);
     expect(w.money).toBe(moneyBefore - BOX_COST);
   });
 
@@ -207,7 +210,9 @@ describe('applyPlan', () => {
     expect(applyPlan(w, { items: [{ key: 1, action: 'build', shape: yardBlock() }] }).ok).toBe(
       true,
     );
-    expect(w.structures).toEqual([{ id: 100, ...yardBlock() }]);
+    expect(w.structures).toEqual([
+      { id: 100, kind: 'yardBlock', name: 'Blok Yard 1', ...yardBlock() },
+    ]);
     expect(w.yardBlocks.map((b) => [b.id, b.use])).toEqual([
       [5, 'import'],
       [100, 'import'],
@@ -233,7 +238,12 @@ describe('applyPlan', () => {
     const w = world();
     const shape = { ...box(500, -500), color: 'red' } as TestBoxShape;
     applyPlan(w, plan(build(1, shape)));
-    expect(w.structures[0]).toEqual({ id: 100, ...box(500, -500) });
+    expect(w.structures[0]).toEqual({
+      id: 100,
+      kind: 'testBox',
+      name: 'Kotak Uji 1',
+      ...box(500, -500),
+    });
   });
 
   it('setYardUse (3D panel): changes the use of a built container yard for free', () => {

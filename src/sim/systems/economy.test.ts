@@ -20,6 +20,7 @@ import {
   storageFee,
 } from './economy';
 import { shipClassOf } from './ships';
+import { equipmentItem } from '../equipment';
 
 function world(): World {
   return createWorld({ mapId: 'test', mode: 'career', seed: 1 });
@@ -44,6 +45,8 @@ function unit(id: number, equipmentId: string, state: UnitState): Unit {
   return {
     id,
     equipmentId,
+    kind: equipmentItem(equipmentId)!.kind,
+    name: `Alat ${id}`,
     state,
     pos: { x: 0, z: 0 },
     heading: 0,
@@ -203,7 +206,8 @@ describe('berth fee', () => {
       classId: 'feeder-1700',
       lineId: 'x',
       contractId: 0,
-      name: 'MV Uji',
+      kind: 'ship',
+      name: 'Feeder 1',
       state: 'berthed',
       pos: { x: 0, z: 0 },
       heading: 0,

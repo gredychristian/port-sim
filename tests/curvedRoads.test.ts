@@ -19,6 +19,7 @@ import { rebuildRoadGraph } from '../src/sim/nav/roadGraph';
 import { createTraffic, spawnVehicle, vehicles } from '../src/sim/systems/vehicles';
 import { createWorld } from '../src/sim/world';
 import { roadEndsOf, roadFromPoints, roadPathsOf, snapRoadPoint } from '../src/ui/drawRoad';
+import { built } from '../src/shared/testing/built';
 
 /** A road from a to b, curved toward bend when given (as the road tool makes it). */
 function road(a: Vec2, b: Vec2, bend?: Vec2, widthM = 10): RoadShape {
@@ -106,7 +107,7 @@ describe('curved roads: road graph and traffic', () => {
   it('a truck drives along the curve, staying in its lane', () => {
     const r = road(A, B, C);
     const w = createWorld({ mapId: 'test', mode: 'sandbox', seed: 7 });
-    w.structures = [{ ...r, id: 1 }];
+    w.structures = [built(1, r)];
     rebuildRoadGraph(w);
     w.traffic = createTraffic(w.roadGraph);
     const near = (p: Vec2) =>

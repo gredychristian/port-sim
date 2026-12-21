@@ -38,6 +38,7 @@ import {
 import { sendCommand } from '../bridge/simClient';
 import { quayInfo, type QuayInfo } from '../shared/berth';
 import { angleToDir, pointInPolygon } from '../shared/geometry';
+import { KIND_LABEL } from '../shared/naming';
 import {
   RESIZABLE,
   checkPlan,
@@ -92,7 +93,6 @@ import {
   type MoreSnapTargets,
 } from './drawRoad';
 import { segmentsOf, snapEdgeOffset, snapPointToEdges, type SnapSegment } from './edgeSnap';
-import { STRUCTURE_LABEL } from './notify';
 import {
   useGameStore,
   type AngleMode,
@@ -130,7 +130,7 @@ export function flowLabel(use: ContainerFlow): string {
 
 /** Name of a shape (or shape type) for the player. */
 export function shapeLabel(shape: StructureShape | StructureType): string {
-  return STRUCTURE_LABEL[typeof shape === 'string' ? shape : shape.type];
+  return KIND_LABEL[typeof shape === 'string' ? shape : shape.type];
 }
 
 type DrawTool = 'quay' | 'trestle' | 'yardBlock';
@@ -716,7 +716,7 @@ export const focusInfoOf = memo(
       const built = s.structures.find((x) => x.id === resize.structureId);
       if (!built) return null;
       shape = resizedShape(built, resize.rect);
-      title = `${shapeLabel(built)} #${built.id} (ubah ukuran)`;
+      title = `${built.name} (ubah ukuran)`;
       const tagged: PathTag = { kind: 'structure', id: built.id };
       const path = pathProblemOf(s, tagged);
       return {
@@ -749,9 +749,10 @@ export const focusInfoOf = memo(
       key = item.key;
       tag = sel;
     } else if (sel?.kind === 'structure') {
-      shape = s.structures.find((x) => x.id === sel.id);
-      if (!shape) return null;
-      title = `${shapeLabel(shape)} #${sel.id} (sudah dibangun)`;
+      const standing = s.structures.find((x) => x.id === sel.id);
+      if (!standing) return null;
+      shape = standing;
+      title = `${standing.name} (sudah dibangun)`;
       tag = sel;
     } else {
       return null;

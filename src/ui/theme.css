@@ -214,6 +214,45 @@ h3 {
   gap: 8px;
 }
 
+/* Inspector head (panels/EntityHeader.tsx): the name renames on click. */
+.card-head-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.entity-name {
+  min-width: 0;
+}
+
+#root .entity-name button {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+
+#root .entity-name button:hover {
+  background: none;
+  text-decoration: underline dotted var(--fg-muted);
+  text-underline-offset: 3px;
+}
+
+#root input.entity-name-input {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg-strong);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
 .card dl,
 .screen-stats {
   display: grid;

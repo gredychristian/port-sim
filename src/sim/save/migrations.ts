@@ -7,10 +7,12 @@
 
 import { gameMapOf } from '../../shared/map';
 import { encodeHeights } from '../../shared/terrain/heightmap';
-import type { StructureShape } from '../../shared/types';
+import { NAME_LABEL } from '../../shared/naming';
+import type { StructureShape, StructureType } from '../../shared/types';
 import { flattenFootprints } from '../build';
 import { equipmentItem } from '../equipment';
 import { getMapPreset } from '../maps';
+import { defaultName, defaultShipName } from '../naming';
 import { weatherSeed } from '../systems/weather';
 
 /** A parsed save file before it is checked: plain JSON data. */
@@ -158,7 +160,96 @@ export const migrations: Record<number, Migration> = {
       : s.units;
     return { ...s, version: 18, terrain, units };
   },
+  // Version 19 (object names, GDD 7.3.6): units, ships, and structures
+  // have a kind and a name, and the save has the counters of the default
+  // names. Older saves had none: see nameOldSave.
+  18: (s) => ({ ...nameOldSave(s), version: 19 }),
 };
+
+type RawObject = Record<string, unknown>;
+
+/** The objects of a saved list, or null when it is not a list (the load check names it). */
+function rawList(v: unknown): RawObject[] | null {
+  return Array.isArray(v) ? (v as RawObject[]) : null;
+}
+
+/** In id order, without changing the list. */
+function byId(list: readonly RawObject[], id: (x: RawObject) => unknown = (x) => x.id) {
+  return [...list].sort((a, b) => Number(id(a)) - Number(id(b)));
+}
+
+/**
+ * Version 18 -> 19: default names in id order, counted per kind as a new
+ * game counts them ("HMC 1", "Dermaga 2"). Ships count per class together
+ * with the ships of accepted contracts that have not come yet (their id is
+ * kept already), and each accepted contract takes its ship's name ("Feeder
+ * 3"). Offers lose their ship name: the name comes at acceptance now.
+ * Closed contracts and finished visits keep the name they had. Data the
+ * load check refuses anyway (an unknown type) is left as it is.
+ */
+function nameOldSave(s: RawSave): RawSave {
+  const counters: Record<string, number> = {};
+  const out: RawSave = { ...s };
+
+  const structures = rawList(s.structures);
+  if (structures) {
+    const names = new Map<unknown, string>();
+    for (const x of byId(structures)) {
+      const type = x.type as StructureType;
+      if (type in NAME_LABEL) names.set(x.id, defaultName(counters, type));
+    }
+    out.structures = structures.map((x) =>
+      names.has(x.id) ? { ...x, kind: x.type, name: names.get(x.id) } : x,
+    );
+  }
+
+  const units = rawList(s.units);
+  if (units) {
+    const named = new Map<unknown, RawObject>();
+    for (const u of byId(units)) {
+      const kind = equipmentItem(String(u.equipmentId))?.kind;
+      if (kind) named.set(u.id, { ...u, kind, name: defaultName(counters, kind) });
+    }
+    out.units = units.map((u) => named.get(u.id) ?? u);
+  }
+
+  const ships = rawList(s.ships) ?? [];
+  const contracts = isRawObject(s.contracts) ? s.contracts : null;
+  const active = rawList(contracts?.active) ?? [];
+  // Every ship to name: those in the game, and those of accepted contracts still to come.
+  const shipIds = new Set(ships.map((x) => x.id));
+  const toCome = active.filter((c) => !shipIds.has(c.shipId));
+  const shipNames = new Map<unknown, string>();
+  for (const x of byId([...ships, ...toCome.map((c) => ({ id: c.shipId, classId: c.classId }))])) {
+    shipNames.set(x.id, defaultShipName(counters, String(x.classId)));
+  }
+  if (rawList(s.ships)) {
+    out.ships = ships.map((x) => ({ ...x, kind: 'ship', name: shipNames.get(x.id) }));
+  }
+  if (contracts) {
+    out.contracts = {
+      ...contracts,
+      offers:
+        rawList(contracts.offers)?.map((o) => {
+          const rest = { ...o };
+          delete rest.shipName;
+          return rest;
+        }) ?? contracts.offers,
+      active:
+        rawList(contracts.active)?.map((c) => ({
+          ...c,
+          shipName: shipNames.get(c.shipId) ?? c.shipName,
+        })) ?? contracts.active,
+    };
+  }
+
+  out.nameCounters = counters;
+  return out;
+}
+
+function isRawObject(v: unknown): v is RawObject {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
 
 /** Runs the migrations from the save's version up to target. */
 export function migrate(

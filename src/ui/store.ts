@@ -123,6 +123,7 @@ export interface GameState {
   map: GameMap | null;
   buildRules: BuildRules | null; // null until the sim has started
   shipClasses: ShipClass[];
+  carrierClass: ShipClass | null; // the carrier that brings big equipment (ships.json carrier)
   structures: Structure[];
   pathWarnings: PathWarning[]; // built places no road reaches (from the sim)
   seaWarnings: SeaWarning[]; // built quays ships cannot reach (from the sim)
@@ -184,6 +185,7 @@ export const useGameStore = create<GameState>()(() => ({
   map: null,
   buildRules: null,
   shipClasses: [],
+  carrierClass: null,
   structures: [],
   pathWarnings: [],
   seaWarnings: [],
@@ -253,6 +255,7 @@ onFullState((full) => {
     map: full.map,
     buildRules: full.buildRules,
     shipClasses: full.shipClasses,
+    carrierClass: full.carrierClass,
     structures: full.structures,
     pathWarnings: full.pathWarnings,
     seaWarnings: full.seaWarnings,
@@ -291,7 +294,7 @@ onSnapshot((s) => {
     units: s.fleet?.units ?? state.fleet.units,
     offers: s.contracts?.offers ?? state.contracts.offers,
     structures: s.structures ?? state.structures,
-    equipment: state.equipment,
+    shipClasses: state.shipClasses,
     lines: state.shippingLines,
   };
   const notices: Notice[] = [];

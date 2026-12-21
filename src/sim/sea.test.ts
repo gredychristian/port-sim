@@ -11,6 +11,7 @@ import { buildSnapshot } from './snapshot';
 import { spawnShip } from './systems/ships';
 import { chooseBerth } from './systems/tugs';
 import { createWorld, type World } from './world';
+import { built } from '../shared/testing/built';
 
 const NORTH = Math.PI / 2;
 
@@ -155,7 +156,7 @@ describe('quays ships cannot reach', () => {
       widthM: 10,
     };
     // Built straight into the world: a trestle must end at a quay in a plan.
-    w.structures.push({ ...trestle, id: w.nextId++ });
+    w.structures.push(built(w.nextId++, trestle));
     updateSeaWarnings(w, { events: true });
     expect(seaOf(w)).not.toBe(before);
     expect(w.seaWarnings.map((x) => x.quayId)).toEqual([100]);

@@ -1,25 +1,18 @@
 // Unit panel (right side, the inspector of one piece of equipment): its
-// model, status, post, and condition, with the service (or repair) button
+// name (renamed in the head, EntityHeader.tsx), kind, brand, model,
+// status, post, and condition, with the service (or repair) button
 // of the maintenance screen. Shown while a unit is selected (click on it in
 // the 3D view, or in the fleet list of the equipment screen). Posting
 // (GDD 3.5) sends assignUnit: an HMC to a quay, an RTG or reach stacker to
 // a container yard, a terminal truck to the terminal's pool. The sim
 // checks it; when it refuses, the reason is shown.
 import { useState } from 'react';
-import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
+import { KIND_LABEL } from '../../shared/naming';
 import type { UnitPost } from '../../shared/types';
-import {
-  KIND_LABEL,
-  ageText,
-  itemName,
-  postText,
-  serviceText,
-  unitStatus,
-  useItem,
-} from '../equipment';
-import { Icon } from '../icons';
+import { ageText, postText, serviceText, unitStatus, useItem } from '../equipment';
 import { useGameStore } from '../store';
+import { EntityHeader } from './EntityHeader';
 import { ConditionBar, ServiceButton } from './MaintenancePanel';
 import { UnitUpgradeButton } from './UpgradeButton';
 
@@ -70,22 +63,14 @@ export function UnitPanel() {
 
   return (
     <div className="card inspector">
-      <div className="card-head">
-        <h2>
-          {KIND_LABEL[kind]} #{unit.id}
-        </h2>
-        <button
-          type="button"
-          className="close-button"
-          title="Tutup"
-          onClick={() => setSelectedId(null)}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
+      <EntityHeader key={unit.id} id={unit.id} name={unit.name} />
       <dl>
+        <dt>Jenis</dt>
+        <dd>{KIND_LABEL[kind]}</dd>
+        <dt>Merek</dt>
+        <dd>{item.brand}</dd>
         <dt>Model</dt>
-        <dd>{itemName(item)}</dd>
+        <dd>{item.model}</dd>
         <dt>Status</dt>
         <dd className={unit.state === 'broken' ? 'text-danger' : undefined}>
           {unitStatus(unit, kind)}
@@ -131,7 +116,7 @@ export function UnitPanel() {
           >
             {places.map((p) => (
               <option key={p.id} value={p.id}>
-                {placeName} #{p.id}
+                {p.name}
               </option>
             ))}
           </select>

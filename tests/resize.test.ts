@@ -9,6 +9,7 @@ import { BUILD_RULES, applyPlan } from '../src/sim/build';
 import { PRICES } from '../src/sim/prices';
 import { QUAY, YARD, addUnit, berthedShip, terminal } from '../src/sim/testing/terminal';
 import { segmentsOf, snapEdgeOffset } from '../src/ui/edgeSnap';
+import { built } from '../src/shared/testing/built';
 
 const COSTS = BUILD_RULES.buildCost;
 
@@ -29,7 +30,7 @@ const resize = (structureId: number, rect: RectShape, key = 1): Plan => ({
 });
 
 describe('resize: price', () => {
-  const yard: Structure = { ...YARD, id: 1 };
+  const yard: Structure = built(1, YARD);
 
   it('the area gained costs the build price', () => {
     expect(resizeCost(yard, longer(yard, 20), COSTS)).toBe(20 * YARD.widthM * COSTS.yardPerM2);

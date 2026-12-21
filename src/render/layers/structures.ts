@@ -138,9 +138,9 @@ export interface StructureLayer {
     newUses: ReadonlyMap<number, ContainerFlow>,
     resizedIds: ReadonlySet<number>,
   ): void;
-  /** The container yard (yard block) under the cursor in the 3D view, or null. */
+  /** The structure under the cursor in the 3D view (the nearest when several), or null. */
   pick(raycaster: THREE.Raycaster): number | null;
-  /** The object selected in the 3D view: a container yard among them gets an orange outline. */
+  /** The object selected in the 3D view: a structure among them gets an orange outline. */
   setHighlight(id: number | null): void;
   dispose(): void;
 }
@@ -283,8 +283,8 @@ export function createStructureLayer(): StructureLayer {
       applyLook();
     },
     pick(raycaster) {
-      const yards = drawn.filter((d) => d.type === 'yardBlock').map((d) => d.mesh);
-      const hit = raycaster.intersectObjects(yards, false)[0];
+      const meshes = drawn.map((d) => d.mesh);
+      const hit = raycaster.intersectObjects(meshes, false)[0];
       return hit ? (drawn.find((d) => d.mesh === hit.object)?.id ?? null) : null;
     },
     setHighlight(id) {

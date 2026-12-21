@@ -265,7 +265,7 @@ Letak kodenya:
 - `render/camera.ts` memasang `MapControls` dan semua event mouse dan keyboard.
 - `render/clickDrag.ts` membedakan klik dan seret. File ini tanpa Three.js dan DOM, jadi bisa dites dengan Vitest.
 - `render/wheelZoom.ts` menghaluskan zoom scroll, baik dari roda mouse maupun touchpad (termasuk pinch). Tiap event wheel hanya menambah zoom yang tertunda, lalu tiap frame menjalankan sebagiannya. File ini juga tanpa Three.js dan DOM.
-- `render/renderer.ts` melakukan raycast. Untuk sekarang yang bisa dipilih baru container, dan container terpilih diberi warna sorotan.
+- `render/renderer.ts` melakukan raycast. Yang bisa dipilih: kapal, alat, container, lalu struktur di bawahnya (container yard, dermaga, trestle, jalan, gate). Container terpilih diberi warna sorotan, struktur terpilih garis tepi oranye.
 - Pilihan disimpan di `bridge/selection.ts` (`setSelectedId`, `onSelection`), karena `render/` dan `ui/` tidak boleh saling import. Store Zustand menyalinnya ke `selectedId`.
 
 ### Mode desain (masterplan 2D)
@@ -309,11 +309,14 @@ GDD 7.1 dan 8.1.
 
 ### Penamaan objek
 
-GDD 7.3.
+GDD 7.3.6. Kodenya di `shared/naming.ts` (label, `checkName`) dan `sim/naming.ts` (nama default, rename).
 
-1. Setiap entitas sim punya `name: string` dan `kind` (jenis objek). Nama default dibuat sim saat entitas dibuat: label jenis + nomor urut per jenis (`HMC 1`, `Truk 3`, `Dermaga 1`, `Blok Yard 2`). Nomor tidak dipakai ulang setelah objek dihapus.
-2. Merek disimpan terpisah di data alat dan tidak pernah dipakai sebagai nama.
-3. Command `{ type: 'renameEntity'; id: string; name: string }`: sim memotong spasi, menolak nama kosong atau lebih dari 32 karakter, lalu menyimpannya. Nama ikut tersimpan di save.
+1. Setiap entitas sim punya `name: string` dan `kind` (`EntityKind`): unit (`Unit.kind` = `kind` item alatnya), struktur (`Structure.kind` = `type`), dan kapal (`Ship.kind` = `'ship'`). Nama default dibuat sim saat entitas dibuat: label jenis (`NAME_LABEL`) + nomor urut per jenis: `HMC 1`, `RTG 1`, `Reach Stacker 1`, `Truk 3`, `Tugboat 2`, `Dermaga 1`, `Trestle 1`, `Blok Yard 2`, `Jalan 4`, `Gate 1`. Kapal dihitung per kelas dengan nama kelasnya dari `ships.json`: `Feeder 4`, `Kapal angkut berat 1`. Gedung belum ada; saat ditambah, jenisnya cukup diberi label di `NAME_LABEL` dan `KIND_LABEL`.
+2. Penghitung nomor ada di `world.nameCounters` (kunci: jenis, atau `ship:<classId>`) dan hanya naik, jadi nomor tidak dipakai ulang setelah objek dihapus. Kapal kontrak mendapat namanya saat kontrak diterima (`Contract.shipName`), bersama id-nya, jadi layar kontrak sudah menampilkannya sebelum kapal datang. Tawaran belum punya nama kapal (hanya kelasnya), jadi tawaran yang ditolak tidak memakai nomor.
+3. Merek disimpan terpisah di data alat dan tidak pernah dipakai sebagai nama.
+4. Command `{ type: 'renameEntity'; id: number; name: string }` (langsung diterapkan, juga saat pause): sim memotong spasi, menolak nama kosong atau lebih dari `MAX_NAME_LENGTH` (32) karakter (dihitung per code point Unicode) dan id yang sudah tidak ada. Rename kapal juga mengganti `shipName` kontrak aktifnya. Nama baru ikut snapshot berikutnya (unit lewat `fleet`, struktur lewat `structures`, kapal selalu ada). Nama dan penghitung tersimpan di save (versi 19).
+5. **UI.** Panel info (inspector) memakai `ui/panels/EntityHeader.tsx`: judulnya nama objek; klik nama atau ikon pensil untuk mengedit, Enter simpan, Esc (atau klik di luar) batal, alasan penolakan sim tampil di bawahnya. Di bawahnya berurutan **Jenis** (`KIND_LABEL`), **Merek** (alat saja), lalu info lain. Panelnya: `UnitPanel`, `ShipPanel`, `YardPanel` (container yard), dan `StructurePanel` (dermaga, trestle, gate, jalan). Semua struktur bisa dipilih di tampilan 3D (`structures.pick`, yang terdekat dengan kamera). Nama juga dipakai di notifikasi, daftar armada (layar alat), layar perawatan, kontrak (kapal), tugas alat (`postText`), dan label mode desain.
+6. **Test.** `sim/naming.test.ts` (nomor per jenis dan per kelas kapal, nomor tidak dipakai ulang, nama kapal kontrak, rename valid dan tidak valid), `sim/save/serialize.test.ts` (save versi 19, nama tetap setelah save dan load, migrasi dari versi 18), `ui/notify.test.ts`.
 
 ---
 
@@ -706,7 +709,6 @@ Aturannya di GDD 5.1 dan 5.2. Mata uang Rupiah: uang di kode berupa bilangan bul
 Aturannya di GDD 3.4 dan 5.3. Di MVP satu kontrak = satu kali kunjungan kapal (single call). Kodenya di `sim/systems/contracts.ts`, dipanggil setelah `deliveries` dan sebelum `economy` di `stepWorld`. Semua angka acak lewat `w.rng`.
 
 1. **Tawaran.** Shipping line acak dari `shipping-lines.json` menawarkan satu kunjungan (`ContractOffer`):
-   - nama kapal yang belum dipakai (`ships.json names`);
    - kelas kapal `rules.contracts.shipClassId` (MVP: feeder);
    - waktu datang `arriveAt`, `arriveAfterH` jam setelah tawaran;
    - `importTeu` dan `exportTeu` dari rentang shipping line itu;
@@ -714,7 +716,7 @@ Aturannya di GDD 3.4 dan 5.3. Di MVP satu kontrak = satu kali kunjungan kapal (s
    - SLA: `maxWaitS` (acak `slaWaitH`) dan `maxBerthS` = `slaBerthBaseH` + `slaBerthPerTeuH` × TEU, dibulatkan ke atas ke jam;
    - denda `latePenaltyPerHour` dan `missPenalty` = TEU × `missPenaltyPerTeu`.
    Tawaran pertama datang `firstOfferH` setelah game baru (`FIRST_OFFER_AT`). Jarak antar tawaran (`offerGapS`) bergaris lurus dari `offerGapH.max` di reputasi 0 sampai `offerGapH.min` di reputasi 100, lalu diacak ±`offerGapJitter`. Tidak ada tawaran baru selama `maxOpenOffers` tawaran masih menunggu, atau di peta tanpa jalur kapal. Tawaran yang tidak dijawab sampai `expiresAt` (paling lama `offerValidH`, tidak lewat `arriveAt`) hilang tanpa denda. Setiap tawaran baru mengirim `contractOffer`.
-2. **Terima dan tolak.** Command `acceptContract { offerId }` mengubah tawaran menjadi `Contract` dengan id yang sama dan langsung memesan id kapal (`shipId`). Container ekspor langsung di-booking ke id itu: truknya datang `exportsBeforeH` sebelum kapal, tidak sebelum sekarang. `dropExports` (`jobs.ts`) tidak membuang ekspor milik kapal kontrak yang belum datang. `rejectContract { offerId }` membuang tawaran. Keduanya ditolak dengan alasan bila tawaran sudah tidak ada.
+2. **Terima dan tolak.** Command `acceptContract { offerId }` mengubah tawaran menjadi `Contract` dengan id yang sama dan langsung memesan id kapal (`shipId`) dan namanya (`shipName`, nama default kelasnya, lihat "Penamaan objek"). Container ekspor langsung di-booking ke id itu: truknya datang `exportsBeforeH` sebelum kapal, tidak sebelum sekarang. `dropExports` (`jobs.ts`) tidak membuang ekspor milik kapal kontrak yang belum datang. `rejectContract { offerId }` membuang tawaran. Keduanya ditolak dengan alasan bila tawaran sudah tidak ada.
 3. **Kapal datang.** Saat `gameTime >= arriveAt`, kapal muncul di tepi peta dengan id, nama, dan `contractId` dari kontrak, membawa `importTeu` TEU impor (`spawnShip` dengan `id`, lalu `loadImports`), dan `arrived` menjadi `true`. Bila sudah ada `MAX_SHIPS` kapal, kapal menunggu langkah berikutnya. Setelah itu aturan Tugas 15 sampai 19 berlaku: kapal menunggu tugboat di anchorage, dan pergi setelah 24 jam.
 4. **Tutup.** Kontrak ditutup di langkah ketika kapalnya menjadi `departing`:
    - **Dilayani.** Tugboat menarik kapal dari dermaga, dan kunjungannya sudah dicatat di `visits`. `latePenalty` menghitung kelebihan `waitedS` di atas `maxWaitS` dan `berthS` di atas `maxBerthS`. Dendanya `latePenaltyPerHour` per jam yang dimulai, untuk tiap batas. Hasilnya `met` (tanpa denda) atau `late`.
@@ -847,7 +849,8 @@ interface Ship {
   classId: string;
   lineId: string;              // shipping line
   contractId: number;
-  name: string;                // contoh "MV Lembayung"
+  kind: 'ship';
+  name: string;                // nama default kelasnya, contoh "Feeder 4"; bisa diganti pemain
   state: 'approaching' | 'anchored' | 'towing' | 'berthed' | 'departing' | 'left';
   pos: Vec2;
   heading: number;
@@ -860,7 +863,7 @@ interface Ship {
 }
 ```
 
-`ships.json` (version 6) juga punya `carrier`: kapal angkut berat yang membawa alat besar (Tugas 17). Kapal ini bukan bagian dari `classes`, jadi tidak ikut dihitung sebagai "kapal terbesar" di dermaga. Isi `ships.json` saat ini: empat kelas (feeder, Panamax, Neo-Panamax, ULCV) dengan `lengthM`, `beamM`, `draftM`, `capacityTeu`, dan `serviceSpeedKn`, plus `names` (nama kapal fiktif). MVP hanya memunculkan feeder. Kelas lain dipakai untuk "kapal terbesar" di dermaga. `approachSpeedKn` (Tugas 16) dan grid container `bays`, `rows`, `tiersBelow`, `tiersAbove` (Tugas 18, semuanya 0 untuk `carrier`) sudah ada; `model` ditambahkan bersama modelnya. `contractId: 0` berarti kapal tanpa kontrak (kapal debug). State `left` tidak pernah tersimpan, karena kapal yang sampai di tepi peta langsung dihapus.
+`ships.json` (version 7) juga punya `carrier`: kapal angkut berat yang membawa alat besar (Tugas 17). Kapal ini bukan bagian dari `classes`, jadi tidak ikut dihitung sebagai "kapal terbesar" di dermaga. Isi `ships.json` saat ini: empat kelas (feeder, Panamax, Neo-Panamax, ULCV) dengan `lengthM`, `beamM`, `draftM`, `capacityTeu`, dan `serviceSpeedKn`. `name` kelas dipakai sebagai label nama default kapal (`Feeder 4`); daftar nama kapal fiktif (`names`) dihapus di version 7. MVP hanya memunculkan feeder. Kelas lain dipakai untuk "kapal terbesar" di dermaga. `approachSpeedKn` (Tugas 16) dan grid container `bays`, `rows`, `tiersBelow`, `tiersAbove` (Tugas 18, semuanya 0 untuk `carrier`) sudah ada; `model` ditambahkan bersama modelnya. `contractId: 0` berarti kapal tanpa kontrak (kapal debug). State `left` tidak pernah tersimpan, karena kapal yang sampai di tepi peta langsung dihapus.
 
 ### 9.2 `src/data/equipment.json`
 
@@ -1022,6 +1025,7 @@ MVP: save ke file lokal dan load dari file lokal.
   "step": 1234567,
   "speed": 1,
   "nextId": 50213,                    // penghitung ID berikutnya
+  "nameCounters": { "hmc": 2, "quay": 1, "ship:feeder-1700": 4 },  // nomor nama default terakhir per jenis (versi 19)
   "economy": {                        // uang dalam Rupiah (bilangan bulat)
     "money": 1000000000000,
     "ledger": [ { "day": 0, "kind": "build", "amount": -90000000000 } ],
@@ -1059,7 +1063,7 @@ export const migrations: Record<number, (s: any) => any> = {
 ```
 
 - Test wajib: `save → load → save` harus menghasilkan JSON yang sama.
-- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19); 10 = `economy.ledger` (buku besar harian per jenis) dan `economy.opCostDue` (Tugas 20); 11 = `contracts` (`offers`, `active`, `history`, `nextOfferAt`; save lama mendapat tawaran pertama satu jam game setelah load) dan jenis buku besar `penalty` (Tugas 21); 12 = `incidents` (kerusakan dan kecelakaan), unit boleh punya `serviceAsked`, `serviceUntil`, `fault`, `riskS`, dan jenis buku besar `maintenance` dan `repair` (Tugas 22); 13 = `reputation.lowSince` dan `reputation.warnedMonths` (rentetan reputasi rendah di Career) dan `gameOver` (Tugas 23; save lama mendapat reputasi 50, karena sebelumnya nilainya hanya placeholder 0); 14 = `weather` (dengan `next`, `warned`, dan `rngState` cuaca), kapal boleh punya `weatherS`, dan catatan kontrak punya `weatherS` (Tugas 24; save lama mendapat cuaca cerah 6 jam game lalu hujan, RNG cuaca dari seed, dan `weatherS` 0 di riwayat); 15 = `upgrades` (id upgrade yang sudah dibeli, Tugas 25 versi minimal; save lama tanpa upgrade); 16 = `upgrades` menjadi id → tingkat dan unit boleh punya `speedLevel` (Tugas 25; upgrade HMC lama menjadi tingkat 2 di tiap HMC, upgrade yard lama menjadi `yardTier` tingkat 1); 17 = struktur `road` boleh punya `bend` (jalan lengkung; save lama hanya berisi jalan lurus, jadi datanya tetap). Tugas 27 (tombol Save dan Load) tidak mengubah bentuk save, jadi versi tetap 17. 18 = `terrain` (`{ size, heightsDm }`: heightmap aktif, Int16 desimeter base64, `null` untuk game tanpa peta) dan `tugTask.pulledOff` (Tugas 30 dan 31; save lama mendapat heightmap dari preset site-nya dengan tanah di bawah strukturnya diratakan, dan tugas antar keluar yang kapalnya sudah lepas dari dermaga ditandai `pulledOff`). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
+- Riwayat versi: 1 = jam, seed, uang (Tugas 8); 2 = `structures` (Tugas 10); 3 = struktur boleh berupa `yardBlock` dengan `use` (Tugas 12); 4 = struktur boleh berupa `road` (dengan `oneWay`) dan `gate` (Tugas 13); 5 = `ships` (Tugas 15); 6 = `units` (tugboat, dengan `route` dan `tugTask`) dan kapal boleh punya `waitedS`, `berthAtM`, `berthedSince` (Tugas 16); 7 = `orders` (pesanan alat), unit boleh punya `post`, dan kapal boleh punya `cargo` (kapal angkut alat, Tugas 17); 8 = `containers` dan `jobs` (Tugas 18); 9 = container boleh di `outside`, job `receive` dan `load` (dengan `toShip`), kapal boleh punya `tally`, dan `visits` (Tugas 19); 10 = `economy.ledger` (buku besar harian per jenis) dan `economy.opCostDue` (Tugas 20); 11 = `contracts` (`offers`, `active`, `history`, `nextOfferAt`; save lama mendapat tawaran pertama satu jam game setelah load) dan jenis buku besar `penalty` (Tugas 21); 12 = `incidents` (kerusakan dan kecelakaan), unit boleh punya `serviceAsked`, `serviceUntil`, `fault`, `riskS`, dan jenis buku besar `maintenance` dan `repair` (Tugas 22); 13 = `reputation.lowSince` dan `reputation.warnedMonths` (rentetan reputasi rendah di Career) dan `gameOver` (Tugas 23; save lama mendapat reputasi 50, karena sebelumnya nilainya hanya placeholder 0); 14 = `weather` (dengan `next`, `warned`, dan `rngState` cuaca), kapal boleh punya `weatherS`, dan catatan kontrak punya `weatherS` (Tugas 24; save lama mendapat cuaca cerah 6 jam game lalu hujan, RNG cuaca dari seed, dan `weatherS` 0 di riwayat); 15 = `upgrades` (id upgrade yang sudah dibeli, Tugas 25 versi minimal; save lama tanpa upgrade); 16 = `upgrades` menjadi id → tingkat dan unit boleh punya `speedLevel` (Tugas 25; upgrade HMC lama menjadi tingkat 2 di tiap HMC, upgrade yard lama menjadi `yardTier` tingkat 1); 17 = struktur `road` boleh punya `bend` (jalan lengkung; save lama hanya berisi jalan lurus, jadi datanya tetap). Tugas 27 (tombol Save dan Load) tidak mengubah bentuk save, jadi versi tetap 17. 18 = `terrain` (`{ size, heightsDm }`: heightmap aktif, Int16 desimeter base64, `null` untuk game tanpa peta) dan `tugTask.pulledOff` (Tugas 30 dan 31; save lama mendapat heightmap dari preset site-nya dengan tanah di bawah strukturnya diratakan, dan tugas antar keluar yang kapalnya sudah lepas dari dermaga ditandai `pulledOff`). 19 = `nameCounters`, unit dan struktur punya `kind` dan `name`, kapal punya `kind`, dan `shipName` hanya ada di kontrak yang sudah diterima (penamaan objek; save lama mendapat nama default menurut urutan id per jenis, kapal dihitung per kelas bersama kapal kontrak yang belum datang, kontrak aktif memakai nama kapalnya, dan nama di riwayat kontrak serta `visits` tetap). Field kapal dan unit ditulis lewat pemeriksa load yang sama, jadi urutan key selalu urutan tipe.
 - Kompresi (gzip) dan autosave ke IndexedDB menyusul setelah MVP.
 
 ---

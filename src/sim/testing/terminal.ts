@@ -26,6 +26,7 @@ import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
 import { stepWorld } from '../clock';
 import { loadImports } from '../cargo';
+import { newUnitName } from '../naming';
 import { spawnShip } from '../systems/ships';
 import { addTug, dispatchTug } from '../systems/tugs';
 import { createWorld, type World } from '../world';
@@ -156,6 +157,7 @@ export function addUnit(w: World, equipmentId: string, pos: Vec2, post?: UnitPos
   const u: Unit = {
     id: w.nextId++,
     equipmentId,
+    ...newUnitName(w, equipmentId),
     state: 'idle',
     pos: { ...pos },
     heading: 0,

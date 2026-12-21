@@ -6,14 +6,9 @@
 // craneMove (every crane lift, sound only), terrainChanged (the ground
 // under new structures was flattened: nothing to tell), and gameOver (it
 // has its own full screen, panels/GameOverScreen.tsx).
+import { KIND_LABEL } from '../shared/naming';
 import type { ShipView, SimEvent, UnitView } from '../shared/protocol';
-import type {
-  ContractOffer,
-  EquipmentItem,
-  ShippingLine,
-  Structure,
-  StructureType,
-} from '../shared/types';
+import type { ContractOffer, ShipClass, ShippingLine, Structure } from '../shared/types';
 import { WEATHER_LABEL } from './weather';
 
 /** How the notice looks: gray (info), amber (warning), or red (danger). */
@@ -59,18 +54,9 @@ export interface NoticeLookup {
   units: readonly UnitView[];
   offers: readonly ContractOffer[];
   structures: readonly Structure[];
-  equipment: readonly EquipmentItem[];
+  shipClasses: readonly ShipClass[];
   lines: readonly ShippingLine[];
 }
-
-export const STRUCTURE_LABEL: Record<StructureType, string> = {
-  testBox: 'Kotak uji',
-  quay: 'Dermaga',
-  trestle: 'Trestle',
-  yardBlock: 'Container yard',
-  road: 'Jalan',
-  gate: 'Gate',
-};
 
 /** Events that never give a notice, and why (see the file comment). */
 export const SILENT_NOTICE: ReadonlySet<SimEvent['type']> = new Set<SimEvent['type']>([
@@ -84,9 +70,12 @@ function shipName(id: number, look: NoticeLookup): string {
 }
 
 function unitName(id: number, look: NoticeLookup): string {
-  const unit = look.units.find((u) => u.id === id);
-  const item = unit && look.equipment.find((i) => i.id === unit.equipmentId);
-  return item ? `${item.brand} ${item.model} #${id}` : `Alat #${id}`;
+  return look.units.find((u) => u.id === id)?.name ?? `Alat #${id}`;
+}
+
+/** A structure's name, or its kind in words when it is gone. */
+function structureName(id: number, look: NoticeLookup, kind: string): string {
+  return look.structures.find((s) => s.id === id)?.name ?? kind;
 }
 
 /** The notice of one event, or null for events without one. */
@@ -138,10 +127,11 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
     case 'contractOffer': {
       const offer = look.offers.find((o) => o.id === e.offerId);
       const line = offer && (look.lines.find((l) => l.id === offer.lineId)?.name ?? offer.lineId);
+      const shipClass = offer && look.shipClasses.find((c) => c.id === offer.classId);
       return {
         tone: 'info',
         title: 'Tawaran kontrak baru',
-        text: offer ? `${line}: ${offer.shipName}` : undefined,
+        text: offer ? `${line}: kapal ${shipClass?.name ?? offer.classId}` : undefined,
         action: { open: 'contracts' },
       };
     }
@@ -162,19 +152,17 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
         title: `Peringatan cuaca: ${WEATHER_LABEL[e.state].toLowerCase()}`,
         text: `Angin ${e.windMs} m/s. HMC akan berhenti.`,
       };
-    case 'pathInvalid': {
-      const s = look.structures.find((x) => x.id === e.targetId);
+    case 'pathInvalid':
       return {
         tone: 'warning',
-        title: `${s ? STRUCTURE_LABEL[s.type] : 'Bangunan'} belum tersambung jalan`,
+        title: `${structureName(e.targetId, look, 'Bangunan')} belum tersambung jalan`,
         text: 'Truk belum bisa ke sana.',
         action: { select: e.targetId },
       };
-    }
     case 'berthUnreachable':
       return {
         tone: 'warning',
-        title: `Dermaga #${e.quayId} tidak bisa dicapai kapal`,
+        title: `${structureName(e.quayId, look, KIND_LABEL.quay)} tidak bisa dicapai kapal`,
         text: 'Jalur air dari laut lepas tertutup daratan atau terlalu sempit.',
         action: { select: e.quayId },
       };

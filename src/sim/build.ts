@@ -41,6 +41,7 @@ import type { BuildRules, RulesData, Structure, StructureShape, YardBlock } from
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
+import { defaultName } from './naming';
 import { updateSeaWarnings } from './sea';
 import { PRICES } from './prices';
 import { pay, spendable } from './systems/economy';
@@ -129,7 +130,7 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
     if (item.action !== 'resize') continue;
     const old = w.structures.find((s) => s.id === item.structureId);
     if (!old) continue; // checked above
-    const structure = toStructure(old.id, resizedShape(old, item.rect));
+    const structure = toStructure(old.id, old.name, resizedShape(old, item.rect));
     placed.push(structure);
     w.structures = w.structures.map((s) => (s.id === old.id ? structure : s));
     if (structure.type === 'yardBlock') {
@@ -140,7 +141,11 @@ export function applyPlan(w: World, plan: Plan): CommandResult {
   }
   for (const item of plan.items) {
     if (item.action !== 'build') continue;
-    const structure = toStructure(w.nextId++, item.shape);
+    const structure = toStructure(
+      w.nextId++,
+      defaultName(w.nameCounters, item.shape.type),
+      item.shape,
+    );
     placed.push(structure);
     w.structures.push(structure);
     if (structure.type === 'yardBlock') w.yardBlocks.push(yardBlockOfStructure(structure));
@@ -215,7 +220,7 @@ function yardBlockOfStructure(s: Structure & { type: 'yardBlock' }): YardBlock {
  * Copies only the known fields of a shape, so extra fields sent by the UI
  * never end up in the world or the save file.
  */
-function toStructure(id: number, shape: StructureShape): Structure {
+function toStructure(id: number, name: string, shape: StructureShape): Structure {
   const rect = {
     center: { x: shape.center.x, z: shape.center.z },
     rotation: shape.rotation,
@@ -224,18 +229,20 @@ function toStructure(id: number, shape: StructureShape): Structure {
   };
   switch (shape.type) {
     case 'yardBlock':
-      return { id, type: shape.type, ...rect, use: shape.use };
+      return { id, type: shape.type, kind: shape.type, name, ...rect, use: shape.use };
     case 'road':
       return shape.bend
         ? {
             id,
             type: shape.type,
+            kind: shape.type,
+            name,
             ...rect,
             oneWay: shape.oneWay,
             bend: { x: shape.bend.x, z: shape.bend.z },
           }
-        : { id, type: shape.type, ...rect, oneWay: shape.oneWay };
+        : { id, type: shape.type, kind: shape.type, name, ...rect, oneWay: shape.oneWay };
     default:
-      return { id, type: shape.type, ...rect };
+      return { id, type: shape.type, kind: shape.type, name, ...rect };
   }
 }

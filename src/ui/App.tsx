@@ -2,7 +2,7 @@
 // Layout (GDD 7.3): the top bar; warnings under it; the first steps card on
 // the left (3D view), or the design panel there and its tool bar at the
 // bottom (design mode); the full screens in
-// the middle; the inspector (selected ship, unit, or yard) on the right;
+// the middle; the inspector (selected ship, unit, yard, or other structure) on the right;
 // notifications in the bottom right corner.
 import { useDesignKeys } from './design';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -23,6 +23,7 @@ import { GameOverScreen } from './panels/GameOverScreen';
 import { MaintenancePanel } from './panels/MaintenancePanel';
 import { NewGameScreen } from './panels/NewGameScreen';
 import { ShipPanel } from './panels/ShipPanel';
+import { StructurePanel } from './panels/StructurePanel';
 import { UnitPanel } from './panels/UnitPanel';
 import { YardPanel } from './panels/YardPanel';
 import { useGameStore } from './store';
@@ -68,13 +69,14 @@ export function App() {
       </ErrorBoundary>
       <Attribution />
       {perf && <PerfPanel />}
-      {/* Right column: dev tools (dev server only), then the selected ship, unit, or container yard. */}
+      {/* Right column: dev tools (dev server only), then the selected ship, unit, or structure. */}
       <div className="hud-right">
         {import.meta.env.DEV && <DevPanel />}
         <ErrorBoundary name="Panel detail" resetKey={`${gameId}-${selectedId}`}>
           <ShipPanel />
           <UnitPanel />
           <YardPanel />
+          <StructurePanel />
         </ErrorBoundary>
       </div>
       <ErrorBoundary name="Layar kalah" resetKey={gameId}>

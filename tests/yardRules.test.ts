@@ -5,6 +5,7 @@ import { checkPlan, planCost, shapeCost, type PlanItem } from '../src/shared/pla
 import { BUILD_RULES } from '../src/sim/build';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { Structure, YardBlockShape } from '../src/shared/types';
+import { built } from '../src/shared/testing/built';
 
 const yard = (x: number, z: number, lengthM = 200, widthM = 40): YardBlockShape => ({
   type: 'yardBlock',
@@ -29,7 +30,7 @@ const reasons = (items: PlanItem[], structures: Structure[] = []) =>
     (i) => i.reason,
   );
 
-const built: Structure = { id: 9, ...yard(1000, -1000) };
+const standing: Structure = built(9, yard(1000, -1000));
 
 describe('yard block rules', () => {
   it('accepts a block on land and prices it by area', () => {
@@ -57,26 +58,29 @@ describe('yard block rules', () => {
   });
 
   it('rejects a block over another structure', () => {
-    expect(reasons([build(yard(1050, -1010))], [built])).toEqual([
+    expect(reasons([build(yard(1050, -1010))], [standing])).toEqual([
       'Tumpang tindih dengan bangunan yang sudah ada.',
     ]);
   });
 
   it('changes the use of a built block for free', () => {
     const items = [setUse(9, 'export')];
-    expect(reasons(items, [built])).toEqual([]);
+    expect(reasons(items, [standing])).toEqual([]);
     expect(planCost({ items }, BUILD_RULES.buildCost)).toBe(0);
   });
 
   it('rejects a use change of something that is not a standing yard block', () => {
     const { center, rotation, lengthM, widthM } = yard(500, -500);
-    const box: Structure = { id: 3, type: 'testBox', center, rotation, lengthM, widthM };
+    const box: Structure = built(3, { type: 'testBox', center, rotation, lengthM, widthM });
     expect(reasons([setUse(3, 'export')], [box])).toEqual(['Bukan container yard.']);
-    expect(reasons([setUse(99, 'export')], [built])).toEqual(['Bangunan ini sudah tidak ada.']);
+    expect(reasons([setUse(99, 'export')], [standing])).toEqual(['Bangunan ini sudah tidak ada.']);
     expect(
-      reasons([{ key: ++key, action: 'demolish', structureId: 9 }, setUse(9, 'export')], [built]),
+      reasons(
+        [{ key: ++key, action: 'demolish', structureId: 9 }, setUse(9, 'export')],
+        [standing],
+      ),
     ).toEqual(['Container yard ini juga ditandai untuk dibongkar.']);
-    expect(reasons([setUse(9, 'export'), setUse(9, 'import')], [built])).toEqual([
+    expect(reasons([setUse(9, 'export'), setUse(9, 'import')], [standing])).toEqual([
       'Peruntukan container yard ini sudah diubah di rencana ini.',
     ]);
   });

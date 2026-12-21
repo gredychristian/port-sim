@@ -15,6 +15,7 @@ import {
   vehicles,
   type Vehicle,
 } from './vehicles';
+import { built } from '../../shared/testing/built';
 
 const TRUCK = 'terminal-truck';
 const { lengthM: L, topSpeedMs: TOP } = vehicleSpec(TRUCK);
@@ -34,7 +35,7 @@ function road(ax: number, az: number, bx: number, bz: number, widthM = 10): Road
 function worldWith(shapes: StructureShape[]): World {
   const w = createWorld({ mapId: 'test', mode: 'sandbox', seed: 7 });
   w.nextId = 1000;
-  w.structures = shapes.map((s, i): Structure => ({ ...s, id: i + 1 }));
+  w.structures = shapes.map((s, i): Structure => built(i + 1, s));
   rebuildRoadGraph(w);
   w.traffic = createTraffic(w.roadGraph);
   return w;
@@ -201,7 +202,7 @@ describe('vehicles', () => {
     expect(w.traffic.routes.hits).toBeGreaterThan(0);
     removeVehicle(w, v1.id); // it would stand in v2's lane at the end
     // A new road: new graph, the vehicles are put on it and drive on.
-    w.structures.push({ id: 50, ...road(1000, 0, 1000, -800) });
+    w.structures.push(built(50, road(1000, 0, 1000, -800)));
     rebuildRoadGraph(w);
     run(w, 1);
     expect(w.traffic.graph).toBe(w.roadGraph);
@@ -215,7 +216,7 @@ describe('vehicles', () => {
   it('takes a vehicle away when its road is demolished', () => {
     const w = worldWith([road(0, 0, 1000, 0)]);
     spawnVehicle(w, TRUCK, node(w, 0, 0), node(w, 1000, 0));
-    w.structures = [{ id: 9, ...road(0, -500, 1000, -500) }];
+    w.structures = [built(9, road(0, -500, 1000, -500))];
     rebuildRoadGraph(w);
     run(w, 1);
     expect(w.vehicles).toEqual([]);

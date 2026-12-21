@@ -14,6 +14,7 @@ import type {
   YardBlockShape,
 } from '../src/shared/types';
 import { fitRoadEnds, roadFromPoints, snapRoadPoint } from '../src/ui/drawRoad';
+import { built } from '../src/shared/testing/built';
 
 /** An east-west road. */
 const road = (x: number, z: number, lengthM = 200, widthM = 10, oneWay = false): RoadShape => ({
@@ -77,11 +78,11 @@ describe('road rules', () => {
   });
 
   it('rejects a road over a yard block, but a road along its edge is fine', () => {
-    const built: Structure = { id: 9, ...yard };
-    expect(reasons([road(1000, -1000)], [built])).toEqual([
+    const standing: Structure = built(9, yard);
+    expect(reasons([road(1000, -1000)], [standing])).toEqual([
       'Tumpang tindih dengan bangunan yang sudah ada.',
     ]);
-    expect(reasons([road(1000, -1025)], [built])).toEqual([]); // touches the south edge
+    expect(reasons([road(1000, -1025)], [standing])).toEqual([]); // touches the south edge
   });
 });
 

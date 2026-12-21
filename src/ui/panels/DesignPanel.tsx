@@ -120,6 +120,11 @@ function lengthOf(s: StructureShape): number {
   return s.type === 'road' ? roadLengthM(s) : s.lengthM;
 }
 
+/** A built structure's name ("Dermaga 1"), or its id when it is gone. */
+function nameOf(id: number, structures: readonly Structure[]): string {
+  return structures.find((x) => x.id === id)?.name ?? `bangunan #${id}`;
+}
+
 function itemLabel(item: PlanItem, structures: readonly Structure[]): string {
   switch (item.action) {
     case 'build': {
@@ -133,14 +138,11 @@ function itemLabel(item: PlanItem, structures: readonly Structure[]): string {
       return `${shapeLabel(s)}${extra} ${meters(lengthOf(s))} × ${meters(s.widthM)}`;
     }
     case 'demolish':
-      return `Bongkar bangunan #${item.structureId}`;
+      return `Bongkar ${nameOf(item.structureId, structures)}`;
     case 'setYardUse':
-      return `Container yard #${item.structureId} jadi ${flowLabel(item.use)}`;
-    case 'resize': {
-      const built = structures.find((x) => x.id === item.structureId);
-      const name = built ? shapeLabel(built) : 'Bangunan';
-      return `Ubah ukuran ${name} #${item.structureId} jadi ${meters(item.rect.lengthM)} × ${meters(item.rect.widthM)}`;
-    }
+      return `${nameOf(item.structureId, structures)} jadi ${flowLabel(item.use)}`;
+    case 'resize':
+      return `Ubah ukuran ${nameOf(item.structureId, structures)} jadi ${meters(item.rect.lengthM)} × ${meters(item.rect.widthM)}`;
   }
 }
 
@@ -469,8 +471,7 @@ function PathWarnings() {
           const tag = p.tag;
           const name = (() => {
             if (tag.kind === 'structure') {
-              const s = structures.find((x) => x.id === tag.id);
-              return s ? `${shapeLabel(s)} #${tag.id}` : `#${tag.id}`;
+              return nameOf(tag.id, structures);
             }
             const item = items.find((i) => i.key === tag.key);
             return item?.action === 'build' ? `${shapeLabel(item.shape)} (rencana)` : '';

@@ -69,6 +69,10 @@ function Terms({ t }: { t: ContractTerms }) {
 
 function OfferRow({ offer }: { offer: ContractOffer }) {
   const lines = useGameStore((s) => s.shippingLines);
+  // The ship gets its name ("Feeder 4") once the offer is accepted.
+  const className = useGameStore(
+    (s) => s.shipClasses.find((c) => c.id === offer.classId)?.name ?? offer.classId,
+  );
   const gameTime = useGameStore((s) => s.gameTime);
   const start = useGameStore((s) => s.startDate);
   const [busy, setBusy] = useState(false);
@@ -87,7 +91,7 @@ function OfferRow({ offer }: { offer: ContractOffer }) {
     <tr>
       <td>
         <strong>{lineName(lines, offer.lineId)}</strong>
-        <div className="muted">{offer.shipName}</div>
+        <div className="muted">Kapal {className}</div>
       </td>
       <td>
         {whenText(offer.arriveAt, gameTime, start)}

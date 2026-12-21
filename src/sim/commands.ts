@@ -11,13 +11,16 @@
 // - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
 //   the ship panel can show the reason at once. buyEquipment and
 //   assignUnit answer at once too (the equipment screen, the unit panel),
-//   and so do acceptContract and rejectContract (the contract screen), and
-//   scheduleService (the maintenance screen, the unit panel).
+//   and so do acceptContract and rejectContract (the contract screen),
+//   scheduleService (the maintenance screen, the unit panel), and
+//   renameEntity (the name in the inspector: an invalid name is refused).
+//   Each answer shows in the next snapshot, also while paused.
 // - Dev tools (dev server only) apply at once too.
 // A lost Career game (systems/reputation.ts) refuses every command: it
 // stays paused on the game over screen.
 import type { Command, CommandResult } from '../shared/protocol';
 import { applyPlan } from './build';
+import { renameEntity } from './naming';
 import { addDebugOffer, addDebugTug } from './debugShips';
 import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
 import { acceptContract, rejectContract } from './systems/contracts';
@@ -78,6 +81,8 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
       return upgradeUnit(w, cmd.unitId);
     case 'upgradeTerminal':
       return upgradeTerminal(w, cmd.upgradeId);
+    case 'renameEntity':
+      return renameEntity(w, cmd.id, cmd.name);
     case 'devStormSoon':
       if (!import.meta.env.DEV) return { ok: false, reason: 'Hanya tersedia di mode dev.' };
       devStormSoon(w);

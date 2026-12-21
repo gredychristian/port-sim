@@ -25,6 +25,7 @@ import { knotsToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
 import shipsJson from '../../data/ships.json';
 import { craneRate } from '../kpi';
+import { defaultShipName } from '../naming';
 import { onOpenWater, seaOf, seaRoute, seaRouteOrStraight } from '../sea';
 import type { World } from '../world';
 
@@ -129,7 +130,8 @@ export interface NewShip {
   id?: number;
   classId: string;
   lineId: string;
-  name: string;
+  /** Its name (a contract's ship: given at acceptance); none = the next default name of its class. */
+  name?: string;
   contractId: number; // 0 = none
 }
 
@@ -152,7 +154,8 @@ export function spawnShip(w: World, opts: NewShip): Ship | string {
     classId: opts.classId,
     lineId: opts.lineId,
     contractId: opts.contractId,
-    name: opts.name,
+    kind: 'ship',
+    name: opts.name ?? defaultShipName(w.nameCounters, opts.classId),
     state: 'approaching',
     pos: { ...start },
     heading: headingTo(start, route[0]!),

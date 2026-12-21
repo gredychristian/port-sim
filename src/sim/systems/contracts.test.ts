@@ -97,9 +97,8 @@ describe('offers', () => {
       expect(o.latePenaltyPerHour).toBe(prices.contracts.latePenaltyPerHour);
       expect(o.missPenalty).toBe((o.importTeu + o.exportTeu) * prices.contracts.missPenaltyPerTeu);
     }
-    // Every ship name differs.
-    const names = w.contracts.offers.map((o) => o.shipName);
-    expect(new Set(names).size).toBe(names.length);
+    // No ship name yet: it comes at acceptance (sim/naming.ts).
+    for (const o of w.contracts.offers) expect(o).not.toHaveProperty('shipName');
   });
 
   it('are the same for the same seed', () => {

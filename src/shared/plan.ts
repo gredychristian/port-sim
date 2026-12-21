@@ -256,6 +256,7 @@ const SIZE_EPS_M = 1e-6;
 interface Placed {
   key: number | null; // null = an existing structure
   id: number | null; // world id of an existing structure
+  name: string | null; // its name ("Dermaga 2"); null = not built yet
   shape: StructureShape;
   pieces: Vec2[][]; // convex pieces (shapePieces)
 }
@@ -337,7 +338,7 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
   // What stands after the plan: kept structures, then the valid new and resized objects.
   const standing: Placed[] = ctx.structures
     .filter((s) => !demolished.has(s.id) && !resized.has(s.id))
-    .map((s) => ({ key: null, id: s.id, shape: s, pieces: shapePieces(s) }));
+    .map((s) => ({ key: null, id: s.id, name: s.name, shape: s, pieces: shapePieces(s) }));
   const builds: Placed[] = [];
   for (const item of plan.items) {
     if (item.action !== 'build' && item.action !== 'resize') continue;
@@ -351,6 +352,7 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     const placed: Placed = {
       key: item.key,
       id: item.action === 'resize' ? item.structureId : null,
+      name: null, // a plan item: its issues name the item by key
       shape,
       pieces: shapePieces(shape),
     };
@@ -400,7 +402,7 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
       if (joined) continue;
       issues.push(
         q.key === null
-          ? { key: null, reason: `Dermaga #${q.id} akan terputus dari daratan.` }
+          ? { key: null, reason: `${q.name} akan terputus dari daratan.` }
           : { key: q.key, reason: 'Dermaga harus menempel daratan atau tersambung ke trestle.' },
       );
     }

@@ -61,7 +61,8 @@ export interface Ship {
   classId: string; // ship class in ships.json
   lineId: string; // shipping line
   contractId: number; // 0 = no contract (a ship from an old save, a test); else its contract (Task 21)
-  name: string; // e.g. "MV Lembayung"
+  kind: 'ship';
+  name: string; // default: its class name and a number per class, "Feeder 4" (sim/naming.ts)
   state: ShipState;
   pos: Vec2;
   heading: number; // radians, 0 = east, counter-clockwise seen from above
@@ -156,7 +157,6 @@ export interface ContractSla {
 export interface ContractTerms {
   lineId: string; // shipping-lines.json
   classId: string; // ships.json (MVP: the feeder)
-  shipName: string;
   /** gameTime the ship enters the map; it sails in to the anchorage from there. */
   arriveAt: number;
   importTeu: number; // on board when it comes, to discharge
@@ -183,6 +183,8 @@ export interface Contract extends ContractTerms {
   acceptedAt: number; // gameTime
   /** The ship's id, kept from acceptance on, so its export containers can be booked on it. */
   shipId: number;
+  /** The ship's name, given at acceptance ("Feeder 4"); a rename of the ship changes it too. */
+  shipName: string;
   arrived: boolean; // the ship has entered the map
 }
 
@@ -254,6 +256,8 @@ export interface TugTask {
 export interface Unit {
   id: number;
   equipmentId: string; // item id in equipment.json
+  kind: EquipmentKind; // the kind of that item
+  name: string; // default: kind label and a number per kind, "HMC 1" (sim/naming.ts)
   state: UnitState;
   pos: Vec2;
   heading: number; // radians
@@ -990,7 +994,6 @@ export interface ShipsData {
   classes: ShipClass[];
   /** The carrier that brings big equipment (GDD 3.5.4.2). Not a class players' ships come in. */
   carrier: ShipClass;
-  names: string[]; // made-up ship names, picked for new ships
 }
 
 // ---- Structures (built by the design mode, GDD 4.5) ----
@@ -1067,8 +1070,11 @@ export type StructureShape =
 
 export type StructureType = StructureShape['type'];
 
-/** A built structure in the world (runtime state, saved). */
-export type Structure = StructureShape & { id: number };
+/**
+ * A built structure in the world (runtime state, saved). kind is its type;
+ * name defaults to the kind label and a number per kind, "Dermaga 1" (sim/naming.ts).
+ */
+export type Structure = StructureShape & { id: number; kind: StructureType; name: string };
 
 // ---- Map preset (src/data/maps/<id>.json, docs/architecture.md section 7) ----
 // Made once by tools/geo/, never at game time. Coordinates are local

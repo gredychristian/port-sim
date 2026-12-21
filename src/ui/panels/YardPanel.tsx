@@ -1,15 +1,16 @@
-// Container yard panel (right side, 3D view): size, slots, capacity, and
-// the use of the selected container yard (yard block). Left click on a
+// Container yard panel (right side, 3D view): name (renamed in the head,
+// EntityHeader.tsx), kind, size, slots, capacity, and the use of the
+// selected container yard (yard block). Left click on a
 // container yard selects it; Impor / Ekspor changes its use for free
 // (setYardUse command, GDD 4.5.5). The sim checks it like a plan.
 import { useState } from 'react';
-import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
+import { KIND_LABEL } from '../../shared/naming';
 import type { ContainerFlow } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
 import { flowLabel } from '../design';
-import { Icon } from '../icons';
 import { useGameStore } from '../store';
+import { EntityHeader } from './EntityHeader';
 import { TerminalUpgradeButtons } from './UpgradeButton';
 
 const USES: readonly ContainerFlow[] = ['import', 'export'];
@@ -42,18 +43,10 @@ export function YardPanel() {
 
   return (
     <div className="card inspector">
-      <div className="card-head">
-        <h2>Container yard #{yard.id}</h2>
-        <button
-          type="button"
-          className="close-button"
-          title="Tutup"
-          onClick={() => setSelectedId(null)}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
+      <EntityHeader key={yard.id} id={yard.id} name={yard.name} />
       <dl>
+        <dt>Jenis</dt>
+        <dd>{KIND_LABEL[yard.kind]}</dd>
         <dt>Ukuran</dt>
         <dd>
           {Math.round(yard.lengthM)} × {Math.round(yard.widthM)} m

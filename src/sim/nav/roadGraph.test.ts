@@ -13,6 +13,7 @@ import { applyPlan } from '../build';
 import { loadWorld, saveWorld } from '../save/serialize';
 import { buildSnapshot } from '../snapshot';
 import { createWorld, type World } from '../world';
+import { built } from '../../shared/testing/built';
 
 // Land is x 0..2000, z -2000..0; a city road runs north-south at x = 100.
 const MAP: GameMap = {
@@ -134,17 +135,16 @@ describe('road graph in the world', () => {
     const w = createWorld({ mapId: 'surabaya', mode: 'sandbox', seed: 1 });
     w.nextId = 10;
     w.structures = [
-      { id: 1, ...yard },
-      { id: 2, ...access },
-      {
-        id: 3,
+      built(1, yard),
+      built(2, access),
+      built(3, {
         type: 'road',
         center: { x: 0, z: 0 },
         rotation: 1,
         lengthM: 50,
         widthM: 8,
         oneWay: true,
-      },
+      }),
     ];
     // As applyPlan would leave it.
     const json = saveWorld(w, '2026-12-20T10:00:00.000Z');

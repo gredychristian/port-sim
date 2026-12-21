@@ -58,7 +58,9 @@ import type {
   YardStack,
 } from '../../shared/types';
 import { decodeHeights, encodeHeights } from '../../shared/terrain/heightmap';
+import { checkName } from '../../shared/naming';
 import { yardBlocksOf } from '../build';
+import { equipmentItem } from '../equipment';
 import { getMapPreset } from '../maps';
 import { updateSeaWarnings } from '../sea';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
@@ -70,7 +72,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -96,19 +98,20 @@ export interface SaveData {
   step: number;
   speed: Speed;
   nextId: number;
+  nameCounters: Record<string, number>; // since version 19: the last default name number per kind
   economy: { money: number; ledger: LedgerEntry[]; opCostDue: number }; // ledger, opCostDue since 10
   reputation: ReputationState; // lowSince, warnedMonths since 13
   gameOver: GameOverReason | null; // since version 13
   weather: WeatherSave; // since version 14
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
-  structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17
-  ships: Ship[]; // since version 5
-  units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7
+  structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17; kind and name since 19
+  ships: Ship[]; // since version 5; kind since 19
+  units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8
   jobs: Job[]; // since version 8
   visits: ShipVisit[]; // since version 9
-  contracts: ContractsState; // since version 11
+  contracts: ContractsState; // since version 11; shipName only on accepted ones since 19
   incidents: Incident[]; // since version 12
 }
 
@@ -128,6 +131,7 @@ export function toSaveData(w: World, savedAtReal: string): SaveData {
     step: w.step,
     speed: w.speed,
     nextId: w.nextId,
+    nameCounters: checkNameCounters(w.nameCounters),
     economy: {
       money: w.money,
       ledger: w.ledger.map((e, i) => checkLedgerEntry(e, `economy.ledger[${i}]`)),
@@ -170,6 +174,7 @@ export function loadWorld(json: string): World {
   w.step = data.step;
   w.speed = data.speed;
   w.nextId = data.nextId;
+  w.nameCounters = data.nameCounters;
   w.money = data.economy.money;
   w.ledger = data.economy.ledger;
   w.opCostDue = data.economy.opCostDue;
@@ -318,6 +323,7 @@ function check(s: RawSave): SaveData {
     step: whole(s.step, 'step'),
     speed: SPEEDS.includes(s.speed as Speed) ? (s.speed as Speed) : bad('speed'),
     nextId: whole(s.nextId, 'nextId', 1),
+    nameCounters: checkNameCounters(s.nameCounters),
     economy: { money, ledger, opCostDue },
     reputation: { value: rep, lowSince, warnedMonths },
     gameOver,
@@ -347,6 +353,22 @@ function check(s: RawSave): SaveData {
       ? s.incidents.map((v, i) => checkIncident(v, `incidents[${i}]`))
       : bad('incidents'),
   };
+}
+
+/** Checks the saved default name counters (key -> last whole number given), keys sorted. */
+function checkNameCounters(v: unknown): Record<string, number> {
+  const { bad, whole } = fieldChecks('nameCounters');
+  if (!isObject(v)) return bad('');
+  const out: Record<string, number> = {};
+  for (const key of Object.keys(v).sort()) out[key] = whole(v[key], `.${key}`, 1);
+  return out;
+}
+
+/** A saved name: what renameEntity would keep (trimmed, not empty, not too long). */
+function savedName(v: unknown, name: string, bad: (name: string) => never): string {
+  if (typeof v !== 'string') return bad(name);
+  const checked = checkName(v);
+  return checked.ok && checked.name === v ? v : bad(name);
 }
 
 /** Checks the saved terminal upgrade levels (id -> whole level of at least 1), keys sorted. */
@@ -441,7 +463,6 @@ function checkTerms(v: RawSave, field: string): ContractTerms {
   return {
     lineId: text(v.lineId, '.lineId'),
     classId: text(v.classId, '.classId'),
-    shipName: text(v.shipName, '.shipName'),
     arriveAt: whole(v.arriveAt, '.arriveAt', 0),
     importTeu: whole(v.importTeu, '.importTeu', 0),
     exportTeu: whole(v.exportTeu, '.exportTeu', 0),
@@ -479,6 +500,7 @@ function checkContract(v: unknown, field: string): Contract {
     id: whole(v.id, '.id', 1),
     acceptedAt: whole(v.acceptedAt, '.acceptedAt', 0),
     shipId: whole(v.shipId, '.shipId', 1),
+    shipName: savedName(v.shipName, '.shipName', bad),
     arrived: typeof v.arrived === 'boolean' ? v.arrived : bad('.arrived'),
   };
 }
@@ -704,6 +726,9 @@ function checkStructure(v: unknown, field: string): Structure {
   const type = STRUCTURE_TYPES.includes(v.type as StructureType)
     ? (v.type as StructureType)
     : bad('.type');
+  // The kind is the type (sim/naming.ts); fields in the order sim/build.ts makes them.
+  const kind = v.kind === type ? type : bad('.kind');
+  const name = savedName(v.name, '.name', bad);
   const center = isObject(v.center) ? v.center : bad('.center');
   const rect = {
     center: { x: num(center.x, '.center.x'), z: num(center.z, '.center.z') },
@@ -716,22 +741,24 @@ function checkStructure(v: unknown, field: string): Structure {
       const use = YARD_USES.includes(v.use as ContainerFlow)
         ? (v.use as ContainerFlow)
         : bad('.use');
-      return { id, type, ...rect, use };
+      return { id, type, kind, name, ...rect, use };
     }
     case 'road': {
       const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');
-      if (v.bend === undefined) return { id, type, ...rect, oneWay };
+      if (v.bend === undefined) return { id, type, kind, name, ...rect, oneWay };
       const bend = isObject(v.bend) ? v.bend : bad('.bend');
       return {
         id,
         type,
+        kind,
+        name,
         ...rect,
         oneWay,
         bend: { x: num(bend.x, '.bend.x'), z: num(bend.z, '.bend.z') },
       };
     }
     default:
-      return { id, type, ...rect };
+      return { id, type, kind, name, ...rect };
   }
 }
 
@@ -764,7 +791,8 @@ function checkShip(v: unknown, field: string): Ship {
     classId: text(v.classId, '.classId'),
     lineId: text(v.lineId, '.lineId'),
     contractId: whole(v.contractId, '.contractId', 0),
-    name: text(v.name, '.name'),
+    kind: v.kind === 'ship' ? 'ship' : bad('.kind'),
+    name: savedName(v.name, '.name', bad),
     state: SHIP_STATES.includes(v.state as ShipState) ? (v.state as ShipState) : bad('.state'),
     pos: point(v.pos, '.pos'),
     heading: num(v.heading, '.heading'),
@@ -831,9 +859,13 @@ function checkUnit(v: unknown, field: string): Unit {
   };
   const condition = num(v.condition, '.condition');
   const hoursUsed = num(v.hoursUsed, '.hoursUsed');
+  const equipmentId = typeof v.equipmentId === 'string' ? v.equipmentId : bad('.equipmentId');
+  const kind = equipmentItem(equipmentId)?.kind ?? bad('.equipmentId');
   const unit: Unit = {
     id: whole(v.id, '.id', 1),
-    equipmentId: typeof v.equipmentId === 'string' ? v.equipmentId : bad('.equipmentId'),
+    equipmentId,
+    kind: v.kind === kind ? kind : bad('.kind'),
+    name: savedName(v.name, '.name', bad),
     state: UNIT_STATES.includes(v.state as UnitState) ? (v.state as UnitState) : bad('.state'),
     pos: point(v.pos, '.pos'),
     heading: num(v.heading, '.heading'),

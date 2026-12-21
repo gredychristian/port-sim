@@ -1,5 +1,6 @@
-// Ship panel (right side): name, line, status, and how long the selected
-// ship has waited at the anchorage. Shown while a ship is selected (click
+// Ship panel (right side): name (renamed in the head, EntityHeader.tsx),
+// kind, line, status, and how long the selected ship has waited at the
+// anchorage. Shown while a ship is selected (click
 // on it in the 3D view). The numbers come from the snapshots (store.ts).
 // A ship waiting at the anchorage has the "Kirim tugboat" button
 // (dispatchTug, GDD 3.4.4); when the sim refuses, the reason is shown.
@@ -8,14 +9,14 @@
 // the KPI of the visit (GDD 5.4): berth time, moves, moves per hour per crane.
 // A ship of a contract shows its SLA limits (GDD 5.3) and how close it is to them.
 import { useState } from 'react';
-import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
+import { KIND_LABEL } from '../../shared/naming';
 import type { ShipView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
 import { WARN_LEFT_S } from '../anchorage';
 import { itemName, useItem } from '../equipment';
-import { Icon } from '../icons';
 import { useGameStore } from '../store';
+import { EntityHeader } from './EntityHeader';
 
 function carrierStatus(s: ShipView): string {
   switch (s.state) {
@@ -60,6 +61,7 @@ export function ShipPanel() {
     (s) => s.shippingLines.find((l) => l.id === ship?.lineId)?.name ?? ship?.lineId ?? '',
   );
   const shipClass = useGameStore((s) => s.shipClasses.find((c) => c.id === ship?.classId));
+  const carrierName = useGameStore((s) => s.carrierClass?.name ?? 'Kapal angkut');
   const cargoItem = useItem(ship?.cargo?.equipmentId);
   const towsStopped = useGameStore((s) => s.weather?.towsStopped ?? false);
   const [busy, setBusy] = useState(false);
@@ -82,18 +84,10 @@ export function ShipPanel() {
   };
   return (
     <div className="card inspector">
-      <div className="card-head">
-        <h2>{ship.name}</h2>
-        <button
-          type="button"
-          className="close-button"
-          title="Tutup"
-          onClick={() => setSelectedId(null)}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
+      <EntityHeader key={ship.id} id={ship.id} name={ship.name} />
       <dl>
+        <dt>Jenis</dt>
+        <dd>{ship.cargo ? carrierName : KIND_LABEL.ship}</dd>
         {ship.cargo ? (
           <>
             <dt>Muatan</dt>

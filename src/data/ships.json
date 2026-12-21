@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "carrier": {
     "id": "heavy-lift-carrier",
     "name": "Kapal angkut berat",
@@ -71,27 +71,5 @@
       "tiersBelow": 11,
       "tiersAbove": 10
     }
-  ],
-  "names": [
-    "MV Lembayung",
-    "MV Arunika",
-    "MV Kencana",
-    "MV Nirwana",
-    "MV Selat Biru",
-    "MV Teluk Jaya",
-    "MV Bahari Indah",
-    "MV Samudra Raya",
-    "MV Mutiara Timur",
-    "MV Sinar Pagi",
-    "MV Bintang Laut",
-    "MV Cahaya Bahari",
-    "MV Angin Selatan",
-    "MV Karang Putih",
-    "MV Pelangi Nusa",
-    "MV Rajawali",
-    "MV Tanjung Emas",
-    "MV Gelombang Biru",
-    "MV Puspa Segara",
-    "MV Merak Jingga"
   ]
 }

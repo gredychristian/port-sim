@@ -12,8 +12,8 @@ import type { UnitView } from '../../shared/protocol';
 import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/time';
 import type { Incident } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
+import { KIND_LABEL } from '../../shared/naming';
 import {
-  KIND_LABEL,
   ageText,
   conditionClass,
   itemName,
@@ -143,8 +143,11 @@ export function MaintenancePanel() {
                   onClick={() => setSelectedId(u.id)}
                 >
                   <td>
-                    {item ? KIND_LABEL[item.kind] : u.equipmentId} #{u.id}
-                    {item && <div className="muted">{itemName(item)}</div>}
+                    {u.name}
+                    <div className="muted">
+                      {KIND_LABEL[u.kind]}
+                      {item && `, ${itemName(item)}`}
+                    </div>
                   </td>
                   <td className={u.state === 'broken' ? 'text-danger' : undefined}>
                     {unitStatus(u, item?.kind)}
@@ -177,7 +180,8 @@ export function MaintenancePanel() {
                 <tr key={`${x.at}-${x.unitId}-${i}`}>
                   <td className="num">{when(x.at)}</td>
                   <td>
-                    {item ? KIND_LABEL[item.kind] : x.equipmentId} #{x.unitId}
+                    {fleet.units.find((u) => u.id === x.unitId)?.name ??
+                      `${item ? KIND_LABEL[item.kind] : x.equipmentId} #${x.unitId}`}
                   </td>
                   <td className={x.kind === 'accident' ? 'text-danger' : undefined}>
                     {FAULT_TEXT[x.kind]}

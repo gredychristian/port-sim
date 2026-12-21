@@ -53,6 +53,7 @@ import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
 import { queueDischarge, shipsAtWork } from '../cargo';
 import { closeVisit, startTally } from '../kpi';
+import { newUnitName } from '../naming';
 import { earnBerthFee } from './economy';
 import { isDown, takesWork } from './maintenance';
 import type { World } from '../world';
@@ -127,6 +128,7 @@ export function sendTug(w: World, equipmentId: string, boughtAt: number): Unit |
   const tug: Unit = {
     id: w.nextId++,
     equipmentId,
+    ...newUnitName(w, equipmentId),
     state: 'delivering',
     pos: { ...start },
     heading: 0,
@@ -149,6 +151,7 @@ export function addTug(w: World, equipmentId = TUG_EQUIPMENT_ID): Unit | string 
   const tug: Unit = {
     id: w.nextId++,
     equipmentId,
+    ...newUnitName(w, equipmentId),
     state: 'idle',
     pos: { x: 0, z: 0 },
     heading: 0,

@@ -10,6 +10,7 @@ import { createWorld, type World } from '../world';
 import { post } from './economy';
 import { fail } from './maintenance';
 import { clampReputation, licenseRevokeAt, reputation, reputationChange } from './reputation';
+import { newUnitName } from '../naming';
 
 const R = rulesJson.reputation;
 const START = rulesJson.startDate;
@@ -41,6 +42,7 @@ function faultNow(w: World, kind: FaultKind): void {
   const u: Unit = {
     id: w.nextId++,
     equipmentId: 'terminal-truck',
+    ...newUnitName(w, 'terminal-truck'),
     state: 'idle',
     pos: { x: 0, z: 0 },
     heading: 0,

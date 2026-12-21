@@ -1,17 +1,10 @@
-// Words for equipment in the UI (GDD 3.5): kinds, how an item is
-// delivered, its main numbers, a unit's status, and its post.
+// Words for equipment in the UI (GDD 3.5): how an item is delivered, its
+// main numbers, a unit's status, and its post. Kinds in words:
+// shared/naming.ts KIND_LABEL.
 import type { UnitView } from '../shared/protocol';
 import { SECONDS_PER_DAY, formatDuration } from '../shared/time';
 import type { EquipmentItem, EquipmentKind, Structure, UnitPost } from '../shared/types';
 import { useGameStore } from './store';
-
-export const KIND_LABEL: Record<EquipmentKind, string> = {
-  hmc: 'HMC',
-  rtg: 'RTG',
-  reachStacker: 'Reach stacker',
-  terminalTruck: 'Truk terminal',
-  tug: 'Tugboat',
-};
 
 /** "Liebhurr LHM 420". */
 export function itemName(item: EquipmentItem): string {
@@ -48,20 +41,18 @@ export function specText(item: EquipmentItem): string {
   return parts.join(', ');
 }
 
-/** What a post points to, in words. */
+/** What a post points to, in words: the quay's or container yard's name. */
 export function postText(post: UnitPost | null, structures: readonly Structure[]): string {
   if (!post) return 'Belum ditugaskan';
   switch (post.at) {
     case 'pool':
       return 'Pool terminal';
     case 'quay':
-      return structures.some((s) => s.id === post.quayId)
-        ? `Dermaga #${post.quayId}`
-        : 'Dermaga (sudah tidak ada)';
+      return structures.find((s) => s.id === post.quayId)?.name ?? 'Dermaga (sudah tidak ada)';
     case 'yard':
-      return structures.some((s) => s.id === post.blockId)
-        ? `Container yard #${post.blockId}`
-        : 'Container yard (sudah tidak ada)';
+      return (
+        structures.find((s) => s.id === post.blockId)?.name ?? 'Container yard (sudah tidak ada)'
+      );
   }
 }
 

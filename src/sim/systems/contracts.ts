@@ -8,9 +8,10 @@
 //   often at 100, made a little longer or shorter at random. No new offer
 //   while maxOpenOffers wait for an answer, nor on a map without a shipping
 //   lane. An offer not answered by expiresAt is gone, without penalty.
-// - Accept. The offer becomes a contract. The ship's id is kept at once,
-//   so its export containers are booked on it now: their trucks come in
-//   through the gate in a window before the ship (cargo.ts bookExports).
+// - Accept. The offer becomes a contract. The ship's id and name are
+//   kept at once ("Feeder 4", sim/naming.ts), so its export containers
+//   are booked on it now: their trucks come in through the gate in a
+//   window before the ship (cargo.ts bookExports).
 // - The ship. At arriveAt it appears at the map edge with its import
 //   containers and sails to the anchorage (systems/ships.ts), where it
 //   waits until the player sends a tugboat. It leaves for another port
@@ -42,13 +43,12 @@ import type {
   RulesData,
   Ship,
   ShippingLinesData,
-  ShipsData,
   ShipVisit,
 } from '../../shared/types';
 import linesJson from '../../data/shipping-lines.json';
 import rulesJson from '../../data/rules.json';
-import shipsJson from '../../data/ships.json';
 import { bookExports, loadImports } from '../cargo';
+import { defaultShipName } from '../naming';
 import { PRICES } from '../prices';
 import type { World } from '../world';
 import { seaHeld } from './deliveries';
@@ -57,7 +57,6 @@ import { MAX_SHIPS, spawnShip } from './ships';
 
 const rules: RulesData = rulesJson;
 const lines: ShippingLinesData = linesJson;
-const shipsData: ShipsData = shipsJson;
 
 const R = rules.contracts;
 const P = PRICES.contracts;
@@ -104,21 +103,6 @@ export function latePenalty(
   return { waitOverS, berthOverS, penalty: late * terms.latePenaltyPerHour };
 }
 
-/** A ship name no ship, offer, or contract of the game has yet; with a number when all are taken. */
-function freeName(w: World): string {
-  const used = new Set([
-    ...w.ships.map((s) => s.name),
-    ...w.contracts.offers.map((o) => o.shipName),
-    ...w.contracts.active.map((c) => c.shipName),
-  ]);
-  const free = shipsData.names.filter((n) => !used.has(n));
-  if (free.length > 0) return free[w.rng.int(0, free.length)]!;
-  const base = shipsData.names[w.rng.int(0, shipsData.names.length)]!;
-  let n = 2;
-  while (used.has(`${base} ${n}`)) n++;
-  return `${base} ${n}`;
-}
-
 /**
  * A new offer of a random shipping line, its ship arriving arriveAfterS
  * from now (default: random in rules.json contracts.arriveAfterH, whole hours).
@@ -134,7 +118,6 @@ export function makeOffer(w: World, arriveAfterS?: number): ContractOffer {
   const offer: ContractOffer = {
     lineId: line.id,
     classId: R.shipClassId,
-    shipName: freeName(w),
     arriveAt,
     importTeu,
     exportTeu,
@@ -156,7 +139,6 @@ function termsOf(t: ContractTerms): ContractTerms {
   return {
     lineId: t.lineId,
     classId: t.classId,
-    shipName: t.shipName,
     arriveAt: t.arriveAt,
     importTeu: t.importTeu,
     exportTeu: t.exportTeu,
@@ -182,6 +164,7 @@ export function acceptContract(w: World, offerId: number): CommandResult {
     id: offer.id,
     acceptedAt: w.gameTime,
     shipId: w.nextId++,
+    shipName: defaultShipName(w.nameCounters, offer.classId),
     arrived: false,
   };
   w.contracts.active.push(contract);

@@ -19,6 +19,7 @@ import {
   serviceCost,
   takesWork,
 } from './maintenance';
+import { newUnitName } from '../naming';
 
 const RULES = rulesJson.maintenance;
 const YEAR = 365 * SECONDS_PER_DAY;
@@ -35,6 +36,7 @@ function addUnit(w: World, equipmentId = TRUCK, state: UnitState = 'idle', condi
   const u: Unit = {
     id: w.nextId++,
     equipmentId,
+    ...newUnitName(w, equipmentId),
     state,
     pos: { x: 0, z: 0 },
     heading: 0,

@@ -32,6 +32,7 @@ import type {
 import { formatMoney, knotsToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
 import { equipmentItem } from '../equipment';
+import { newUnitName } from '../naming';
 import { PRICES } from '../prices';
 import type { World } from '../world';
 import { pay, spendable } from './economy';
@@ -117,7 +118,6 @@ function sendCarrier(w: World, item: EquipmentItem, count: number, boughtAt: num
   const ship = spawnShip(w, {
     classId: CARRIER_CLASS.id,
     lineId: '',
-    name: `Angkut ${item.brand}`,
     contractId: 0,
   });
   if (typeof ship === 'string') return false;
@@ -148,6 +148,7 @@ function unloadOne(w: World, ship: Ship): void {
   const unit: Unit = {
     id: w.nextId++,
     equipmentId: cargo.equipmentId,
+    ...newUnitName(w, cargo.equipmentId),
     state: 'idle',
     pos: { x: 0, z: 0 },
     heading: quay.rotation,

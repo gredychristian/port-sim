@@ -7,6 +7,7 @@ import { GATE, QUAY, YARD, build, runUntil, terminal } from '../testing/terminal
 import type { World } from '../world';
 import { addTug } from './tugs';
 import { assignUnit } from './units';
+import { newUnitName } from '../naming';
 
 const inside = (area: RectShape, p: Vec2) =>
   pointInPolygon(p, rectCorners(area.center, area.rotation, area.lengthM, area.widthM));
@@ -16,6 +17,7 @@ function unit(w: World, equipmentId: string, pos: Vec2): Unit {
   const u: Unit = {
     id: w.nextId++,
     equipmentId,
+    ...newUnitName(w, equipmentId),
     state: 'idle',
     pos: { ...pos },
     heading: 0,

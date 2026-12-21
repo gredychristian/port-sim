@@ -34,6 +34,7 @@ import type {
 import rulesJson from '../../data/rules.json';
 import { moveContainer } from '../cargo';
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
+import { newUnitName } from '../naming';
 import { goodGates } from '../nav/roadGraph';
 import type { World } from '../world';
 import { dueUnits } from './deliveries';
@@ -90,10 +91,17 @@ export function comesByRoad(order: EquipmentOrder): boolean {
   return equipmentItem(order.equipmentId)?.delivery.by === 'road';
 }
 
-function newUnit(id: number, order: EquipmentOrder, at: Unit['pos'], heading: number): Unit {
+function newUnit(
+  w: World,
+  id: number,
+  order: EquipmentOrder,
+  at: Unit['pos'],
+  heading: number,
+): Unit {
   return {
     id,
     equipmentId: order.equipmentId,
+    ...newUnitName(w, order.equipmentId),
     state: 'delivering',
     pos: { ...at },
     heading,
@@ -114,11 +122,11 @@ export function gate(w: World): void {
   if (typeof entry === 'string') return;
   let unit: Unit;
   if (entry.start === null) {
-    unit = newUnit(w.nextId++, order, entry.gate.center, entry.gate.rotation);
+    unit = newUnit(w, w.nextId++, order, entry.gate.center, entry.gate.rotation);
   } else {
     const v = spawnVehicle(w, order.equipmentId, entry.start, entry.goal);
     if (!v) return; // no room on the road yet
-    unit = newUnit(v.id, order, v.pos, v.heading);
+    unit = newUnit(w, v.id, order, v.pos, v.heading);
   }
   w.units.push(unit); // the newest id: units stay in id order
   order.sent++;

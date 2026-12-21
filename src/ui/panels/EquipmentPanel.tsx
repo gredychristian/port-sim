@@ -7,12 +7,13 @@
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
+import { KIND_LABEL } from '../../shared/naming';
 import { equipmentPrice } from '../../shared/prices';
 import type { OrderView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
 import type { EquipmentItem } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
-import { KIND_LABEL, deliveryText, itemName, postText, specText, unitStatus } from '../equipment';
+import { deliveryText, itemName, postText, specText, unitStatus } from '../equipment';
 import { useGameStore } from '../store';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -145,9 +146,10 @@ export function EquipmentPanel() {
                   onClick={() => setSelectedId(u.id)}
                 >
                   <td>
-                    {item ? KIND_LABEL[item.kind] : u.equipmentId} #{u.id}
+                    {u.name}
+                    <div className="muted">{KIND_LABEL[u.kind]}</div>
                   </td>
-                  <td>{unitStatus(u, item?.kind)}</td>
+                  <td>{unitStatus(u, u.kind)}</td>
                   <td>{item?.kind === 'tug' ? '' : postText(u.post, structures)}</td>
                 </tr>
               );

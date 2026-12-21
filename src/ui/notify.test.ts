@@ -5,10 +5,10 @@ import { MAX_NOTICES, SILENT_NOTICE, addNotices, noticeOf, type NoticeLookup } f
 
 const look: NoticeLookup = {
   ships: [{ id: 5, name: 'Meratus Jaya' } as ShipView],
-  units: [{ id: 9, equipmentId: 'hmc-a' } as UnitView],
+  units: [{ id: 9, equipmentId: 'hmc-a', name: 'HMC 1' } as UnitView],
   offers: [],
-  structures: [{ id: 12, type: 'quay' } as Structure],
-  equipment: [{ id: 'hmc-a', brand: 'Liebhurr', model: 'LHM 420' } as NoticeLookup['equipment'][0]],
+  structures: [{ id: 12, type: 'quay', name: 'Dermaga Utara' } as Structure],
+  shipClasses: [],
   lines: [],
 };
 
@@ -48,17 +48,22 @@ describe('noticeOf', () => {
     expect(noticeOf(EXAMPLES.terrainChanged, look)).toBeNull();
   });
 
-  it('names the ship and the unit, and selects them on click', () => {
+  it('names the ship, the unit, and the structure (their own names), and selects them on click', () => {
     expect(noticeOf(EXAMPLES.shipArrivedAnchorage, look)).toMatchObject({
       title: 'Meratus Jaya tiba di anchorage',
       action: { select: 5 },
     });
     expect(noticeOf(EXAMPLES.breakdown, look)).toMatchObject({
       tone: 'danger',
-      title: 'Liebhurr LHM 420 #9 rusak',
+      title: 'HMC 1 rusak',
       action: { select: 9 },
     });
-    expect(noticeOf(EXAMPLES.pathInvalid, look)?.title).toBe('Dermaga belum tersambung jalan');
+    expect(noticeOf(EXAMPLES.pathInvalid, look)?.title).toBe(
+      'Dermaga Utara belum tersambung jalan',
+    );
+    expect(noticeOf(EXAMPLES.berthUnreachable, look)?.title).toBe(
+      'Dermaga Utara tidak bisa dicapai kapal',
+    );
   });
 
   it('falls back to the id when the name is not known yet', () => {

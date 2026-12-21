@@ -4,6 +4,7 @@ import { checkPlan, shapeCost, type PlanItem } from '../src/shared/plan';
 import { BUILD_RULES } from '../src/sim/build';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { QuayShape, Structure, TrestleShape } from '../src/shared/types';
+import { built } from '../src/shared/testing/built';
 
 const NORTH = Math.PI / 2;
 
@@ -53,8 +54,8 @@ describe('quay and trestle rules', () => {
   });
 
   it('also joins a quay to a trestle that is already built', () => {
-    const built: Structure = { id: 7, ...trestle(2120, -1500) };
-    expect(reasons([build(quay(2260, -1500))], [built])).toEqual([]);
+    const standing: Structure = built(7, trestle(2120, -1500));
+    expect(reasons([build(quay(2260, -1500))], [standing])).toEqual([]);
   });
 
   it('rejects a quay whose front is not over water', () => {
@@ -82,14 +83,9 @@ describe('quay and trestle rules', () => {
   });
 
   it('will not demolish a trestle that a quay hangs on', () => {
-    const built: Structure[] = [
-      { id: 1, ...trestle(2120, -1500) },
-      { id: 2, ...quay(2260, -1500) },
-    ];
-    const result = check([{ key: 99, action: 'demolish', structureId: 1 }], built);
-    expect(result.issues).toEqual([
-      { key: null, reason: 'Dermaga #2 akan terputus dari daratan.' },
-    ]);
+    const standing: Structure[] = [built(1, trestle(2120, -1500)), built(2, quay(2260, -1500))];
+    const result = check([{ key: 99, action: 'demolish', structureId: 1 }], standing);
+    expect(result.issues).toEqual([{ key: null, reason: 'Dermaga 2 akan terputus dari daratan.' }]);
     // Demolishing both is fine.
     expect(
       reasons(
@@ -97,7 +93,7 @@ describe('quay and trestle rules', () => {
           { key: 98, action: 'demolish', structureId: 1 },
           { key: 99, action: 'demolish', structureId: 2 },
         ],
-        built,
+        standing,
       ),
     ).toEqual([]);
   });
