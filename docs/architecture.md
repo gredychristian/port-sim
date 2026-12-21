@@ -99,7 +99,9 @@ port-sim/
 │                                preset dengan garis pantai OSM
 │                                dan preset heightmap Surabaya/Batam (bukan bagian npm run build)
 ├─ src/
-│  ├─ main.tsx                ← titik masuk: buat worker, renderer, dan React
+│  ├─ main.tsx                ← titik masuk: memuat game.tsx, atau gallery.ts bila ?gallery (hanya dev)
+│  ├─ game.tsx                ← game: buat worker, renderer, dan React
+│  ├─ gallery.ts              ← galeri aset (?gallery): baca data model dari data/, panggil render/gallery.ts
 │  ├─ shared/                 ← dipakai sim DAN thread utama (tanpa Three.js/React/DOM)
 │  │  ├─ types.ts             ← tipe data: Container, Ship, Equipment, ...
 │  │  ├─ protocol.ts          ← SimApi, Command, Snapshot, SimEvent
@@ -116,6 +118,7 @@ port-sim/
 │  │  ├─ ships.json
 │  │  ├─ equipment.json
 │  │  ├─ shipping-lines.json
+│  │  ├─ containers.json      ← ukuran ISO container dan ukuran detail modelnya
 │  │  ├─ rules.json           ← angka aturan: jarak aman dermaga, batas angin, dst.
 │  │  ├─ prices.json          ← SEMUA harga dan tarif (Rupiah): modal awal, bangun, alat, tarif, upgrade
 │  │  ├─ upgrades.json        ← definisi upgrade alat dan terminal (Tugas 25)
@@ -170,10 +173,16 @@ port-sim/
 │  │  ├─ assets.ts            ← muat .glb dari assets/models
 │  │  ├─ edgeFog.ts           ← kabut di tepi peta: peta memudar ke warna langit (shader fog diganti)
 │  │  ├─ weather.ts           ← langit lebih gelap dan hujan sederhana saat cuaca buruk
-│  │  ├─ palette.ts           ← semua warna netral (terrain, laut, jalan, objek, tanda)
+│  │  ├─ palette.ts           ← semua warna netral (terrain, laut, jalan, objek, tanda, lampu, galeri)
+│  │  ├─ lod.ts               ← pilih LOD0 atau LOD1 menurut jarak kamera
+│  │  ├─ gallery.ts           ← halaman galeri aset: grid 1 m, kamera orbit, tombol LOD, label
+│  │  ├─ models/              ← model low-poly prosedural (lihat "Model 3D prosedural")
+│  │  │  ├─ build.ts          ← pembantu: Surface (kotak, quad), silinder, bevelBox, merge, triangleCount
+│  │  │  ├─ container.ts      ← container 20 ft dan 40 ft, LOD0 dan LOD1
+│  │  │  └─ index.ts          ← daftar model untuk galeri
 │  │  └─ layers/              ← satu file per jenis objek yang digambar
 │  │     ├─ terrain.ts        ← mesh terrain dari heightmap, laut, jalan akses, kontur mode desain
-│  │     ├─ containers.ts     ← InstancedMesh container
+│  │     ├─ containers.ts     ← InstancedMesh container: sel yard per LOD, container yang dibawa alat
 │  │     ├─ movers.ts         ← kendaraan, crane, tugboat
 │  │     ├─ ships.ts
 │  │     ├─ structures.ts     ← dermaga, trestle, blok yard, jalan, gate
@@ -288,13 +297,15 @@ Letak kodenya:
 
 GDD 7.1 dan 8.1.
 
-1. **Tempat.** Semua model di `src/render/models/`, satu file per jenis objek (`container.ts`, `feederShip.ts`, `hmc.ts`, `truck.ts`, `tugboat.ts`, `reachStacker.ts`, `rtg.ts`, `structures.ts`). Tiap file mengekspor fungsi pembuat yang mengembalikan `{ lod0: BufferGeometry, lod1: BufferGeometry, parts?: Record<string, Object3D> }`.
-2. **Bentuk.** Gabungan bentuk dasar Three.js (box, cylinder, extrude) yang di-merge dengan `mergeGeometries` dan memakai vertex color dari `src/render/palette.ts`. Tidak ada tekstur. LOD0 untuk jarak dekat (detail penting), LOD1 untuk jarak jauh (siluet saja).
-3. **Dimensi.** Semua ukuran dalam meter dari `src/data/` (container, kapal, alat). Tidak ada angka ukuran yang ditulis langsung di file model.
-4. **Instancing.** Container memakai `InstancedMesh` per ukuran dan LOD, warna lini lewat instance color. Kendaraan dan alat yang jumlahnya banyak juga memakai instancing. Objek dengan bagian bergerak (boom HMC, spreader, gantry RTG) memakai `parts` yang di-update per frame dari snapshot sim.
-5. **Container sebagai satu sumber kebenaran.** Posisi setiap container di snapshot sim selalu satu dari: slot kapal (bay, row, tier), spreader alat, chassis truk, atau slot yard. Render hanya menggambar posisi itu, sehingga container tidak pernah muncul atau hilang tiba-tiba. Container di palka juga digambar.
-6. **Palka kapal.** Sim menyimpan status tutup palka per bay (`closed`, `lifted`, `onQuay`) dan posisi tutup yang sedang diangkat. Urutan kerja per bay: bongkar container geladak di atas tutup palka, angkat tutup palka ke dermaga, kerjakan palka, pasang kembali tutup palka, lalu muat container geladak. Kapal tidak bisa berangkat sebelum semua tutup palka berstatus `closed`. Tutup palka digambar sebagai `parts` kapal dan bisa ditempel ke spreader crane.
-7. **Galeri.** `?gallery` (hanya mode dev) membuka halaman galeri: semua model berjajar di atas grid 1 m, dengan pilihan LOD, label dimensi, dan kamera orbit.
+1. **Tempat.** Semua model di `src/render/models/`, satu file per jenis objek (`container.ts`, `feederShip.ts`, `hmc.ts`, `truck.ts`, `tugboat.ts`, `reachStacker.ts`, `rtg.ts`, `structures.ts`). Tiap file mengekspor fungsi pembuat yang mengembalikan `ModelLods`: `{ lod0: BufferGeometry, lod1: BufferGeometry, parts?: Record<string, Object3D> }` (`models/build.ts`). Model baru juga didaftarkan di `models/index.ts` agar muncul di galeri.
+2. **Bentuk.** Gabungan bentuk dasar (kotak dan quad dari `Surface`, silinder Three.js, extrude) yang di-merge dengan `mergeGeometries` (`merge` di `models/build.ts`). Semua bagian non-indexed dengan normal datar, hanya atribut `position`, `normal`, dan `color` (tanpa uv, tanpa tekstur). Vertex color adalah faktor terang dari `src/render/palette.ts`; warna instance (misalnya warna lini) dikalikan dengannya. Material: `modelMaterial()` (Lambert putih, `vertexColors`). Muka yang tidak pernah terlihat (bagian bawah, ujung yang tertutup) tidak dibuat.
+3. **Dimensi.** Semua ukuran dalam meter dari `src/data/` (container, kapal, alat). Tidak ada angka ukuran yang ditulis langsung di file model. Karena `render/` tidak boleh meng-import `data/`, datanya datang dari sim lewat `FullState` (contoh `containerSpec` dari `containers.json`, `shipClasses` dari `ships.json`). Galeri membacanya langsung di `src/gallery.ts` (di luar folder yang dibatasi). Sumbu model: panjang searah +x (depan), y ke atas, pivot di tengah bawah, 1 unit = 1 m.
+4. **LOD.** `render/lod.ts`: LOD0 bila jarak ke kamera di bawah `LOD0_MAX_DISTANCE_M` (150 m), kembali ke LOD1 setelah 15 m lebih jauh (agar tidak berkedip). Di tampilan desain selalu LOD1. Contoh anggaran: container LOD0 530 segitiga (20 ft) dan 794 (40 ft), LOD1 44 segitiga.
+5. **Instancing container** (`render/layers/containers.ts`). Container di yard disimpan per sel peta 64 x 64 m, satu pool per sel dan ukuran. Satu pool berisi dua `InstancedMesh` (LOD0 dan LOD1) yang memakai buffer matrix dan warna instance yang sama, jadi ganti LOD hanya mengganti mesh yang tampil, tanpa upload ulang. Sel di luar layar dilewati oleh frustum culling (bounding sphere instance-nya). Container high cube memakai geometri yang sama, diskalakan di sumbu y. Pick memakai mesh LOD1. Container di truk (`unit`, `gateTruck`) dan di tangan crane (`unit`) diisi ulang tiap frame ke mesh kecil per ukuran dan LOD, di titik yang diberikan `movers.carryMatrix(id)` (dek truk, ujung boom HMC, depan reach stacker, bawah trolley RTG; titik crane masih tetap sampai modelnya punya bagian bergerak, Tugas 35 dan 37). Container di kapal belum digambar per buah: model kapal masih punya blok muatan sendiri sampai Tugas 34. Kendaraan dan alat yang jumlahnya banyak juga memakai instancing. Objek dengan bagian bergerak (boom HMC, spreader, gantry RTG) memakai `parts` yang di-update per frame dari snapshot sim.
+6. **Container sebagai satu sumber kebenaran.** Posisi setiap container di snapshot sim selalu satu dari: slot kapal (bay, row, tier), spreader alat, chassis truk, atau slot yard. Render hanya menggambar posisi itu, sehingga container tidak pernah muncul atau hilang tiba-tiba. Container di palka juga digambar.
+7. **Palka kapal.** Sim menyimpan status tutup palka per bay (`closed`, `lifted`, `onQuay`) dan posisi tutup yang sedang diangkat. Urutan kerja per bay: bongkar container geladak di atas tutup palka, angkat tutup palka ke dermaga, kerjakan palka, pasang kembali tutup palka, lalu muat container geladak. Kapal tidak bisa berangkat sebelum semua tutup palka berstatus `closed`. Tutup palka digambar sebagai `parts` kapal dan bisa ditempel ke spreader crane.
+8. **Galeri.** `?gallery` (hanya mode dev, `npm run dev` lalu `http://localhost:5173/?gallery`) membuka halaman galeri tanpa sim: semua model dari `models/index.ts` berjajar di atas grid 1 m (garis tebal tiap 10 m), dengan tombol LOD0/LOD1 dan wireframe, label nama, dimensi, dan jumlah segitiga per model, serta kamera orbit (seret kiri putar, seret kanan geser, scroll zoom). `main.tsx` memuat `gallery.ts` hanya bila `import.meta.env.DEV`, jadi galeri tidak ikut di build produksi.
+9. **Test.** `tests/containerModel.test.ts` (bounding box 20 ft dan 40 ft sesuai ukuran ISO dengan toleransi 1 cm, data sama dengan `shared/geometry.ts`, warna lini kusam), `tests/containerLayer.test.ts` (posisi yard tetap di slot sim, LOD menurut jarak, container ikut truk), `src/render/lod.test.ts`.
 
 ### Penamaan objek
 
@@ -972,7 +983,8 @@ Aturan tumpukan:
 
 ### 9.4 Lainnya (singkat)
 
-- `shipping-lines.json` (version 2): `id`, `name` (fiktif), `color` (untuk warna container), `kodePrefix` (3 huruf untuk `code`), `importTeu` dan `exportTeu` (rentang TEU bongkar dan muat per kunjungan di tawarannya, Tugas 21).
+- `containers.json` (version 1): ukuran luar ISO (`lengthM` per ukuran, `widthM`, `heightM`, `highCubeHeightM`, harus sama dengan konstanta di `shared/geometry.ts`) dan ukuran detail model container (`detail`: corner casting, rail, corrugation dinding samping dan depan, pintu dan batang kunci; `lod1.bevelM`). Dikirim ke render lewat `FullState.containerSpec`.
+- `shipping-lines.json` (version 2): `id`, `name` (fiktif), `color` (untuk warna container, kusam: merah bata, biru tua keabuan, krem, hijau tua, cokelat, abu-abu), `kodePrefix` (3 huruf untuk `code`), `importTeu` dan `exportTeu` (rentang TEU bongkar dan muat per kunjungan di tawarannya, Tugas 21).
 - `prices.json` (version 4, Tugas 20 sampai 25): semua harga dan tarif dalam Rupiah: `startingMoney`, `buildCost` (per m²), `equipment` (per id alat: `price`, `opCostPerHour`, `servicePrice`, `repairPrice`), `tariffs` (`stevedoringPerBox` per ukuran, `storagePerTeuDay`, `storageFreeDays`, `berthPerMeterHour`), `contracts` (`rateFactor`: rentang pengali tarif bongkar muat per tawaran, `latePenaltyPerHour`: denda per jam lewat SLA, `missPenaltyPerTeu`: denda per TEU bila kapal pergi), `maintenance` (`costAgeFactor`: servis dan perbaikan makin mahal seiring umur, `accidentFine`: denda pemerintah per kecelakaan kerja), `upgrades` (version 4, Tugas 25: `unitSpeedPriceShare`: harga tiap tingkat upgrade alat sebagai bagian dari harga alat, `terminal`: harga per tingkat upgrade terminal). Lihat bagian 8, Ekonomi, Kontrak, Perawatan, dan Upgrade.
 - `upgrades.json` (version 2, Tugas 25): `unit` (upgrade alat: `kinds`, `levels` dengan `speedFactor`) dan `terminal` (upgrade terminal: `levels` dengan `extraYardTiers`). Tanpa harga. Lihat bagian 8, Upgrade.
 - `rules.json`: angka aturan seperti jarak aman dermaga, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `waterSampleOffsetM`: jarak titik cek air di depan dermaga), `sea` (grid laut: `marginM`: jarak aman lambung ke darat, `linkMaxM`: paling jauh keluar dari grid di ujung jalur, `anchorageRadiusM`, `tugBaseOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`, `minCurveRadiusM`: jari-jari terkecil jalan lengkung), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `contracts` (Tugas 21: `shipClassId`, `firstOfferH`, `offerGapH`, `offerGapJitter`, `maxOpenOffers`, `offerValidH`, `arriveAfterH`, `devArriveAfterH`, `exportsBeforeH`, `slaWaitH`, `slaBerthBaseH`, `slaBerthPerTeuH`, lihat bagian 8, Kontrak), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus), `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang), `maintenance` (Tugas 22: `wearPerHour`, `agingPerDay`, `ageWearFactor`, `serviceAgeLoss`, `serviceH`, `repairH`, `accidentRepairH`, `breakdownPerHour` dan `accidentPerHour` (`new`, `worn`), `ageRiskFactor`, lihat bagian 8, Perawatan), `reputation` (Tugas 23: `start`, `contractMet`, `contractLate`, `contractMissed`, `breakdown`, `accident`, `warnBelow`, `loseAfterMonths`, lihat bagian 8, Reputasi dan mode), dan `weather` (Tugas 24: `wetMonths`, `calmStartH`, `windMs` per keadaan, `wet` dan `dry` masing-masing berisi `durationH` per keadaan dan bobot `next`, `warnAheadH`, `craneMaxWindMs`, `tugSlowWindMs`, `tugSlowFactor`, `tugMaxWindMs`, lihat bagian 8, Cuaca). Detail diisi saat sistemnya dibuat.

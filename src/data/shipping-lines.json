@@ -4,7 +4,7 @@
     {
       "id": "lembayung",
       "name": "Lembayung Lines",
-      "color": "#c8644f",
+      "color": "#8e4a3a",
       "kodePrefix": "LMB",
       "importTeu": { "min": 40, "max": 90 },
       "exportTeu": { "min": 30, "max": 70 }
@@ -12,7 +12,7 @@
     {
       "id": "selatbiru",
       "name": "Selat Biru Shipping",
-      "color": "#4f7fb8",
+      "color": "#45586a",
       "kodePrefix": "SLB",
       "importTeu": { "min": 60, "max": 140 },
       "exportTeu": { "min": 40, "max": 100 }
@@ -20,7 +20,7 @@
     {
       "id": "arunika",
       "name": "Arunika Kargo",
-      "color": "#d9a441",
+      "color": "#c8bd9f",
       "kodePrefix": "ARK",
       "importTeu": { "min": 20, "max": 60 },
       "exportTeu": { "min": 20, "max": 60 }
@@ -28,7 +28,7 @@
     {
       "id": "kencana",
       "name": "Kencana Samudra",
-      "color": "#5e9e6e",
+      "color": "#3f5947",
       "kodePrefix": "KCS",
       "importTeu": { "min": 80, "max": 160 },
       "exportTeu": { "min": 20, "max": 60 }
@@ -36,7 +36,7 @@
     {
       "id": "telukjaya",
       "name": "Teluk Jaya Marine",
-      "color": "#8a6bb0",
+      "color": "#6f5440",
       "kodePrefix": "TLJ",
       "importTeu": { "min": 30, "max": 70 },
       "exportTeu": { "min": 50, "max": 110 }
@@ -44,7 +44,7 @@
     {
       "id": "nirwana",
       "name": "Nirwana Express",
-      "color": "#4fa3a8",
+      "color": "#7f8487",
       "kodePrefix": "NRW",
       "importTeu": { "min": 20, "max": 50 },
       "exportTeu": { "min": 10, "max": 40 }

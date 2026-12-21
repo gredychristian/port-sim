@@ -454,6 +454,52 @@ export interface ShippingLinesData {
   lines: ShippingLine[];
 }
 
+/** A corrugated wall: trapezoid ribs side by side (render/models/container.ts). */
+export interface CorrugationSpec {
+  pitchM: number; // one rib and the flat between it and the next
+  outerFlatM: number; // the flat top of a rib
+  depthM: number; // how far a rib stands out
+  insetM: number; // rib tops behind the outer face of the frame
+}
+
+/**
+ * src/data/containers.json: ISO outside sizes of the containers and the
+ * sizes of the details of their 3D model (GDD 3.1, 7.1). The outside sizes
+ * must match CONTAINER_LENGTH_M and friends in shared/geometry.ts, which
+ * place them in the yard (tests/containerModel.test.ts checks it).
+ */
+export interface ContainerSpec {
+  version: number;
+  lengthM: Record<ContainerSize, number>;
+  widthM: number;
+  heightM: number;
+  highCubeHeightM: number;
+  detail: {
+    cornerCasting: { lengthM: number; widthM: number; heightM: number };
+    cornerPostInsetM: number; // corner posts behind the outer faces of the castings
+    railDepthM: number; // rails: how deep they go in from the outer face
+    railInsetM: number; // rails behind the outer faces of the castings
+    topSideRailHeightM: number;
+    bottomSideRailHeightM: number;
+    topEndRailHeightM: number; // the door header and the front header
+    bottomEndRailHeightM: number; // the door sill and the front sill
+    roofInsetM: number; // roof below the top of the castings
+    sideWall: CorrugationSpec;
+    frontWall: CorrugationSpec; // the blind end, opposite the doors
+    door: {
+      insetM: number; // door faces behind the end of the container
+      seamM: number; // gap between the two doors
+      lockBarOffsetsM: number[]; // lock bars of one door, from the seam
+      lockBarDiameterM: number;
+      lockBarStandoffM: number; // lock bars in front of the door face
+      handleLengthM: number;
+      handleHeightM: number; // above the bottom of the container
+      handleSectionM: number;
+    };
+  };
+  lod1: { bevelM: number }; // the far model: a box with bevelled edges
+}
+
 /** src/data/rules.json. More rule numbers are added as their systems are built. */
 export interface RulesData {
   version: number;

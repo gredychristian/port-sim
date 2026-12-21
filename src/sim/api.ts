@@ -5,7 +5,8 @@
 // message sent to the worker and an answer sent back.
 import * as Comlink from 'comlink';
 import type { Command, CommandResult, FullState, SimApi, Snapshot } from '../shared/protocol';
-import type { RulesData, ShippingLinesData, ShipsData } from '../shared/types';
+import type { ContainerSpec, RulesData, ShippingLinesData, ShipsData } from '../shared/types';
+import containersJson from '../data/containers.json';
 import linesJson from '../data/shipping-lines.json';
 import rulesJson from '../data/rules.json';
 import shipsJson from '../data/ships.json';
@@ -29,6 +30,7 @@ import { createWorld, type World } from './world';
 const rules: RulesData = rulesJson;
 const lines: ShippingLinesData = linesJson;
 const ships: ShipsData = shipsJson;
+const containerSpec: ContainerSpec = containersJson;
 
 export function createSimApi(): SimApi {
   let world: World | undefined;
@@ -107,6 +109,7 @@ export function createSimApi(): SimApi {
         unitUpgrade: UNIT_UPGRADE,
         terminalUpgrades: terminalUpgradeViews(w),
         shippingLines: lines.lines,
+        containerSpec,
         buildRules: BUILD_RULES,
         shipClasses: ships.classes,
         carrierClass: ships.carrier,

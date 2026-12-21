@@ -13,6 +13,7 @@ import type {
   ContractRecord,
   ContractSla,
   ContainerLoc,
+  ContainerSpec,
   EquipmentItem,
   FaultKind,
   GameMode,
@@ -354,6 +355,7 @@ export interface FullState {
   unitUpgrade: UnitUpgrade; // upgrades.json unit: name and levels for the unit panel
   terminalUpgrades: TerminalUpgradeView[];
   shippingLines: ShippingLine[]; // container colors
+  containerSpec: ContainerSpec; // containers.json: sizes of the container model
   buildRules: BuildRules; // from rules.json, for the design mode's preview (cost, checks)
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay
   carrierClass: ShipClass; // from ships.json: the carrier that brings big equipment

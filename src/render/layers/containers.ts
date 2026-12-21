@@ -1,66 +1,103 @@
-// Render layer: containers as boxes in one InstancedMesh per size.
+// Render layer: containers, with the model of models/container.ts.
 //
-// An InstancedMesh draws thousands of copies of one box in a single draw
-// call; each copy only has its own matrix (position, rotation, height) and
-// color. All containers arrive once from getFullState() (reset), after
-// that only the changes from each snapshot (applyChanges).
+// All containers arrive once from getFullState() (reset), after that only
+// the changes from each snapshot (applyChanges). An InstancedMesh draws
+// many copies of one model in one draw call; each copy has its own matrix
+// (position, turn, high cube height) and color (the line color).
+//
+// - In the yard containers stand still. They are kept in cells of
+//   CELL_M x CELL_M of the map, one pool per cell and size. A pool has two
+//   InstancedMesh, LOD0 and LOD1, that share one set of instance matrices
+//   and colors: switching the LOD of a cell only changes which mesh is
+//   visible, nothing is uploaded again. Cells near the camera show LOD0
+//   (render/lod.ts). Cells outside the view are skipped by the frustum
+//   culling (the bounding sphere of their instances).
+// - On a truck or held by a crane a container moves. These few are drawn
+//   in small meshes filled again every frame, at the spot the mover layer
+//   gives (carryMatrix), each in the LOD of its own distance.
+// - On a ship they are not drawn yet: the ship model still has its own
+//   cargo block, until the feeder model gets its bays, hold, and hatch
+//   covers (Tugas 34).
+//
+// The positions in the yard are the sim's slots (GDD 4.3, yardSlotCenter):
+// only the model changed, not where a container stands.
 // pick() finds the container under the cursor; the selected one is drawn
 // in a highlight color (setHighlight).
 import * as THREE from 'three';
 import type { ContainerChange, FullState } from '../../shared/protocol';
-import {
-  CONTAINER_HEIGHT_M,
-  CONTAINER_LENGTH_M,
-  CONTAINER_WIDTH_M,
-  HIGH_CUBE_HEIGHT_M,
-  yardSlotCenter,
-} from '../../shared/geometry';
-import type { Container, ContainerLoc, ContainerSize, YardBlock } from '../../shared/types';
-import { LAND_HEIGHT_M } from './terrain';
+import { CONTAINER_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
+import type { Container, ContainerSize, ContainerSpec, YardBlock } from '../../shared/types';
+import { chooseLod, distanceToBox, LOD0_MAX_DISTANCE_M, type Box3Like, type Lod } from '../lod';
+import { modelMaterial, type ModelLods } from '../models/build';
+import { buildContainerModel } from '../models/container';
 import { CONTAINER_FALLBACK, MARK } from '../palette';
+import { LAND_HEIGHT_M } from './terrain';
 
 const FALLBACK_COLOR = new THREE.Color(CONTAINER_FALLBACK);
 const HIGHLIGHT_COLOR = new THREE.Color(MARK.highlight); // selected container
 const SIZES: ContainerSize[] = [20, 40];
+/** Side of a yard cell: LOD0 only near the camera, and still few draw calls. */
+const CELL_M = 64;
+/** Height of a cell's box, for its distance to the camera. */
+const CELL_HEIGHT_M = 6 * CONTAINER_HEIGHT_M;
+const FIRST_CAPACITY = 64;
 
-/** One InstancedMesh for one container size, plus which container uses which instance. */
-class InstancePool {
-  mesh: THREE.InstancedMesh;
+/** Says where a mover holds a container this frame (movers.carryMatrix). */
+export type CarryMatrix = (moverId: number, out: THREE.Matrix4) => boolean;
+
+/** Two InstancedMesh, LOD0 and LOD1, that share one set of instances. Only one is visible. */
+class LodPool {
+  meshes: [THREE.InstancedMesh, THREE.InstancedMesh];
   private ids: number[] = []; // instance index -> container id
   private index = new Map<number, number>(); // container id -> instance index
+  private lod: Lod = 1;
 
   constructor(
     private parent: THREE.Object3D,
-    private geometry: THREE.BufferGeometry,
+    private model: ModelLods,
     private material: THREE.Material,
     capacity: number,
   ) {
-    this.mesh = this.makeMesh(capacity);
+    this.meshes = this.makeMeshes(capacity);
   }
 
-  private makeMesh(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
-    mesh.count = 0;
-    // The bounding sphere is not updated when instances move, so culling
-    // could hide visible containers. The whole yard is one draw call anyway.
-    mesh.frustumCulled = false;
-    mesh.setColorAt(0, FALLBACK_COLOR); // creates the instanceColor buffer
-    this.parent.add(mesh);
-    return mesh;
+  private makeMeshes(capacity: number): [THREE.InstancedMesh, THREE.InstancedMesh] {
+    const matrices = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16);
+    const colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+    const make = (geometry: THREE.BufferGeometry, lod: Lod) => {
+      const mesh = new THREE.InstancedMesh(geometry, this.material, 0);
+      mesh.instanceMatrix = matrices;
+      mesh.instanceColor = colors;
+      mesh.count = this.ids.length;
+      mesh.visible = this.lod === lod;
+      this.parent.add(mesh);
+      return mesh;
+    };
+    return [make(this.model.lod0, 0), make(this.model.lod1, 1)];
+  }
+
+  get capacity(): number {
+    return this.meshes[0].instanceMatrix.count;
+  }
+
+  setLod(lod: Lod): void {
+    this.lod = lod;
+    this.meshes[0].visible = lod === 0;
+    this.meshes[1].visible = lod === 1;
   }
 
   /** Sets (or adds) the instance for this container. */
   set(id: number, matrix: THREE.Matrix4, color: THREE.Color): void {
     let i = this.index.get(id);
     if (i === undefined) {
-      if (this.ids.length >= this.mesh.instanceMatrix.count) this.grow();
+      if (this.ids.length >= this.capacity) this.grow();
       i = this.ids.length;
       this.ids.push(id);
       this.index.set(id, i);
-      this.mesh.count = this.ids.length;
+      for (const m of this.meshes) m.count = this.ids.length;
     }
-    this.mesh.setMatrixAt(i, matrix);
-    this.mesh.setColorAt(i, color);
+    this.meshes[0].setMatrixAt(i, matrix);
+    this.meshes[0].setColorAt(i, color);
     this.markDirty();
   }
 
@@ -68,7 +105,7 @@ class InstancePool {
   setColor(id: number, color: THREE.Color): void {
     const i = this.index.get(id);
     if (i === undefined) return;
-    this.mesh.setColorAt(i, color);
+    this.meshes[0].setColorAt(i, color);
     this.markDirty();
   }
 
@@ -83,52 +120,113 @@ class InstancePool {
     if (i === undefined) return;
     const lastIndex = this.ids.length - 1;
     const lastId = this.ids[lastIndex];
+    const mesh = this.meshes[0];
     if (lastId !== undefined && i !== lastIndex) {
       const m = new THREE.Matrix4();
       const c = new THREE.Color();
-      this.mesh.getMatrixAt(lastIndex, m);
-      this.mesh.getColorAt(lastIndex, c);
-      this.mesh.setMatrixAt(i, m);
-      this.mesh.setColorAt(i, c);
+      mesh.getMatrixAt(lastIndex, m);
+      mesh.getColorAt(lastIndex, c);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c);
       this.ids[i] = lastId;
       this.index.set(lastId, i);
     }
     this.ids.pop();
     this.index.delete(id);
-    this.mesh.count = this.ids.length;
+    for (const m of this.meshes) m.count = this.ids.length;
     this.markDirty();
   }
 
-  clear(): void {
-    this.ids = [];
-    this.index.clear();
-    this.mesh.count = 0;
+  dispose(): void {
+    for (const m of this.meshes) {
+      this.parent.remove(m);
+      m.dispose();
+    }
   }
 
-  /** Full: make a mesh twice as big and copy the instances over. */
+  /** Full: make meshes twice as big and copy the instances over. */
   private grow(): void {
-    const old = this.mesh;
-    const next = this.makeMesh(Math.max(1024, old.instanceMatrix.count * 2));
-    const m = new THREE.Matrix4();
-    const c = new THREE.Color();
-    for (let i = 0; i < this.ids.length; i++) {
-      old.getMatrixAt(i, m);
-      old.getColorAt(i, c);
-      next.setMatrixAt(i, m);
-      next.setColorAt(i, c);
+    const old = this.meshes;
+    const next = this.makeMeshes(this.capacity * 2);
+    (next[0].instanceMatrix.array as Float32Array).set(old[0].instanceMatrix.array);
+    (next[0].instanceColor!.array as Float32Array).set(old[0].instanceColor!.array);
+    for (const m of old) {
+      this.parent.remove(m);
+      m.dispose();
     }
-    next.count = this.ids.length;
-    this.parent.remove(old);
-    old.dispose();
-    this.mesh = next;
+    this.meshes = next;
   }
 
   private markDirty(): void {
-    // Raycasts use the bounding sphere; recompute it on the next pick.
+    // The bounding spheres (culling, raycasts) are recomputed when next needed.
+    for (const m of this.meshes) m.boundingSphere = null;
+    this.meshes[0].instanceMatrix.needsUpdate = true;
+    this.meshes[0].instanceColor!.needsUpdate = true;
+  }
+}
+
+/** Instances filled again every frame (containers that move), in one LOD. */
+class FrameBatch {
+  mesh: THREE.InstancedMesh;
+  ids: number[] = [];
+
+  constructor(
+    private parent: THREE.Object3D,
+    private geometry: THREE.BufferGeometry,
+    private material: THREE.Material,
+  ) {
+    this.mesh = this.makeMesh(16);
+  }
+
+  private makeMesh(capacity: number): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(this.geometry, this.material, capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.setColorAt(0, FALLBACK_COLOR); // creates the instanceColor buffer
+    mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+    mesh.count = 0;
+    mesh.frustumCulled = false; // moves every frame; few instances anyway
+    this.parent.add(mesh);
+    return mesh;
+  }
+
+  begin(): void {
+    this.ids.length = 0;
+  }
+
+  add(id: number, matrix: THREE.Matrix4, color: THREE.Color): void {
+    const i = this.ids.length;
+    if (i >= this.mesh.instanceMatrix.count) {
+      // Full: a mesh twice as big, with this frame's instances copied over.
+      const old = this.mesh;
+      this.mesh = this.makeMesh(i * 2);
+      (this.mesh.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array);
+      (this.mesh.instanceColor!.array as Float32Array).set(old.instanceColor!.array);
+      this.parent.remove(old);
+      old.dispose();
+    }
+    this.ids.push(id);
+    this.mesh.setMatrixAt(i, matrix);
+    this.mesh.setColorAt(i, color);
+  }
+
+  end(): void {
+    this.mesh.count = this.ids.length;
     this.mesh.boundingSphere = null;
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.instanceColor!.needsUpdate = true;
   }
+
+  dispose(): void {
+    this.parent.remove(this.mesh);
+    this.mesh.dispose();
+  }
+}
+
+/** One square of the map with the yard containers in it. */
+interface Cell {
+  box: Box3Like;
+  lod: Lod;
+  pools: Partial<Record<ContainerSize, LodPool>>;
 }
 
 export interface ContainerLayer {
@@ -137,26 +235,32 @@ export interface ContainerLayer {
   /** The yard blocks changed (built, demolished, use changed): redraw the containers in them. */
   setBlocks(blocks: YardBlock[]): void;
   applyChanges(changes: ContainerChange[]): void;
+  /**
+   * Once per frame, after the mover layer's update: picks the LOD of each
+   * cell and draws the carried containers. In the design view everything
+   * is LOD1 (seen from high above).
+   */
+  update(camera: THREE.Camera, designView: boolean): void;
   /** Id of the nearest container hit by the ray, or null. */
   pick(raycaster: THREE.Raycaster): number | null;
   /** Draws this container (or none, with null) in the highlight color. */
   setHighlight(id: number | null): void;
+  dispose(): void;
 }
 
-export function createContainerLayer(): ContainerLayer {
+export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
   const group = new THREE.Group();
   group.name = 'containers';
+  const material = modelMaterial(); // tinted per instance
 
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff }); // tinted per instance
-  const pools = {} as Record<ContainerSize, InstancePool>;
-  for (const size of SIZES) {
-    const geo = new THREE.BoxGeometry(
-      CONTAINER_LENGTH_M[size],
-      CONTAINER_HEIGHT_M,
-      CONTAINER_WIDTH_M,
-    );
-    pools[size] = new InstancePool(group, geo, material, 1024);
-  }
+  // Built at the first full state, from containers.json (it never changes).
+  let spec: ContainerSpec | null = null;
+  let models: Record<ContainerSize, ModelLods> | null = null;
+  let moving: Record<ContainerSize, [FrameBatch, FrameBatch]> | null = null;
+
+  const cells = new Map<string, Cell>();
+  const where = new Map<number, LodPool>(); // container id -> its pool, for those in the yard
+  const carried = new Set<number>(); // ids of containers on a truck or held by a crane
 
   // What the layer knows about the world (from the full state).
   const blocks = new Map<number, YardBlock>();
@@ -174,76 +278,186 @@ export function createContainerLayer(): ContainerLayer {
   const scale = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
 
-  /** Draws the container where loc says, or hides it if it is not in the yard. */
-  function place(c: Container, loc: ContainerLoc): void {
-    const pool = pools[c.size];
+  const heightScale = (c: Container) =>
+    c.highCube && spec ? spec.highCubeHeightM / spec.heightM : 1;
+
+  const poolAt = (
+    x: number,
+    z: number,
+    size: ContainerSize,
+    m: Record<ContainerSize, ModelLods>,
+  ) => {
+    const ix = Math.floor(x / CELL_M);
+    const iz = Math.floor(z / CELL_M);
+    const key = `${ix}:${iz}`;
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = {
+        box: {
+          minX: ix * CELL_M,
+          maxX: (ix + 1) * CELL_M,
+          minY: LAND_HEIGHT_M,
+          maxY: LAND_HEIGHT_M + CELL_HEIGHT_M,
+          minZ: iz * CELL_M,
+          maxZ: (iz + 1) * CELL_M,
+        },
+        lod: 1,
+        pools: {},
+      };
+      cells.set(key, cell);
+    }
+    let pool = cell.pools[size];
+    if (!pool) {
+      pool = new LodPool(group, m[size], material, FIRST_CAPACITY);
+      pool.setLod(cell.lod);
+      cell.pools[size] = pool;
+    }
+    return pool;
+  };
+
+  const leaveYard = (id: number) => {
+    where.get(id)?.remove(id);
+    where.delete(id);
+  };
+
+  /** Draws the container where its loc says, or hides it. */
+  function place(c: Container): void {
+    if (!models) return;
+    const loc = c.loc;
     const block = loc.at === 'yard' ? blocks.get(loc.blockId) : undefined;
-    // Containers on trucks are drawn by the movers layer (a box on the
-    // truck). Those on ships and in a crane's hands are not drawn yet.
-    if (loc.at !== 'yard' || !block) {
-      pool.remove(c.id);
+    if (loc.at === 'yard' && block) {
+      const p = yardSlotCenter(block, loc.bay, loc.row, c.size);
+      // The model's pivot is the middle of its bottom.
+      pos.set(p.x, LAND_HEIGHT_M + (loc.tier - 1) * CONTAINER_HEIGHT_M, p.z);
+      rot.setFromAxisAngle(up, block.rotation);
+      scale.set(1, heightScale(c), 1);
+      matrix.compose(pos, rot, scale);
+      const pool = poolAt(p.x, p.z, c.size, models);
+      if (where.get(c.id) !== pool) leaveYard(c.id);
+      pool.set(c.id, matrix, colorOf(c));
+      where.set(c.id, pool);
+      carried.delete(c.id);
       return;
     }
-    const height = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
-    const p = yardSlotCenter(block, loc.bay, loc.row, c.size);
-    pos.set(p.x, LAND_HEIGHT_M + (loc.tier - 1) * CONTAINER_HEIGHT_M + height / 2, p.z);
-    rot.setFromAxisAngle(up, block.rotation);
-    scale.set(1, height / CONTAINER_HEIGHT_M, 1);
-    matrix.compose(pos, rot, scale);
-    pool.set(c.id, matrix, colorOf(c));
+    leaveYard(c.id);
+    if (loc.at === 'unit' || loc.at === 'gateTruck') carried.add(c.id);
+    else carried.delete(c.id);
   }
+
+  const clear = () => {
+    for (const cell of cells.values()) for (const pool of Object.values(cell.pools)) pool.dispose();
+    cells.clear();
+    where.clear();
+    carried.clear();
+  };
+
+  const camPos = new THREE.Vector3();
+  const carryScale = new THREE.Vector3();
 
   return {
     object: group,
 
     reset(full) {
+      if (!models) {
+        spec = full.containerSpec;
+        const s = spec;
+        models = { 20: buildContainerModel(s, 20), 40: buildContainerModel(s, 40) };
+        const m = models;
+        moving = {
+          20: [
+            new FrameBatch(group, m[20].lod0, material),
+            new FrameBatch(group, m[20].lod1, material),
+          ],
+          40: [
+            new FrameBatch(group, m[40].lod0, material),
+            new FrameBatch(group, m[40].lod1, material),
+          ],
+        };
+      }
+      clear();
       blocks.clear();
       for (const b of full.yardBlocks) blocks.set(b.id, b);
       lineColors.clear();
       for (const l of full.shippingLines) lineColors.set(l.id, new THREE.Color(l.color));
       containers.clear();
-      for (const pool of Object.values(pools)) pool.clear();
       for (const c of full.containers) {
         containers.set(c.id, c);
-        place(c, c.loc);
+        place(c);
       }
     },
 
     setBlocks(list) {
       blocks.clear();
       for (const b of list) blocks.set(b.id, b);
-      for (const c of containers.values()) if (c.loc.at === 'yard') place(c, c.loc);
+      for (const c of containers.values()) if (c.loc.at === 'yard') place(c);
     },
 
     applyChanges(changes) {
       for (const ch of changes) {
         if (ch.type === 'add') {
           containers.set(ch.container.id, ch.container);
-          place(ch.container, ch.container.loc);
+          place(ch.container);
         } else if (ch.type === 'move') {
           const c = containers.get(ch.id);
           if (!c) continue; // not known yet: the full state will bring it
           c.loc = ch.loc;
-          place(c, ch.loc);
+          place(c);
         } else {
-          const c = containers.get(ch.id);
-          if (!c) continue;
           containers.delete(ch.id);
-          pools[c.size].remove(ch.id);
+          leaveYard(ch.id);
+          carried.delete(ch.id);
         }
       }
     },
 
+    update(camera, designView) {
+      camera.getWorldPosition(camPos);
+      for (const cell of cells.values()) {
+        const lod = designView
+          ? 1
+          : chooseLod(distanceToBox(camPos.x, camPos.y, camPos.z, cell.box), cell.lod);
+        if (lod === cell.lod) continue;
+        cell.lod = lod;
+        for (const pool of Object.values(cell.pools)) pool.setLod(lod);
+      }
+
+      if (!moving) return;
+      for (const size of SIZES) for (const b of moving[size]) b.begin();
+      for (const id of carried) {
+        const c = containers.get(id);
+        if (!c) continue;
+        const holder =
+          c.loc.at === 'unit' ? c.loc.unitId : c.loc.at === 'gateTruck' ? c.loc.truckId : null;
+        if (holder === null || !carryMatrix(holder, matrix)) continue; // its truck is not drawn
+        matrix.scale(carryScale.set(1, heightScale(c), 1));
+        pos.setFromMatrixPosition(matrix);
+        const lod: Lod = !designView && pos.distanceTo(camPos) < LOD0_MAX_DISTANCE_M ? 0 : 1;
+        moving[c.size][lod].add(id, matrix, colorOf(c));
+      }
+      for (const size of SIZES) for (const b of moving[size]) b.end();
+    },
+
     pick(raycaster) {
-      for (const hit of raycaster.intersectObject(group, true)) {
-        if (hit.instanceId === undefined) continue;
-        for (const pool of Object.values(pools)) {
-          if (pool.mesh !== hit.object) continue;
-          const id = pool.idAt(hit.instanceId);
-          if (id !== undefined) return id;
+      const best = { id: null as number | null, distance: Infinity };
+      const consider = (mesh: THREE.InstancedMesh, idAt: (i: number) => number | undefined) => {
+        if (mesh.count === 0) return;
+        const hit = raycaster.intersectObject(mesh, false)[0]; // sorted: nearest first
+        const id = hit?.instanceId === undefined ? undefined : idAt(hit.instanceId);
+        if (hit && id !== undefined && hit.distance < best.distance) {
+          best.id = id;
+          best.distance = hit.distance;
+        }
+      };
+      // The yard against the simple LOD1 shape, whichever LOD is visible.
+      for (const cell of cells.values()) {
+        for (const pool of Object.values(cell.pools)) consider(pool.meshes[1], (i) => pool.idAt(i));
+      }
+      if (moving) {
+        for (const size of SIZES) {
+          for (const b of moving[size]) consider(b.mesh, (i) => b.ids[i]);
         }
       }
-      return null;
+      return best.id;
     },
 
     setHighlight(id) {
@@ -251,8 +465,21 @@ export function createContainerLayer(): ContainerLayer {
       highlighted = id;
       for (const changed of [old, id]) {
         const c = changed === null ? undefined : containers.get(changed);
-        if (c) pools[c.size].setColor(c.id, colorOf(c));
+        if (c) where.get(c.id)?.setColor(c.id, colorOf(c));
       }
+      // Carried containers take their color every frame.
+    },
+
+    dispose() {
+      clear();
+      if (moving) for (const size of SIZES) for (const b of moving[size]) b.dispose();
+      if (models) {
+        for (const size of SIZES) {
+          models[size].lod0.dispose();
+          models[size].lod1.dispose();
+        }
+      }
+      material.dispose();
     },
   };
 }

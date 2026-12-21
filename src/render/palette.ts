@@ -1,10 +1,27 @@
 // All colors of the 3D and design views in one place (GDD 7.1): realistic
 // and neutral, not colorful. Grey-blue sea, olive green and dull brown
 // land, grey concrete and asphalt, faded yellow or orange equipment.
-// Container colors are not here: they come from the shipping lines
-// (src/data/shipping-lines.json).
+// The one exception: the colors of the shipping lines (brick red, grey
+// blue, dark green, grey, cream, brown) are game data in
+// src/data/shipping-lines.json, because the sim and the HUD know the lines
+// too. The containers get them as instance colors.
 //
 // Warning and selection colors stay clear on purpose: they must stand out.
+
+/** CSS form ('#rrggbb') of a palette color, for 2D canvas drawing. */
+export function cssColor(color: number): string {
+  return `#${color.toString(16).padStart(6, '0')}`;
+}
+
+/** White: a material color that leaves vertex and instance colors as they are. */
+export const NO_TINT = 0xffffff;
+
+/** Sun and the soft light from all around (renderer.ts, the gallery). */
+export const LIGHT = {
+  sun: 0xffffff,
+  sky: 0xeef4ff, // from above
+  ground: 0x8a8f94, // from below
+} as const;
 
 /** Sky and fog. */
 export const SKY = 0xdde3e7;
@@ -68,7 +85,6 @@ export const MOVER = {
   truck: 0xc09a5b, // faded orange cab
   ownerCab: 0x56718f,
   ownerChassis: 0x50555a,
-  cargo: 0x9aa1a7, // container on a truck when its line is not known
   tugHull: 0x7d4a40, // dull red-brown
   tugHouse: 0xe6e5e0,
   reachStacker: 0xc09a5b,
@@ -88,6 +104,21 @@ export const SHIP = {
 /** Containers whose line is not known. */
 export const CONTAINER_FALLBACK = 0x888888;
 
+/**
+ * Brightness of the parts of a container model (models/container.ts), as
+ * vertex colors. The line color (instance color) is multiplied with them,
+ * so white keeps the line color and grey darkens it. Without textures this
+ * is what makes the frame, the corner castings, and the doors readable.
+ */
+export const CONTAINER_SHADE = {
+  panel: 0xffffff, // corrugated walls, roof, doors
+  frame: 0xdedede, // corner posts and rails
+  casting: 0xa8a8a8, // corner castings, worn darker
+  lockBar: 0xc4c4c4, // lock bars and their handles
+  gap: 0x4a4a4a, // the dark seam between the doors
+  far: 0xf4f4f4, // the far model (LOD1), a bit darker than the walls
+} as const;
+
 /** Marks that must stand out. */
 export const MARK = {
   selected: 0xe08a00,
@@ -98,4 +129,16 @@ export const MARK = {
   problem: 0xd64541,
   snapGuide: 0xd63384,
   quayFront: 0x1d5fb4,
+  warning: 0xe67e22, // warning sign: no road, quay out of reach (layers/pathMarks.ts)
+  snap: 0x1d5fb4, // snap ring of the design mode
+  symbol: 0xffffff, // the white inside of the marks
+  symbolOutline: 0x2b3035,
+} as const;
+
+/** The asset gallery (?gallery, render/gallery.ts). */
+export const GALLERY = {
+  background: 0xdde3e7,
+  ground: 0xc9c9c4,
+  grid: 0x9a9b98, // 1 m lines
+  gridMajor: 0x5d6670, // 10 m lines
 } as const;

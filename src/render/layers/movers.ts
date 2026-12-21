@@ -10,11 +10,12 @@
 // parts of a kind sharing the same instance matrices. Models are built
 // along +x (forward) and turned by the heading. pick() finds the object
 // under the cursor (its id), so units can be selected.
-// A truck carrying a container (extra = its size, 20 or 40) is drawn with
-// a container box on top, in a plain container color.
+// Containers on trucks and in the hands of cranes are drawn by the
+// container layer (with their line color): carryMatrix() tells it where
+// each object holds one this frame.
 import * as THREE from 'three';
 import { MOVER_STRIDE, MoverKind } from '../../shared/protocol';
-import { CONTAINER_HEIGHT_M, CONTAINER_LENGTH_M, CONTAINER_WIDTH_M } from '../../shared/geometry';
+import { CONTAINER_WIDTH_M } from '../../shared/geometry';
 import { LAND_HEIGHT_M } from './terrain';
 import { MOVER } from '../palette';
 
@@ -26,9 +27,6 @@ const TRUCK_COLOR = MOVER.truck;
 const OWNER_TRUCK = { length: 17, cab: 5, width: 2.5 };
 const OWNER_CAB_COLOR = MOVER.ownerCab;
 const OWNER_CHASSIS_COLOR = MOVER.ownerChassis;
-/** Height of a truck's deck, where a container stands. */
-const DECK_M: Record<number, number> = { [MoverKind.truck]: 3, [MoverKind.externalTruck]: 1.5 };
-const CARGO_COLOR = MOVER.cargo; // container on a truck (its line color is not known here)
 // Tugboat (tug-asd-28): 28 x 10 m, dull red hull, white wheelhouse forward.
 const TUG_SIZE = { length: 28, width: 10 };
 const TUG_HULL_COLOR = MOVER.tugHull;
@@ -45,6 +43,33 @@ const RTG_SIZE = { length: 12, width: 26, height: 20 };
 const RTG_COLOR = MOVER.rtg;
 const RTG_SILL_COLOR = MOVER.rtgSill;
 
+/**
+ * Where each kind holds a container: the middle of the container's bottom,
+ * forwardM along the model's +x and upM above its base, turned by yaw from
+ * the model's heading. Trucks carry it on the deck, lengthwise. Cranes
+ * hold it at a fixed spot for now (the boom tip of the HMC, in front of
+ * the reach stacker, under the RTG trolley) until their models get moving
+ * parts (Tugas 35 and 37).
+ */
+const CARRY: Record<number, { forwardM: number; upM: number; yaw: number }> = {
+  [MoverKind.truck]: { forwardM: 0, upM: TRUCK_SIZE.height, yaw: 0 },
+  [MoverKind.externalTruck]: {
+    forwardM: -OWNER_TRUCK.length / 2 + (OWNER_TRUCK.length - OWNER_TRUCK.cab) / 2,
+    upM: 1.5, // top of the chassis
+    yaw: 0,
+  },
+  // Gripped by its long side, across the machine.
+  [MoverKind.reachStacker]: {
+    forwardM: RS_SIZE.length / 2 + CONTAINER_WIDTH_M / 2,
+    upM: 2,
+    yaw: Math.PI / 2,
+  },
+  // Under the boom tip, along the quay (across the boom).
+  [MoverKind.hmc]: { forwardM: 34, upM: 12, yaw: Math.PI / 2 },
+  // Under the trolley, along the yard rows (the RTG's travel).
+  [MoverKind.rtg]: { forwardM: 0, upM: 12, yaw: 0 },
+};
+
 interface Frame {
   data: Float32Array;
   timeMs: number; // when it arrived on the main thread
@@ -55,6 +80,12 @@ export interface MoverLayer {
   push(movers: Float32Array, timeMs: number): void; // a new snapshot arrived
   update(nowMs: number): void; // once per frame
   pick(raycaster: THREE.Raycaster): number | null; // id of the nearest object hit
+  /**
+   * Sets out to where object id holds a container this frame (bottom
+   * middle, turned with the object). False if the object is not drawn or
+   * does not carry containers. Valid after update().
+   */
+  carryMatrix(id: number, out: THREE.Matrix4): boolean;
 }
 
 /** Shortest turn from a to b, so 359 degrees -> 1 degree goes +2, not -358. */
@@ -173,23 +204,11 @@ export function createMoverLayer(): MoverLayer {
   group.name = 'movers';
   for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
 
-  // Containers on trucks: one mesh per size, filled each frame.
-  const cargoMaterial = new THREE.MeshLambertMaterial({ color: CARGO_COLOR });
-  const cargo = new Map(
-    ([20, 40] as const).map((size) => {
-      const geometry = new THREE.BoxGeometry(
-        CONTAINER_LENGTH_M[size],
-        CONTAINER_HEIGHT_M,
-        CONTAINER_WIDTH_M,
-      );
-      geometry.translate(0, CONTAINER_HEIGHT_M / 2, 0);
-      const mesh = newMesh(geometry, cargoMaterial, 16);
-      group.add(mesh);
-      return [size as number, { geometry, mesh }];
-    }),
-  );
-  const cargoMatrix = new THREE.Matrix4();
-  const cargoPos = new THREE.Vector3();
+  // Where each object is this frame (interpolated), for carryMatrix().
+  const drawnAt = new Map<number, number>(); // id -> offset in poses
+  let poses = new Float64Array(0); // x, z, heading, kind per object
+  const carryPos = new THREE.Vector3();
+  const carryRot = new THREE.Quaternion();
 
   let prev: Frame | null = null;
   let cur: Frame | null = null;
@@ -239,23 +258,8 @@ export function createMoverLayer(): MoverLayer {
       const t = prev ? Math.min(1, Math.max(0, (nowMs - cur.timeMs) / interval)) : 1;
       const d = cur.data;
       const next = new Map<number, number>(); // kind -> next instance index
-      // Room for the containers on trucks.
-      const loaded = new Map<number, number>(); // size -> trucks carrying one
-      for (let o = 0; o < d.length; o += MOVER_STRIDE) {
-        if (DECK_M[d[o + 1]!] !== undefined && cargo.has(d[o + 5]!)) {
-          loaded.set(d[o + 5]!, (loaded.get(d[o + 5]!) ?? 0) + 1);
-        }
-      }
-      for (const [size, c] of cargo) {
-        const n = loaded.get(size) ?? 0;
-        if (n > c.mesh.instanceMatrix.count) {
-          group.remove(c.mesh);
-          c.mesh.dispose();
-          c.mesh = newMesh(c.geometry, cargoMaterial, n * 2);
-          group.add(c.mesh);
-        }
-        c.mesh.count = 0;
-      }
+      drawnAt.clear();
+      if (poses.length < (d.length / MOVER_STRIDE) * 4) poses = new Float64Array(d.length);
       for (let o = 0; o < d.length; o += MOVER_STRIDE) {
         const k = kinds.get(d[o + 1]!);
         if (!k) continue;
@@ -276,15 +280,13 @@ export function createMoverLayer(): MoverLayer {
         next.set(d[o + 1]!, i + 1);
         k.ids[i] = d[o]!;
         for (const part of k.parts) part.mesh.setMatrixAt(i, matrix);
-        const deck = DECK_M[d[o + 1]!];
-        const box = cargo.get(d[o + 5]!);
-        if (deck !== undefined && box) {
-          cargoPos.set(x, k.baseY + deck, z);
-          cargoMatrix.compose(cargoPos, rot, one);
-          box.mesh.setMatrixAt(box.mesh.count++, cargoMatrix);
-        }
+        const at = drawnAt.size * 4;
+        drawnAt.set(d[o]!, at);
+        poses[at] = x;
+        poses[at + 1] = z;
+        poses[at + 2] = heading;
+        poses[at + 3] = d[o + 1]!;
       }
-      for (const c of cargo.values()) c.mesh.instanceMatrix.needsUpdate = true;
       for (const k of kinds.values()) {
         k.ids.length = k.count;
         for (const part of k.parts) part.mesh.instanceMatrix.needsUpdate = true;
@@ -307,6 +309,25 @@ export function createMoverLayer(): MoverLayer {
         }
       }
       return best?.id ?? null;
+    },
+
+    carryMatrix(id, out) {
+      const at = drawnAt.get(id);
+      if (at === undefined) return false;
+      const kind = poses[at + 3]!;
+      const spot = CARRY[kind];
+      const k = kinds.get(kind);
+      if (!spot || !k) return false;
+      const heading = poses[at + 2]!;
+      // The model's +x turned by heading points to (cos, -sin) on the ground.
+      carryPos.set(
+        poses[at]! + Math.cos(heading) * spot.forwardM,
+        k.baseY + spot.upM,
+        poses[at + 1]! - Math.sin(heading) * spot.forwardM,
+      );
+      carryRot.setFromAxisAngle(up, heading + spot.yaw);
+      out.compose(carryPos, carryRot, one);
+      return true;
     },
   };
 }

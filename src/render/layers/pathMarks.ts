@@ -12,6 +12,7 @@
 //   with the zoom.
 import * as THREE from 'three';
 import type { Vec2 } from '../../shared/types';
+import { cssColor, MARK } from '../palette';
 import { LAND_HEIGHT_M } from './terrain';
 
 const MARK_PX = 26; // size on screen in the design view, CSS pixels
@@ -20,8 +21,10 @@ const HANDLE_PX = 14;
 const MARK_3D_SCALE = 0.04; // part of the view height in the 3D view
 const MARK_3D_Y_M = LAND_HEIGHT_M + 2; // the sign stands on this, over the place
 const DESIGN_Y_M = LAND_HEIGHT_M + 25; // above the plan preview
-const WARNING_COLOR = '#e67e22';
-const SNAP_COLOR = '#1d5fb4';
+const WARNING_COLOR = cssColor(MARK.warning);
+const SNAP_COLOR = cssColor(MARK.snap);
+const SYMBOL_COLOR = cssColor(MARK.symbol);
+const SYMBOL_OUTLINE = cssColor(MARK.symbolOutline);
 
 export interface PathMarkLayer {
   object: THREE.Group;
@@ -144,9 +147,9 @@ function drawWarning(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = WARNING_COLOR;
   ctx.fill();
   ctx.lineWidth = 4;
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = SYMBOL_COLOR;
   ctx.stroke();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = SYMBOL_COLOR;
   ctx.font = `bold ${s * 0.5}px sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -166,9 +169,9 @@ function drawSnapRing(ctx: CanvasRenderingContext2D): void {
 /** Resize handle: a white square with a dark edge. */
 function drawHandle(ctx: CanvasRenderingContext2D): void {
   const s = TEX_PX;
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = SYMBOL_COLOR;
   ctx.fillRect(8, 8, s - 16, s - 16);
   ctx.lineWidth = 6;
-  ctx.strokeStyle = '#2b3035';
+  ctx.strokeStyle = SYMBOL_OUTLINE;
   ctx.strokeRect(8, 8, s - 16, s - 16);
 }

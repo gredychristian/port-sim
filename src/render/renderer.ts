@@ -30,7 +30,7 @@ import { createPathMarkLayer } from './layers/pathMarks';
 import { createShipLayer } from './layers/ships';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
-import { SKY } from './palette';
+import { LIGHT, SKY } from './palette';
 import { createWeatherEffect } from './weather';
 
 /** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
@@ -59,10 +59,10 @@ export function createRenderer(container: HTMLElement): Renderer {
   const camera = new THREE.PerspectiveCamera(50, 1, 1, 60000);
 
   // Sun high in the north-east sky plus soft light from all around.
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  const sun = new THREE.DirectionalLight(LIGHT.sun, 2.2);
   sun.position.set(0.4, 1, -0.3);
   scene.add(sun);
-  const ambient = new THREE.HemisphereLight(0xeef4ff, 0x8a8f94, 1.2);
+  const ambient = new THREE.HemisphereLight(LIGHT.sky, LIGHT.ground, 1.2);
   scene.add(ambient);
   // Grayer sky and rain in bad weather (weather.ts).
   const weather = createWeatherEffect({ scene, fog, skyColor: SKY_COLOR, sun, ambient });
@@ -70,8 +70,9 @@ export function createRenderer(container: HTMLElement): Renderer {
   const terrain = createTerrain();
   scene.add(terrain.object);
 
-  const containers = createContainerLayer();
   const movers = createMoverLayer();
+  // Containers on trucks and cranes go where the movers hold them.
+  const containers = createContainerLayer((id, out) => movers.carryMatrix(id, out));
   const structures = createStructureLayer();
   const preview = createBuildPreviewLayer();
   preview.object.visible = false;
@@ -241,6 +242,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     movers.update(now);
     ships.update(now);
+    containers.update(designOn ? design.camera : camera, designOn);
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
@@ -259,6 +261,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       design.dispose();
       controls.dispose();
       structures.dispose();
+      containers.dispose();
       preview.dispose();
       pathMarks.dispose();
       ships.dispose();

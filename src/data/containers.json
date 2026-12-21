@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "lengthM": { "20": 6.058, "40": 12.192 },
+  "widthM": 2.438,
+  "heightM": 2.59,
+  "highCubeHeightM": 2.9,
+  "detail": {
+    "cornerCasting": { "lengthM": 0.178, "widthM": 0.162, "heightM": 0.118 },
+    "cornerPostInsetM": 0.006,
+    "railDepthM": 0.1,
+    "railInsetM": 0.012,
+    "topSideRailHeightM": 0.1,
+    "bottomSideRailHeightM": 0.16,
+    "topEndRailHeightM": 0.13,
+    "bottomEndRailHeightM": 0.2,
+    "roofInsetM": 0.02,
+    "sideWall": {
+      "pitchM": 0.278,
+      "outerFlatM": 0.072,
+      "depthM": 0.036,
+      "insetM": 0.016
+    },
+    "frontWall": {
+      "pitchM": 0.33,
+      "outerFlatM": 0.1,
+      "depthM": 0.05,
+      "insetM": 0.016
+    },
+    "door": {
+      "insetM": 0.09,
+      "seamM": 0.02,
+      "lockBarOffsetsM": [0.15, 0.62],
+      "lockBarDiameterM": 0.03,
+      "lockBarStandoffM": 0.04,
+      "handleLengthM": 0.35,
+      "handleHeightM": 1.05,
+      "handleSectionM": 0.035
+    }
+  },
+  "lod1": { "bevelM": 0.05 }
+}

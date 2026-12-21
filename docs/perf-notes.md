@@ -25,6 +25,20 @@ Uji performa minggu 1 (GDD 8.2, `docs/architecture.md` bagian 14 Tugas 6).
 
 `?perf=1` mencapai 60 FPS di ketiga skenario (Jauh, Dekat, Acak), juga setelah tata letak yard diubah ke aturan lajur slot (GDD 4.3). Angka ini jauh di atas target 30 FPS, jadi batas jumlah objek di GDD 8.2 tidak perlu diturunkan. Detail perangkat, browser, dan resolusi belum dicatat.
 
+## Model container detail (Tugas 32)
+
+Container sekarang berupa model prosedural dengan dua LOD (`render/models/container.ts`): LOD0 530 segitiga (20 ft) dan 794 (40 ft), hanya untuk sel yard yang lebih dekat dari 150 m ke kamera; sisanya LOD1 (44 segitiga). Yard dibagi per sel 64 x 64 m, jadi sel di luar layar tidak digambar.
+
+Hitungan per frame di `?perf=1` (20.000 container, 200 truk), dari `renderer.info` di Chrome headless (render perangkat lunak, jadi hanya hitungannya yang dipakai, bukan FPS-nya):
+
+| Posisi kamera | Segitiga per frame | Draw call |
+|---|---|---|
+| Awal (seluruh yard terlihat, semua LOD1) | sekitar 1,14 juta | 259 |
+| Dekat di atas yard (sebagian LOD0) | sekitar 1,5 juta | 29 |
+| Rendah di antara tumpukan (sebagian LOD0) | sekitar 1,54 juta | 24 |
+
+Sebelumnya container berupa kotak 12 segitiga (sekitar 240.000 segitiga untuk 20.000 container, 2 draw call). FPS di laptop grafis terintegrasi belum diukur: ulangi skenario Jauh, Dekat, dan Acak di atas dan catat hasilnya di tabel Hasil.
+
 ## Sesi 30 menit (Tugas 29, GDD 10.5.3)
 
 Kriteria: satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafis integrasi.
