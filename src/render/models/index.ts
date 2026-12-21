@@ -19,6 +19,7 @@ import { buildContainerModel } from './container';
 import { buildFeederShipModel, feederHeightM, hasShipModel } from './feederShip';
 import { buildHmcModel, hasHmcModel, hmcHeightM, poseHmc } from './hmc';
 import { buildTruckModel, setWheelTurn } from './truck';
+import { buildTugboatModel, hasTugModel, tugHeightM } from './tugboat';
 
 /** The data the models are built from. */
 export interface ModelSpecs {
@@ -170,9 +171,20 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       },
     };
   });
+  const tugs = specs.equipment.filter(hasTugModel).map((item): GalleryEntry => ({
+    name: `${item.brand} ${item.model} (${item.id})`,
+    sizeM: {
+      length: item.footprint.lengthM,
+      width: item.footprint.widthM,
+      height: tugHeightM(item),
+    },
+    lods: buildTugboatModel(item),
+    copies: [{ color: NO_TINT }],
+  }));
   return [
     ...trucks,
     ...cranes,
+    ...tugs,
     ...ships,
     {
       name: 'Container 20 ft',

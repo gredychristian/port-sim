@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -132,7 +132,35 @@
       "lifeYears": 30,
       "delivery": { "by": "self", "leadDays": 1, "batch": 1 },
       "specs": { "bollardPullT": 60, "speedKn": 13 },
-      "footprint": { "lengthM": 28, "widthM": 10 }
+      "footprint": { "lengthM": 28, "widthM": 10 },
+      "tugModel": {
+        "depthM": 4.6,
+        "draftM": 3.6,
+        "bowM": 7,
+        "sternCornerM": 1.4,
+        "bulwarkM": 1,
+        "forecastle": { "lengthM": 15, "heightM": 1.6 },
+        "fender": {
+          "thicknessM": 0.5,
+          "heightM": 1.3,
+          "stripM": 0.3,
+          "tyreM": 1,
+          "tyreWidthM": 0.4,
+          "tyreSpacingM": 2.2
+        },
+        "deckhouse": { "forwardM": 3.5, "lengthM": 9, "widthM": 7.4, "heightM": 2.5 },
+        "wheelhouse": {
+          "forwardM": 4,
+          "lengthM": 4.6,
+          "widthM": 6.6,
+          "heightM": 3.2,
+          "windowM": 1.4
+        },
+        "mast": { "heightM": 4.5 },
+        "exhaust": { "heightM": 3.4, "diameterM": 0.7 },
+        "towingPost": { "forwardM": -9.5, "heightM": 1.6, "widthM": 2.6 },
+        "winch": { "forwardM": -5.5, "lengthM": 1.8, "widthM": 3.2, "heightM": 1.3 }
+      }
     }
   ]
 }

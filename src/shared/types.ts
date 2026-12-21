@@ -1096,6 +1096,44 @@ export interface EquipmentItem {
   modelSpec?: HmcModelSpec;
   /** Terminal truck: sizes of the tractor and chassis model (render/models/truck.ts). */
   truckModel?: TruckModelSpec;
+  /** Tugboat: sizes of the hull and superstructure model (render/models/tugboat.ts). */
+  tugModel?: TugModelSpec;
+}
+
+/**
+ * Sizes of a tugboat model (equipment.json tugModel, render/models/tugboat.ts),
+ * meters. The footprint is the whole boat with its fenders; the hull lies
+ * inside it by fenderM all round. Along = the heading (+x), across = z,
+ * y up from the keel. "forwardM" places a part's middle forward of the
+ * boat's middle (< 0: aft of it).
+ */
+export interface TugModelSpec {
+  depthM: number; // keel to the main deck at the side
+  draftM: number; // keel to the waterline
+  bowM: number; // the rounded bow, from its tip back to the straight sides
+  sternCornerM: number; // the cut corners of the transom
+  bulwarkM: number; // height of the wall round the deck edge
+  forecastle: { lengthM: number; heightM: number }; // raised foredeck from the bow tip, above the main deck
+  fender: {
+    thicknessM: number; // the thick rubber at bow and stern (the footprint margin)
+    heightM: number;
+    stripM: number; // thickness of the rubbing band along the sides
+    tyreM: number; // diameter of the tyres hung along the sides
+    tyreWidthM: number;
+    tyreSpacingM: number;
+  };
+  deckhouse: { forwardM: number; lengthM: number; widthM: number; heightM: number }; // on the forecastle
+  wheelhouse: {
+    forwardM: number;
+    lengthM: number;
+    widthM: number;
+    heightM: number;
+    windowM: number; // the window band all round, under the roof
+  };
+  mast: { heightM: number }; // on the wheelhouse roof
+  exhaust: { heightM: number; diameterM: number }; // two stacks behind the wheelhouse
+  towingPost: { forwardM: number; heightM: number; widthM: number }; // the H-bitt on the aft deck
+  winch: { forwardM: number; lengthM: number; widthM: number; heightM: number }; // towing winch, aft deck
 }
 
 /**

@@ -153,6 +153,30 @@ export const TRUCK = {
   mudflap: 0x222425,
 } as const;
 
+/**
+ * The detailed tugboat (models/tugboat.ts), as vertex colors: a dull
+ * red-brown hull with dark antifouling below the waterline, a worn grey
+ * deck, a white deckhouse and wheelhouse with dark windows, black rubber
+ * fenders and tyres, a faded yellow towing post.
+ */
+export const TUG = {
+  topside: 0x7d4a40, // dull red-brown, like MOVER.tugHull
+  bottom: 0x3f3634, // antifouling below the waterline
+  bulwarkInside: 0xb9b6ae,
+  deck: 0x5f625e, // worn grey steel deck
+  house: 0xe6e5e0,
+  roof: 0xcfccc4,
+  window: 0x2a3036,
+  rubber: 0x262829,
+  tyre: 0x2e3032,
+  mast: 0xd8d5cd,
+  exhaust: 0xd8d5cd,
+  exhaustTop: 0x2f3134,
+  towingPost: 0xc2a85a, // faded yellow
+  winch: 0x4b5157,
+  bollard: 0x3a3d40,
+} as const;
+
 /** Ships (layers/ships.ts): the plain stand-in of a class without a detailed model. */
 export const SHIP = {
   hull: 0x4e3532, // dark red-brown
