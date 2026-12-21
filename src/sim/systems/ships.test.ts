@@ -23,7 +23,7 @@ const ALL_LAND: GameMap = { ...COAST_MAP, id: 'land', terrain: flatHeightmap(5) 
 
 function newShip(w: World): Ship {
   const s = spawnShip(w, {
-    classId: 'feeder-1700',
+    classId: 'feeder-1000',
     lineId: 'lembayung',
     name: 'MV Uji',
     contractId: 0,
@@ -121,7 +121,7 @@ describe('ships', () => {
   it('refuses a ship when the map has no open sea', () => {
     const w = seaWorld(ALL_LAND);
     const s = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       name: 'X',
       contractId: 0,
@@ -130,7 +130,7 @@ describe('ships', () => {
     expect(w.ships).toHaveLength(0);
     expect(
       typeof spawnShip(seaWorld(null), {
-        classId: 'feeder-1700',
+        classId: 'feeder-1000',
         lineId: 'lembayung',
         name: 'X',
         contractId: 0,

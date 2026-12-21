@@ -69,7 +69,7 @@ export interface World {
   upgrades: Record<string, number>; // terminal upgrades bought: id -> level (sim/upgrades.ts)
   nextId: number; // single counter for every object ID
   // Default names (sim/naming.ts): the last number given per kind ("hmc",
-  // "quay") or ship class ("ship:feeder-1700"). Only goes up: never reused.
+  // "quay") or ship class ("ship:feeder-1000"). Only goes up: never reused.
   nameCounters: Record<string, number>;
   structures: Structure[]; // built by the design mode (applyPlan)
   structuresChanged: boolean; // send all structures in the next snapshot

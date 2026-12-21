@@ -206,7 +206,7 @@ export function exportTerminal(
 /** A feeder sailing in to the anchorage (not fetched yet), with teu TEU of import containers. */
 export function incomingShip(w: World, teu: number): Ship {
   const ship = spawnShip(w, {
-    classId: 'feeder-1700',
+    classId: 'feeder-1000',
     lineId: 'lembayung',
     name: 'MV Uji',
     contractId: 0,

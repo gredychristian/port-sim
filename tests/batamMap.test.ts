@@ -77,7 +77,7 @@ describe('Batam map', () => {
   it('a ship sails in from the map edge and anchors', () => {
     const w = batamWorld();
     const ship = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       name: 'MV Batam',
       contractId: 0,
@@ -103,7 +103,7 @@ describe('Batam map', () => {
     const w = batamWorld();
     applyPlan(w, { items: [{ key: 1, action: 'build', shape: yard(LAND) }] });
     const ship = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       name: 'MV Batam',
       contractId: 0,

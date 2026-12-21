@@ -8,11 +8,14 @@
 import { gameMapOf } from '../../shared/map';
 import { encodeHeights } from '../../shared/terrain/heightmap';
 import { NAME_LABEL } from '../../shared/naming';
+import { hasStowage, StowGrid } from '../../shared/shipStowage';
 import type { StructureShape, StructureType } from '../../shared/types';
 import { flattenFootprints } from '../build';
 import { equipmentItem } from '../equipment';
 import { getMapPreset } from '../maps';
+import { newHatches } from '../hatches';
 import { defaultName, defaultShipName } from '../naming';
+import { shipClassOf } from '../systems/ships';
 import { weatherSeed } from '../systems/weather';
 
 /** A parsed save file before it is checked: plain JSON data. */
@@ -164,6 +167,18 @@ export const migrations: Record<number, Migration> = {
   // have a kind and a name, and the save has the counters of the default
   // names. Older saves had none: see nameOldSave.
   18: (s) => ({ ...nameOldSave(s), version: 19 }),
+  // Version 20 (Task 34, the detailed feeder): ships have hatch covers,
+  // and a load's place on board says hold or deck. The feeder class is
+  // feeder-1000 now, with its slots in a hold and on deck: see stowOldSave.
+  19: (s) => ({ ...stowOldSave(s), version: 20 }),
+};
+
+/** Ship classes renamed since: old id -> new id. */
+export const RENAMED_CLASSES: Readonly<Record<string, string>> = { 'feeder-1700': 'feeder-1000' };
+
+const classIdNow = (id: unknown): string => {
+  const s = String(id);
+  return RENAMED_CLASSES[s] ?? s;
 };
 
 type RawObject = Record<string, unknown>;
@@ -221,7 +236,7 @@ function nameOldSave(s: RawSave): RawSave {
   const toCome = active.filter((c) => !shipIds.has(c.shipId));
   const shipNames = new Map<unknown, string>();
   for (const x of byId([...ships, ...toCome.map((c) => ({ id: c.shipId, classId: c.classId }))])) {
-    shipNames.set(x.id, defaultShipName(counters, String(x.classId)));
+    shipNames.set(x.id, defaultShipName(counters, classIdNow(x.classId)));
   }
   if (rawList(s.ships)) {
     out.ships = ships.map((x) => ({ ...x, kind: 'ship', name: shipNames.get(x.id) }));
@@ -244,6 +259,94 @@ function nameOldSave(s: RawSave): RawSave {
   }
 
   out.nameCounters = counters;
+  return out;
+}
+
+/**
+ * Version 19 -> 20:
+ * - Renamed classes (RENAMED_CLASSES) in ships, contracts, and the name
+ *   counters (two counters for one class keep the higher number).
+ * - Every ship of a class with holds gets its covers, all closed.
+ * - The containers on board are stowed again in the new slots (StowGrid),
+ *   lowest tier first so none floats: imports in the hold if they were in
+ *   it, exports on deck. Loads on their way to a ship keep a place on its
+ *   deck (toShip.deck): with every cover closed, the deck takes them.
+ */
+function stowOldSave(s: RawSave): RawSave {
+  const out: RawSave = { ...s };
+  const renameIn = (list: unknown) =>
+    rawList(list)?.map((x) =>
+      x.classId === undefined ? x : { ...x, classId: classIdNow(x.classId) },
+    ) ?? list;
+  const ships = rawList(renameIn(s.ships)) ?? [];
+  if (rawList(s.ships)) {
+    out.ships = ships.map((x) => {
+      const cls = shipClassOf(String(x.classId));
+      const hatches = cls ? newHatches(cls) : undefined;
+      return hatches ? { ...x, hatches } : x;
+    });
+  }
+  if (isRawObject(s.contracts)) {
+    const c = s.contracts;
+    out.contracts = {
+      ...c,
+      offers: renameIn(c.offers),
+      active: renameIn(c.active),
+      history: renameIn(c.history),
+    };
+  }
+  if (isRawObject(s.nameCounters)) {
+    const counters: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(s.nameCounters)) {
+      const key = k.startsWith('ship:') ? `ship:${classIdNow(k.slice(5))}` : k;
+      const old = counters[key];
+      counters[key] = typeof old === 'number' && typeof v === 'number' ? Math.max(old, v) : v;
+    }
+    out.nameCounters = Object.fromEntries(
+      Object.entries(counters).sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+  }
+
+  const containers = rawList(s.containers);
+  const jobs = rawList(s.jobs);
+  if (!containers) return out;
+  const OLD_HOLD_TIERS = 4; // feeder-1700: tiersBelow
+  const loc = (c: RawObject) => (isRawObject(c.loc) ? c.loc : null);
+  const restowed = new Map<unknown, RawObject>();
+  const places = new Map<unknown, RawObject>(); // load job id -> its new place on board
+  for (const ship of out.ships ? (out.ships as RawObject[]) : []) {
+    const cls = shipClassOf(String(ship.classId));
+    if (!cls || !hasStowage(cls.stowage)) continue;
+    const grid = new StowGrid(cls.stowage);
+    const onBoard = containers
+      .filter((c) => loc(c)?.at === 'ship' && loc(c)?.shipId === ship.id)
+      .sort((a, b) => Number(loc(a)!.tier) - Number(loc(b)!.tier) || Number(a.id) - Number(b.id));
+    for (const c of onBoard) {
+      const size = c.size === 40 ? 40 : 20;
+      const deck = c.flow === 'export' || Number(loc(c)!.tier) > OLD_HOLD_TIERS;
+      const place = grid.place(size, deck);
+      if (!place) continue; // no room: the load check names it
+      restowed.set(c.id, {
+        ...c,
+        loc: { at: 'ship', shipId: ship.id, bay: place.bay, row: place.row, tier: place.tier },
+      });
+    }
+    const byId = new Map(containers.map((c) => [c.id, c]));
+    for (const j of jobs ?? []) {
+      if (j.kind !== 'load' || j.shipId !== ship.id || !isRawObject(j.toShip)) continue;
+      const c = byId.get(j.containerId);
+      if (!c || loc(c)?.at === 'ship') continue;
+      const place = grid.place(c.size === 40 ? 40 : 20, true);
+      if (place) places.set(j.id, { bay: place.bay, row: place.row, deck: place.deck });
+    }
+  }
+  out.containers = containers.map((c) => restowed.get(c.id) ?? c);
+  if (jobs) {
+    out.jobs = jobs.map((j) => {
+      if (!isRawObject(j.toShip)) return j;
+      return { ...j, toShip: places.get(j.id) ?? { ...j.toShip, deck: true } };
+    });
+  }
   return out;
 }
 

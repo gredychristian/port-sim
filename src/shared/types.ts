@@ -22,6 +22,10 @@ export type ContainerFlow = 'import' | 'export';
  * bay is counted in 20 ft bays: a 40 ft container uses two bays in a row,
  * and bay points to the first one. In the yard that first bay is even, so a
  * 40 ft container fills exactly one 40 ft slot (GDD 4.3). tier 1 = bottom.
+ * On a ship (shared/shipStowage.ts) the tiers go on from the hold to the
+ * deck: tier 1 .. hold.tiers is in the hold, the tiers above on deck (on
+ * the hatch cover). row counts across the hold or the deck: the deck has
+ * its own rows.
  */
 export type ContainerLoc =
   | { at: 'ship'; shipId: number; bay: number; row: number; tier: number }
@@ -91,6 +95,30 @@ export interface Ship {
   cargo?: ShipCargo;
   /** The work at the quay so far (KPI, GDD 5.4): set when it berths (systems/tugs.ts). */
   tally?: ShipTally;
+  /**
+   * The hatch cover of each 40 ft bay, from the bow (sim/hatches.ts). A
+   * ship comes with all of them closed. Not set on a ship without holds
+   * (the carrier).
+   */
+  hatches?: Hatch[];
+}
+
+/**
+ * Where a hatch cover is (GDD 7.1.6): on its hold (closed), on a crane's
+ * spreader (lifted), or put down on the quay beside the ship (onQuay).
+ */
+export type HatchState = 'closed' | 'lifted' | 'onQuay';
+
+/** The hatch cover of one 40 ft bay of a ship (runtime state, saved with the ship). */
+export interface Hatch {
+  state: HatchState;
+  /** The HMC moving it: from the moment it takes the work until the cover is down again. */
+  craneId?: number;
+  /** gameTime the crane finishes its lift (picking the cover up or putting it down). */
+  liftUntil?: number;
+  /** onQuay: where the cover lies on the quay (its middle), and its heading. */
+  pos?: Vec2;
+  heading?: number;
 }
 
 /** Moves of one crane for one ship, and the time it worked for it (KPI, GDD 5.4.1). */
@@ -357,10 +385,11 @@ export interface YardStack {
   row: number;
 }
 
-/** One stack on board a ship: a bay (20 ft bays from the bow) and a row. */
+/** One stack on board a ship: a bay (20 ft bays from the bow), a row, and in the hold or on deck. */
 export interface ShipStack {
   bay: number;
   row: number;
+  deck: boolean;
 }
 
 /** One container move in the job queue (runtime state, saved). */
@@ -773,6 +802,8 @@ export interface ShipRules {
   berthGapM: number;
   /** A towed ship turns in toward its berth from this far out from the quay front, meters. */
   approachOffsetM: number;
+  /** A hatch cover put down on the quay lies this far inside the quay front, meters. */
+  hatchQuayGapM: number;
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */
@@ -978,15 +1009,70 @@ export interface ShipClass {
   capacityTeu: number;
   serviceSpeedKn: number; // on the open sea and the shipping lane
   approachSpeedKn: number; // towed by a tugboat, between the anchorage and the quay
-  /**
-   * Container grid on board (sim/cargo.ts): bays of 20 ft from the bow
-   * (a 40 ft container takes two, from an even bay), rows across, and
-   * tiers below and above deck (tier 1 = bottom). 0 for the carrier.
-   */
-  bays: number;
+  /** The real ship the class is modelled on, and where its numbers come from (for the team only). */
+  refModel?: string;
+  /** Container slots on board (shared/shipStowage.ts). All 0 for the carrier. */
+  stowage: ShipStowage;
+  /** Sizes of the detailed model (render/models/feederShip.ts). None: a plain stand-in is drawn. */
+  model?: ShipModelSpec;
+}
+
+/** Rows across and tiers up of one part of a bay: the hold or the deck. */
+export interface StowZone {
   rows: number;
-  tiersBelow: number;
-  tiersAbove: number;
+  tiers: number;
+}
+
+/**
+ * The container slots of a ship class (shared/shipStowage.ts): bays of
+ * 40 ft from the bow, each taking one 40 ft or two 20 ft containers per
+ * stack, with rows and tiers in the hold and on deck (on the hatch cover).
+ */
+export interface ShipStowage {
+  bays40: number;
+  /** Bow to the front of the first bay, along the deck. */
+  firstBayFromBowM: number;
+  bayGapM: number; // between two 40 ft bays (cell guides, hatch coamings)
+  rowGapM: number; // between two rows (cell guides)
+  hold: StowZone;
+  deck: StowZone;
+  /** Part of the TEU stowed on deck, for the imports on board and the exports loaded. */
+  deckShare: number;
+  /** A hatch opening (and its cover) is this much bigger than the hold's slots on each side. */
+  hatchMarginM: number;
+}
+
+/**
+ * Sizes of a detailed ship model (render/models/feederShip.ts), all in
+ * meters. The model's keel is y = 0; the length, beam, and draft are the
+ * class's own.
+ */
+export interface ShipModelSpec {
+  depthM: number; // keel to the main deck at the side
+  bowLengthM: number; // the hull narrows to the stem over this length
+  stemRakeM: number; // the stem leans forward this much from the keel to the deck
+  sternLengthM: number; // the hull narrows to the transom over this length
+  transomBeamM: number; // width of the flat stern at the deck
+  forecastleLengthM: number;
+  forecastleHeightM: number; // raised deck at the bow, above the main deck
+  bulwarkM: number; // height of the wall along the forecastle
+  bootTopM: number; // the bottom color reaches this far above the waterline
+  doubleBottomM: number; // hold floor above the keel
+  hatchCoamingM: number; // rim of a hatch above the main deck
+  hatchCoverM: number; // thickness of a hatch cover
+  cellGuideM: number; // section of a cell guide (the angle bars the containers slide in)
+  house: {
+    aftM: number; // stern to the back of the deckhouse
+    lengthM: number;
+    widthM: number;
+    decks: number;
+    deckHeightM: number;
+    bridgeWidthM: number; // the bridge with its wings, the top deck
+    windowHeightM: number; // the band of bridge windows
+  };
+  funnel: { aftM: number; lengthM: number; widthM: number; heightM: number };
+  mast: { heightM: number; radiusM: number }; // light mast on the bridge roof
+  foreMast: { heightM: number; radiusM: number }; // light mast on the forecastle
 }
 
 export interface ShipsData {

@@ -94,11 +94,32 @@ export const MOVER = {
   rtgSill: 0x5d6670,
 } as const;
 
-/** Ships (layers/ships.ts). */
+/** Ships (layers/ships.ts): the plain stand-in of a class without a detailed model. */
 export const SHIP = {
   hull: 0x4e3532, // dark red-brown
   house: 0xe8e7e2,
   cargo: 0x8a8f94, // line color unknown
+} as const;
+
+/**
+ * The detailed feeder (models/feederShip.ts), as vertex colors: a dark
+ * grey-blue hull above the waterline, dull red antifouling below it, worn
+ * green-grey decks, grey hatch covers, a white deckhouse with dark windows.
+ */
+export const FEEDER = {
+  topside: 0x39434c, // hull above the waterline
+  bottom: 0x6a3a31, // antifouling below it
+  deck: 0x67705f, // worn green-grey deck paint
+  holdWall: 0x5b6167, // inside the holds, the coamings
+  holdFloor: 0x4a4e52,
+  cellGuide: 0x8a8d8f,
+  hatch: 0x6f777e,
+  hatchSeam: 0x3d4247,
+  house: 0xe6e5e0,
+  window: 0x2a3036,
+  funnel: 0xd8d5cd,
+  funnelTop: 0x2f3134,
+  mast: 0xcfccc4,
 } as const;
 
 /** Containers whose line is not known. */

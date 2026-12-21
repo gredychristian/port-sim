@@ -67,18 +67,18 @@ describe('default names', () => {
       if (typeof s === 'string') throw new Error(s);
       return s;
     };
-    expect([ship('feeder-1700').name, ship('heavy-lift-carrier').name]).toEqual([
+    expect([ship('feeder-1000').name, ship('heavy-lift-carrier').name]).toEqual([
       'Feeder 1',
       'Kapal angkut berat 1',
     ]);
-    expect(ship('feeder-1700').kind).toBe('ship');
+    expect(ship('feeder-1000').kind).toBe('ship');
 
     const offer = makeOffer(w, 3600);
     expect(offer).not.toHaveProperty('shipName'); // a rejected offer takes no number
     expect(acceptContract(w, offer.id).ok).toBe(true);
     const contract = w.contracts.active.find((c) => c.id === offer.id)!;
     expect(contract.shipName).toBe('Feeder 3');
-    expect(w.nameCounters).toMatchObject({ 'ship:feeder-1700': 3, 'ship:heavy-lift-carrier': 1 });
+    expect(w.nameCounters).toMatchObject({ 'ship:feeder-1000': 3, 'ship:heavy-lift-carrier': 1 });
   });
 });
 
@@ -86,7 +86,7 @@ describe('renameEntity', () => {
   it('renames a unit, a ship, and a structure, trimmed; the snapshot carries the names', () => {
     const { w, quayId } = terminal();
     const hmc = addUnit(w, 'hmc-lhm-420', QUAY.center);
-    const ship = spawnShip(w, { classId: 'feeder-1700', lineId: '', contractId: 0 });
+    const ship = spawnShip(w, { classId: 'feeder-1000', lineId: '', contractId: 0 });
     if (typeof ship === 'string') throw new Error(ship);
     buildSnapshot(w); // what the main thread already has
 

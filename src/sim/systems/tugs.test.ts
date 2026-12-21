@@ -8,7 +8,7 @@ import { stepWorld } from '../clock';
 import { applyCommand } from '../commands';
 import { loadWorld, saveWorld } from '../save/serialize';
 import { createWorld, type World } from '../world';
-import { MAX_ANCHOR_WAIT_S, shipViews, spawnShip } from './ships';
+import { MAX_ANCHOR_WAIT_S, shipClassOf, shipViews, spawnShip } from './ships';
 import { shipWork } from './jobs';
 import { addTug, chooseBerth, dispatchTug, tugBase, tugHome } from './tugs';
 
@@ -44,9 +44,9 @@ function build(w: World, ...shapes: QuayShape[]): number[] {
   return shapes.map((_, i) => first + i);
 }
 
-/** A feeder (150 m, draft 9 m) already at anchor. */
+/** A feeder (147 m, draft 8.5 m) already at anchor. */
 function anchoredShip(w: World, name = 'MV Uji'): Ship {
-  const s = spawnShip(w, { classId: 'feeder-1700', lineId: 'lembayung', name, contractId: 0 });
+  const s = spawnShip(w, { classId: 'feeder-1000', lineId: 'lembayung', name, contractId: 0 });
   if (typeof s === 'string') throw new Error(s);
   s.pos = { ...s.anchorSpot! };
   s.route = [];
@@ -72,7 +72,8 @@ function runUntil(w: World, done: () => boolean, limit = 200_000): number {
 }
 
 const reasonOf = (r: ReturnType<typeof dispatchTug>) => (r.ok ? null : r.reason);
-const FEEDER_NEED_M = 150 + rules.berth.safetyLengthM; // 180 m of quay
+const FEEDER = shipClassOf('feeder-1000')!;
+const FEEDER_NEED_M = FEEDER.lengthM + rules.berth.safetyLengthM; // 177 m of quay
 
 describe('berth choice', () => {
   it('needs a quay', () => {
@@ -82,9 +83,9 @@ describe('berth choice', () => {
 
   it('refuses a quay too short for the ship', () => {
     const w = seaWorld();
-    build(w, quay(-1500, 150)); // 150 m < 150 + 30 m
+    build(w, quay(-1500, 150)); // 150 m < 147 + 30 m
     expect(chooseBerth(w, anchoredShip(w))).toBe(
-      'Tidak ada dermaga yang cukup panjang untuk kapal ini (butuh sisi depan 180 m yang menghadap air).',
+      'Tidak ada dermaga yang cukup panjang untuk kapal ini (butuh sisi depan 177 m yang menghadap air).',
     );
   });
 
@@ -96,7 +97,7 @@ describe('berth choice', () => {
 
   it('puts ships side by side on a long quay, then refuses when it is full', () => {
     const w = seaWorld();
-    const [id] = build(w, quay(-1500, 400)); // room for two feeders (2 x 180 m)
+    const [id] = build(w, quay(-1500, 400)); // room for two feeders (2 x 177 m)
     const a = anchoredShip(w, 'MV A');
     const b = anchoredShip(w, 'MV B');
     const c = anchoredShip(w, 'MV C');
@@ -162,7 +163,7 @@ describe('tugboat count', () => {
     build(w, quay(-1500, 200));
     tug(w);
     const s = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       name: 'X',
       contractId: 0,
@@ -200,8 +201,8 @@ describe('a visit with a tugboat', () => {
 
     runUntil(w, () => ship.state === 'berthed');
     expect(w.events.some((e) => e.type === 'shipBerthed' && e.shipId === ship.id)).toBe(true);
-    // Alongside the quay front (x 2015): half its beam (12.5 m) plus the gap, facing along it.
-    expect(ship.pos.x).toBeCloseTo(2015 + 12.5 + rules.ships.berthGapM, 6);
+    // Alongside the quay front (x 2015): half its beam plus the gap, facing along it.
+    expect(ship.pos.x).toBeCloseTo(2015 + FEEDER.beamM / 2 + rules.ships.berthGapM, 6);
     expect(Math.abs(Math.cos(ship.heading))).toBeLessThan(1e-9);
     expect(ship.tugId).toBeUndefined();
     expect(t.tugTask).toBeUndefined();

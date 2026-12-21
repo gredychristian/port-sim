@@ -38,6 +38,11 @@
 //    (sim/cargo.ts shipsAtWork). A ship that left angry from the anchorage
 //    takes nothing: its containers still at their shippers are dropped, and
 //    those already in the yard go back out to their owners (pickup).
+// Hatch covers (Task 34, sim/hatches.ts): free cranes take the cover moves
+// first (startHatchMoves). A container in a hold comes off only with its
+// cover on the quay; one on deck only with the cover on. A load is planned
+// in the hold until the ship's hold part of its exports is reached, then
+// on deck; a hold whose cover is off already comes first.
 // Every job goes to the nearest free machine (GDD 3.6.3).
 //
 // Trucks drive on the road graph as vehicles (systems/vehicles.ts) and
@@ -47,7 +52,7 @@
 // when the roads changed, a truck finds the road again from there.
 //
 // Runs after the units, before the cranes (docs/architecture.md section 6).
-import { MOVER_STRIDE, MoverKind, type TruckLoad } from '../../shared/protocol';
+import { MOVER_STRIDE, MoverKind, type ShipView, type TruckLoad } from '../../shared/protocol';
 import { reachable, targetNode } from '../../shared/roadGraph';
 import type {
   Container,
@@ -61,7 +66,16 @@ import type {
   YardStack,
 } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
+import { bay40Of, isDeckTier, stowageTeu } from '../../shared/shipStowage';
 import { removeContainer, stowSpots, type StowSpot } from '../cargo';
+import {
+  bayLoads,
+  exportPlan,
+  hatchMoveWanted,
+  holdOpen,
+  takeHatchMove,
+  type BayLoads,
+} from '../hatches';
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import { alongOf, stretchClear, stretchOf, takeUnit } from '../rail';
@@ -80,6 +94,7 @@ import {
 import { dealerEntry } from './gate';
 import { isDown, takesWork } from './maintenance';
 import type { ShipWork } from './ships';
+import { shipClassOf } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { startNode } from './units';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
@@ -216,17 +231,90 @@ function exitNode(w: World, gate: number): number {
 
 // ---- Starting discharges ----
 
-/** Containers on top of their stack on board: the only ones a crane may take. */
+/**
+ * Containers on top of their stack on board (a stack in the hold and one
+ * on deck are apart: the cover is between them): the only ones a crane may take.
+ */
 function onTop(w: World, jobs: readonly Job[]): Set<number> {
   const top = new Map<string, { id: number; tier: number }>();
+  const decks = new Map<number, number>(); // ship id -> its hold tiers (deck tiers are above)
+  for (const s of w.ships) decks.set(s.id, shipClassOf(s.classId)?.stowage.hold.tiers ?? 0);
   for (const j of jobs) {
     const c = w.containers.get(j.containerId);
     if (c?.loc.at !== 'ship') continue;
-    const k = `${c.loc.shipId}:${c.loc.bay}:${c.loc.row}`;
+    const deck = c.loc.tier > (decks.get(c.loc.shipId) ?? 0);
+    const k = `${c.loc.shipId}:${c.loc.bay}:${c.loc.row}:${deck ? 1 : 0}`;
     const t = top.get(k);
     if (!t || c.loc.tier > t.tier) top.set(k, { id: c.id, tier: c.loc.tier });
   }
   return new Set([...top.values()].map((t) => t.id));
+}
+
+/**
+ * True when a container on board may come off now: one on deck always
+ * (its cover is on), one in the hold only with its cover on the quay.
+ */
+function canComeOff(w: World, c: Container): boolean {
+  if (c.loc.at !== 'ship') return false;
+  const shipId = c.loc.shipId;
+  const ship = w.ships.find((s) => s.id === shipId);
+  const cls = ship && shipClassOf(ship.classId);
+  if (!ship?.hatches || !cls) return true;
+  if (isDeckTier(cls.stowage, c.loc.tier)) return true;
+  return holdOpen(ship.hatches[bay40Of(c.loc.bay)]);
+}
+
+// ---- Hatch covers ----
+
+/** The cover moves a berthed ship needs now (sim/hatches.ts hatchMoveWanted). */
+export function hatchMovesOf(w: World, ship: Ship): { p: number; op: 'open' | 'close' }[] {
+  const cls = shipClassOf(ship.classId);
+  if (!cls || !ship.hatches || ship.state !== 'berthed') return [];
+  const loads = bayLoads(w, ship, cls);
+  const plan = exportPlan(w, ship, cls);
+  const room = new Map<ContainerSize, Set<number>>(); // size -> 40 ft bays whose hold takes one
+  const holdRoom = (p: number, sizes: Set<ContainerSize>) =>
+    [...sizes].some((size) => {
+      let bays = room.get(size);
+      if (!bays) {
+        bays = new Set(
+          stowSpots(w, ship, size, loads)
+            .filter((s) => !s.deck)
+            .map((s) => bay40Of(s.bay)),
+        );
+        room.set(size, bays);
+      }
+      return bays.has(p);
+    });
+  const out: { p: number; op: 'open' | 'close' }[] = [];
+  ship.hatches.forEach((h, p) => {
+    const op = hatchMoveWanted(h, p, loads, plan, holdRoom);
+    if (op) out.push({ p, op });
+  });
+  return out;
+}
+
+/** Free cranes take the cover moves of the ships at their quay. Every DISPATCH_EVERY_S. */
+function startHatchMoves(w: World): void {
+  if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
+  const berthed = w.ships.filter((s) => s.state === 'berthed' && s.hatches);
+  if (berthed.length === 0) return;
+  for (const crane of w.units) {
+    if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
+    if (crane.post?.at !== 'quay' || !takesWork(crane)) continue;
+    const quay = quayOf(w, crane.post.quayId);
+    if (!quay) continue;
+    const ships = berthed.filter((s) => s.berthId === quay.id);
+    if (ships.length === 0) continue;
+    const others = cranesOn(w, quay.id)
+      .filter((o) => o !== crane)
+      .map((o) => craneStretch(w, quay, o));
+    takeHatchMove(
+      { crane, quay, others, alongAt: (p) => alongOf(quay, cranePoint(quay, crane, p)) },
+      ships,
+      (ship) => hatchMovesOf(w, ship),
+    );
+  }
 }
 
 /**
@@ -256,7 +344,7 @@ function startDischarges(w: World): void {
       .flatMap((j) => {
         const c = w.containers.get(j.containerId)!;
         const at = bayPoint(w, c);
-        if (!at || c.loc.at !== 'ship') return [];
+        if (!at || c.loc.at !== 'ship' || !canComeOff(w, c)) return [];
         const to = alongOf(quay, cranePoint(quay, crane, at));
         return [{ j, c, to, d: Math.abs(to - from), tier: c.loc.tier }];
       })
@@ -366,15 +454,32 @@ function startLoad(
     })
     .sort((a, b) => a.above - b.above || a.d - b.d || a.j.id - b.j.id);
   const spotsBySize = new Map<ContainerSize, (StowSpot & { to: number; d: number })[]>();
+  const cls = shipClassOf(ship.classId);
+  let loads: BayLoads | undefined;
+  let wantDeck = false;
+  if (cls && ship.hatches) {
+    loads = bayLoads(w, ship, cls);
+    wantDeck = exportPlan(w, ship, cls).holdQuotaReached;
+  }
   for (const o of options) {
     if (!spotsBySize.has(o.c.size)) {
-      const spots = stowSpots(w, ship, o.c.size).flatMap((s) => {
+      const spots = stowSpots(w, ship, o.c.size, loads).flatMap((s) => {
         const p = shipBayPoint(w, ship.id, s.bay, o.c.size);
         if (!p) return [];
         const to = alongOf(quay, cranePoint(quay, crane, p));
         return [{ ...s, to, d: Math.abs(to - from) }];
       });
-      spots.sort((a, b) => a.height - b.height || a.d - b.d || a.bay - b.bay || a.row - b.row);
+      // The zone wanted now first (the hold until its part is reached), a hold
+      // already open before one still to open, then the lowest, the nearest.
+      spots.sort(
+        (a, b) =>
+          Number(a.deck !== wantDeck) - Number(b.deck !== wantDeck) ||
+          Number(a.opens) - Number(b.opens) ||
+          a.height - b.height ||
+          a.d - b.d ||
+          a.bay - b.bay ||
+          a.row - b.row,
+      );
       spotsBySize.set(o.c.size, spots);
     }
     const spot = spotsBySize.get(o.c.size)!.find((s) => {
@@ -387,7 +492,7 @@ function startLoad(
     if (!truck) return 'noTruck';
     o.j.craneId = crane.id;
     o.j.truckId = truck.id;
-    o.j.toShip = { bay: spot.bay, row: spot.row };
+    o.j.toShip = { bay: spot.bay, row: spot.row, deck: spot.deck };
     o.j.stage = 'toBlock';
     takeUnit(truck, o.j);
     return 'started';
@@ -429,11 +534,13 @@ function dropExports(w: World): void {
 
 /** One step of the job queue: start discharges and loads, and drive the trucks of the jobs. */
 export function jobs(w: World): void {
-  if (w.jobs.length === 0) return;
-  dropExports(w);
   // Wind over the cranes' limit (systems/weather.ts): no new crane work
   // starts, so no truck is sent to wait under a crane that stands still.
-  if (!cranesStopped(w)) {
+  const stopped = cranesStopped(w);
+  if (!stopped) startHatchMoves(w); // a cover may need closing with no container left
+  if (w.jobs.length === 0) return;
+  dropExports(w);
+  if (!stopped) {
     startDischarges(w);
     startLoads(w);
   }
@@ -640,10 +747,21 @@ function isExportLeft(j: Job): boolean {
 /** The work of the ships, for the ship views (systems/ships.ts shipViews). */
 export function shipWork(w: World): ShipWork {
   const onBoard = new Map<number, number>();
+  const load = new Map<number, ShipView['load']>();
+  const holdTiers = new Map<number, number>();
+  for (const s of w.ships) {
+    const st = shipClassOf(s.classId)?.stowage;
+    holdTiers.set(s.id, st?.hold.tiers ?? 0);
+    load.set(s.id, { deck: 0, hold: 0, teu: 0, capacityTeu: st ? stowageTeu(st) : 0 });
+  }
   for (const c of w.containers.values()) {
-    if (c.loc.at === 'ship' && c.flow === 'import') {
-      onBoard.set(c.loc.shipId, (onBoard.get(c.loc.shipId) ?? 0) + 1);
-    }
+    if (c.loc.at !== 'ship') continue;
+    if (c.flow === 'import') onBoard.set(c.loc.shipId, (onBoard.get(c.loc.shipId) ?? 0) + 1);
+    const l = load.get(c.loc.shipId);
+    if (!l) continue;
+    if (c.loc.tier > (holdTiers.get(c.loc.shipId) ?? 0)) l.deck += 1;
+    else l.hold += 1;
+    l.teu += c.size / 20;
   }
   const exports = new Map<number, number>();
   for (const j of w.jobs) {
@@ -651,7 +769,7 @@ export function shipWork(w: World): ShipWork {
       exports.set(j.shipId, (exports.get(j.shipId) ?? 0) + 1);
     }
   }
-  return { onBoard, exports, held: (ship) => workHeld(w, ship) };
+  return { onBoard, load, exports, held: (ship) => workHeld(w, ship) };
 }
 
 /**

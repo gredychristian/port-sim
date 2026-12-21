@@ -19,6 +19,12 @@
 // first job and waits. Then it lifts the container off the truck (the
 // truck is free again), and puts it on board on top of its stack.
 //
+// Hatch covers (Task 34, sim/hatches.ts): a free crane first takes a cover
+// move its ships need (the job queue hands them out before containers),
+// and a load is put on board only when its hold is open or its deck's
+// cover is on. The time spent on covers counts as crane work (KPI), the
+// cover moves are not container moves.
+//
 // Each move and the time a crane works for a ship count toward the KPI
 // (sim/kpi.ts). Cranes on one quay keep their distance and never pass each
 // other (sim/rail.ts). No random numbers here.
@@ -31,8 +37,17 @@
 // Runs after the job queue, before the vehicles drive (docs/architecture.md section 6).
 import { angleToDir } from '../../shared/geometry';
 import type { Container, ContainerSize, Job, Unit, Vec2 } from '../../shared/types';
-import { moveContainer, shipBayAlongM } from '../cargo';
+import { bay40Of, slotX } from '../../shared/shipStowage';
+import { moveContainer, topTierOf } from '../cargo';
 import { equipmentItem } from '../equipment';
+import {
+  bayCenter,
+  deckOpen,
+  finishOrphanMove,
+  hatchOfCrane,
+  hatchStep,
+  holdOpen,
+} from '../hatches';
 import { addCraneTime, countMove } from '../kpi';
 import { earnStevedoring } from './economy';
 import {
@@ -86,7 +101,7 @@ export function shipBayPoint(
   const cls = ship && shipClassOf(ship.classId);
   if (!ship || !cls) return null;
   const d = angleToDir(ship.heading);
-  const k = shipBayAlongM(cls, bay, size);
+  const k = slotX(cls, bay, size);
   return { x: ship.pos.x + d.x * k, z: ship.pos.z + d.z * k };
 }
 
@@ -127,6 +142,27 @@ export function craneGoal(w: World, crane: Unit, job: Job): Vec2 | null {
   return { ...crane.pos }; // lifting or holding: it stays
 }
 
+/** Where a crane moving a hatch cover stands: level with the cover's bay. */
+function hatchGoal(w: World, crane: Unit): Vec2 | null {
+  const quay = crane.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
+  const move = hatchOfCrane(w, crane);
+  const cls = move && shipClassOf(move.ship.classId);
+  if (!quay || !move || !cls) return null;
+  return cranePoint(quay, crane, bayCenter(move.ship, cls, move.p));
+}
+
+/**
+ * True when the place on board of a load job takes the container now: its
+ * hold with the cover off, or its deck with the cover on (sim/hatches.ts).
+ */
+export function loadPlaceOpen(w: World, job: Job): boolean {
+  if (!job.toShip) return false;
+  const ship = w.ships.find((s) => s.id === job.shipId);
+  if (!ship?.hatches) return true; // no holds: nothing to open
+  const h = ship.hatches[bay40Of(job.toShip.bay)];
+  return job.toShip.deck ? deckOpen(h) : holdOpen(h);
+}
+
 /** The load jobs given to a crane that it has not finished, in id order. */
 export function loadsOf(w: World, crane: Unit): Job[] {
   return w.jobs.filter((j) => j.kind === 'load' && j.craneId === crane.id);
@@ -139,7 +175,7 @@ export function loadsOf(w: World, crane: Unit): Job[] {
 export function craneStretch(w: World, quay: Quay, crane: Unit): Stretch {
   const at = [alongOf(quay, crane.pos)];
   const job = crane.jobId !== undefined ? w.jobs.find((j) => j.id === crane.jobId) : undefined;
-  const goal = job ? craneGoal(w, crane, job) : null;
+  const goal = job ? craneGoal(w, crane, job) : hatchGoal(w, crane);
   if (goal) at.push(alongOf(quay, goal));
   for (const j of loadsOf(w, crane)) {
     const p = loadPoint(w, j);
@@ -194,7 +230,8 @@ function takeLoads(w: World, dt: number): void {
     if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
     const loads = loadsOf(w, crane);
     if (loads.length === 0) continue;
-    const ready = loads.find((j) => j.stage === 'quay' && j.truckParked);
+    // Its place on board must take it now: else the crane stays free for the cover.
+    const ready = loads.find((j) => j.stage === 'quay' && j.truckParked && loadPlaceOpen(w, j));
     if (ready) {
       takeUnit(crane, ready);
       continue;
@@ -207,6 +244,7 @@ function takeLoads(w: World, dt: number): void {
 /** One step of the crane system. */
 export function cranes(w: World, dt: number): void {
   const stopped = cranesStopped(w);
+  hatchMoves(w, dt, stopped);
   if (!stopped) takeLoads(w, dt);
   let done: Job[] | null = null;
   for (const job of w.jobs) {
@@ -248,6 +286,27 @@ export function cranes(w: World, dt: number): void {
   }
 }
 
+/** One step of each hatch cover move under way (sim/hatches.ts). */
+function hatchMoves(w: World, dt: number, stopped: boolean): void {
+  for (const ship of w.ships) {
+    const hs = ship.hatches;
+    if (!hs) continue;
+    const cls = shipClassOf(ship.classId);
+    for (let p = 0; p < hs.length; p++) {
+      const craneId = hs[p]!.craneId;
+      if (craneId === undefined || !cls) continue;
+      const crane = w.units.find((u) => u.id === craneId);
+      const goal = crane && hatchGoal(w, crane);
+      if (!crane || !goal) {
+        finishOrphanMove(w, ship, cls, p);
+        if (crane?.state === 'working' && crane.jobId === undefined) freeUnit(crane);
+        continue;
+      }
+      hatchStep(w, ship, cls, p, crane, goal, dt, stopped);
+    }
+  }
+}
+
 /**
  * One step of a load at the crane, which stands at its place: off the
  * truck (the truck is free again), then on board. True when it is on board.
@@ -263,20 +322,14 @@ function loadStep(w: World, job: Job, crane: Unit, c: Container, half: number): 
     return false;
   }
   if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !job.toShip) return false;
+  // Holds it until its place takes it (the planning keeps covers still while loads go their way).
+  if (job.liftUntil === undefined && !loadPlaceOpen(w, job)) return false;
   if (!lift(w, job, crane, half)) return false;
+  const ship = w.ships.find((s) => s.id === job.shipId);
+  if (!ship) return false;
   const { bay, row } = job.toShip;
-  let tier = 1;
-  for (const o of w.containers.values()) {
-    if (
-      o.loc.at === 'ship' &&
-      o.loc.shipId === job.shipId &&
-      o.loc.bay === bay &&
-      o.loc.row === row
-    ) {
-      tier = Math.max(tier, o.loc.tier + 1);
-    }
-  }
-  moveContainer(w, c, { at: 'ship', shipId: job.shipId!, bay, row, tier });
+  const tier = topTierOf(w, ship, job.toShip);
+  moveContainer(w, c, { at: 'ship', shipId: ship.id, bay, row, tier });
   freeUnit(crane);
   countMove(w, job.shipId, crane.id, 'load');
   earnStevedoring(w, c);

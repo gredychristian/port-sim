@@ -3,6 +3,7 @@
 // loaded, then leaves with a tugboat, and its KPI is recorded.
 import { describe, expect, it } from 'vitest';
 import { isYardPlacementValid } from '../src/shared/geometry';
+import { isDeckTier, isShipSlot, tierRange } from '../src/shared/shipStowage';
 import type { Container, ContainerLoc, Ship } from '../src/shared/types';
 import { bookExports } from '../src/sim/cargo';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
@@ -40,19 +41,30 @@ function checkYard(w: World): void {
   }
 }
 
-/** Every container on board stands on the deck or on another one, one size per stack, below the top tier. */
+/**
+ * Every container on board is in a slot of its ship and stands on the
+ * bottom of its zone (hold floor or hatch cover) or on another one, one
+ * size per stack.
+ */
 function checkShip(w: World, ship: Ship): void {
-  const cls = shipClassOf(ship.classId)!;
+  const st = shipClassOf(ship.classId)!.stowage;
   const onBoard = all(w).filter(
     (c): c is At<'ship'> => c.loc.at === 'ship' && c.loc.shipId === ship.id,
   );
   for (const c of onBoard) {
-    expect(c.loc.tier).toBeLessThanOrEqual(cls.tiersBelow + cls.tiersAbove);
-    if (c.size === 40) expect(c.loc.bay % 2).toBe(0);
-    const column = onBoard.filter((o) => o.loc.bay === c.loc.bay && o.loc.row === c.loc.row);
-    expect(column.filter((o) => o.loc.tier < c.loc.tier)).toHaveLength(c.loc.tier - 1);
+    expect(isShipSlot(st, c.loc.bay, c.loc.row, c.loc.tier, c.size)).toBe(true);
+    const deck = isDeckTier(st, c.loc.tier);
+    const sameZone = (o: At<'ship'>) => isDeckTier(st, o.loc.tier) === deck;
+    const column = onBoard.filter(
+      (o) => sameZone(o) && o.loc.bay === c.loc.bay && o.loc.row === c.loc.row,
+    );
+    const first = tierRange(st, deck).first;
+    expect(column.filter((o) => o.loc.tier < c.loc.tier)).toHaveLength(c.loc.tier - first);
     const stack = onBoard.filter(
-      (o) => Math.floor(o.loc.bay / 2) === Math.floor(c.loc.bay / 2) && o.loc.row === c.loc.row,
+      (o) =>
+        sameZone(o) &&
+        Math.floor(o.loc.bay / 2) === Math.floor(c.loc.bay / 2) &&
+        o.loc.row === c.loc.row,
     );
     expect(stack.every((o) => o.size === c.size)).toBe(true);
   }

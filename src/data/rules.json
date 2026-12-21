@@ -20,7 +20,8 @@
     "maxAnchorWaitH": 24,
     "anchorSpacingM": 400,
     "berthGapM": 2,
-    "approachOffsetM": 400
+    "approachOffsetM": 400,
+    "hatchQuayGapM": 1
   },
   "tugs": { "baseSpacingM": 50, "towGapM": 5 },
   "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 2 },
@@ -31,7 +32,7 @@
     "dwellH": { "min": 6, "max": 48 }
   },
   "contracts": {
-    "shipClassId": "feeder-1700",
+    "shipClassId": "feeder-1000",
     "firstOfferH": 1,
     "offerGapH": { "min": 8, "max": 36 },
     "offerGapJitter": 0.25,

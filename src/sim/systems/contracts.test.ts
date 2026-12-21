@@ -328,7 +328,7 @@ describe('SLA and penalties', () => {
   it('a ship from an old save without a contract never closes anything', () => {
     const w = seaWorld();
     const ship = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       name: 'MV Lama',
       contractId: 0,

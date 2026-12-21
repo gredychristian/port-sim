@@ -74,6 +74,9 @@ export function ShipPanel() {
     ship.anchoredSince !== null ? gameTime - ship.anchoredSince : (ship.waitedS ?? null);
   const berthSoFar = ship.kpi?.berthS ?? null;
   const canDispatch = ship.state === 'anchored' && !ship.tugComing && !ship.cargo;
+  // Hatch covers off their holds (lifted, or on the quay), Task 34.
+  const openHatches = ship.hatches.filter((h) => h.state !== 'closed').length;
+  const num = (n: number) => n.toLocaleString('id-ID');
   const dispatch = async () => {
     if (busy) return;
     setBusy(true);
@@ -109,6 +112,22 @@ export function ShipPanel() {
             <dd>
               {shipClass.name}, {shipClass.lengthM} m,{' '}
               {shipClass.capacityTeu.toLocaleString('id-ID')} TEU
+            </dd>
+          </>
+        )}
+        {!ship.cargo && ship.load.capacityTeu > 0 && (
+          <>
+            <dt>Muatan</dt>
+            <dd>
+              {num(ship.load.deck)} container di geladak, {num(ship.load.hold)} di palka
+            </dd>
+            <dt>TEU</dt>
+            <dd>
+              {num(ship.load.teu)} dari kapasitas {num(ship.load.capacityTeu)} TEU
+            </dd>
+            <dt>Palka terbuka</dt>
+            <dd>
+              {openHatches} dari {ship.hatches.length}
             </dd>
           </>
         )}
@@ -196,7 +215,7 @@ export function ShipPanel() {
           !ship.tugComing && (
             <>
               <dt>Keluar</dt>
-              <dd>menunggu tugboat</dd>
+              <dd>{openHatches > 0 ? 'menunggu palka ditutup' : 'menunggu tugboat'}</dd>
             </>
           )}
       </dl>

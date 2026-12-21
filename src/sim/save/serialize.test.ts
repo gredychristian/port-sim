@@ -7,7 +7,9 @@ import { applyCommand } from '../commands';
 import { getMapPreset } from '../maps';
 import { newUnitName } from '../naming';
 import { acceptContract, makeOffer } from '../systems/contracts';
-import { spawnShip } from '../systems/ships';
+import { isShipSlot } from '../../shared/shipStowage';
+import { bookExports, loadImports } from '../cargo';
+import { shipClassOf, spawnShip } from '../systems/ships';
 import { weatherSeed } from '../systems/weather';
 import { QUAY, addUnit, terminal } from '../testing/terminal';
 import { createWorld, type World } from '../world';
@@ -104,7 +106,7 @@ function playedWorld(): World {
   w.ships = [
     {
       id: 30,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'lembayung',
       contractId: 0,
       kind: 'ship',
@@ -120,7 +122,7 @@ function playedWorld(): World {
     },
     {
       id: 31,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'arunika',
       contractId: 0,
       kind: 'ship',
@@ -134,7 +136,7 @@ function playedWorld(): World {
     },
     {
       id: 32,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'kencana',
       contractId: 0,
       kind: 'ship',
@@ -147,7 +149,7 @@ function playedWorld(): World {
     },
     {
       id: 33,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'nirwana',
       contractId: 0,
       kind: 'ship',
@@ -167,7 +169,7 @@ function playedWorld(): World {
     },
     {
       id: 35,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'kencana',
       contractId: 0,
       kind: 'ship',
@@ -1034,7 +1036,7 @@ describe('names in the save (version 19)', () => {
     addUnit(w, 'terminal-truck', QUAY.center);
     addUnit(w, 'hmc-lhm-420', QUAY.center);
     addUnit(w, 'terminal-truck', QUAY.center);
-    for (const classId of ['feeder-1700', 'heavy-lift-carrier']) {
+    for (const classId of ['feeder-1000', 'heavy-lift-carrier']) {
       const s = spawnShip(w, { classId, lineId: '', contractId: 0 });
       if (typeof s === 'string') throw new Error(s);
     }
@@ -1119,7 +1121,7 @@ describe('names in the save (version 19)', () => {
       hmc: 1,
       quay: 1,
       road: 2,
-      'ship:feeder-1700': 2,
+      'ship:feeder-1000': 2,
       'ship:heavy-lift-carrier': 1,
       terminalTruck: 2,
       yardBlock: 1,
@@ -1127,5 +1129,62 @@ describe('names in the save (version 19)', () => {
     // New objects go on counting, and it saves as the new version.
     expect(addUnit(loaded, 'hmc-lhm-420', QUAY.center).name).toBe('HMC 2');
     expect(JSON.parse(saveWorld(loaded, SAVED_AT)).version).toBe(SAVE_VERSION);
+  });
+});
+
+describe('save version 19 -> 20 (hatch covers, task 34)', () => {
+  it('renames the old feeder class, closes every cover, and stows the containers in the new slots', () => {
+    const { w } = terminal();
+    const ship = spawnShip(w, { classId: 'feeder-1000', lineId: 'kencana', contractId: 0 });
+    if (typeof ship === 'string') throw new Error(ship);
+    loadImports(w, ship, 40);
+    const [exp] = bookExports(w, ship, 2, 0, 0);
+    const load = w.jobs.find((j) => j.containerId === exp!.id)!;
+    load.kind = 'load';
+    load.stage = 'toBlock';
+    load.toShip = { bay: 0, row: 0, deck: false };
+    const v19 = JSON.parse(saveWorld(w, SAVED_AT));
+    v19.version = 19;
+    for (const s of v19.ships) {
+      s.classId = 'feeder-1700';
+      delete s.hatches;
+    }
+    v19.nameCounters = { 'ship:feeder-1700': 3 };
+    // The old grid: 18 bays of 20 ft, 10 rows, 4 tiers in the hold and 5 on deck.
+    const onBoard = v19.containers.filter((c: { loc: { at: string } }) => c.loc.at === 'ship');
+    onBoard[0].loc = { ...onBoard[0].loc, bay: 16, row: 9, tier: 1 };
+    for (const j of v19.jobs) if (j.toShip) delete j.toShip.deck;
+
+    const loaded = loadWorld(JSON.stringify(v19));
+    const s = loaded.ships[0]!;
+    expect(s.classId).toBe('feeder-1000');
+    expect(s.hatches).toHaveLength(8);
+    expect(s.hatches!.every((h) => h.state === 'closed')).toBe(true);
+    expect(loaded.nameCounters).toEqual({ 'ship:feeder-1000': 3 });
+    // Every container on board is in a slot of the new class (the load check refuses overlaps).
+    const st = shipClassOf('feeder-1000')!.stowage;
+    for (const c of loaded.containers.values()) {
+      if (c.loc.at !== 'ship') continue;
+      expect(isShipSlot(st, c.loc.bay, c.loc.row, c.loc.tier, c.size)).toBe(true);
+    }
+    // The load on its way goes on deck now: every cover is closed.
+    expect(loaded.jobs.find((j) => j.kind === 'load')!.toShip!.deck).toBe(true);
+    // And it saves the same way again.
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+  });
+
+  it("refuses a container outside its ship's slots, or two in one place", () => {
+    const { w } = terminal();
+    const ship = spawnShip(w, { classId: 'feeder-1000', lineId: 'kencana', contractId: 0 });
+    if (typeof ship === 'string') throw new Error(ship);
+    loadImports(w, ship, 6);
+    const save = JSON.parse(saveWorld(w, SAVED_AT));
+    const [a, b] = save.containers;
+    a.loc.row = 20;
+    expect(() => loadWorld(JSON.stringify(save))).toThrow('containers[0].loc');
+    a.loc = { ...b.loc };
+    a.size = b.size;
+    expect(() => loadWorld(JSON.stringify(save))).toThrow('bertumpuk');
   });
 });

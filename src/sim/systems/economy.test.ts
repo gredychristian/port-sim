@@ -203,7 +203,7 @@ describe('berth fee', () => {
     const w = world();
     const ship: Ship = {
       id: 5,
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'x',
       contractId: 0,
       kind: 'ship',
@@ -216,7 +216,7 @@ describe('berth fee', () => {
     };
     w.gameTime = 1000 + 5 * SECONDS_PER_HOUR;
     earnBerthFee(w, ship);
-    expect(total(w, 'berth')).toBe(berthFee(shipClassOf('feeder-1700')!.lengthM, 5 * 3600));
+    expect(total(w, 'berth')).toBe(berthFee(shipClassOf('feeder-1000')!.lengthM, 5 * 3600));
   });
 });
 

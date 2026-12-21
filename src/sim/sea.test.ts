@@ -89,7 +89,7 @@ function build(w: World, ...shapes: StructureShape[]): void {
 
 function anchoredShip(w: World) {
   const s = spawnShip(w, {
-    classId: 'feeder-1700',
+    classId: 'feeder-1000',
     lineId: 'lembayung',
     name: 'MV Uji',
     contractId: 0,

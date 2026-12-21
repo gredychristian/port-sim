@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "carrier": {
     "id": "heavy-lift-carrier",
     "name": "Kapal angkut berat",
@@ -9,25 +9,65 @@
     "capacityTeu": 0,
     "serviceSpeedKn": 14,
     "approachSpeedKn": 5,
-    "bays": 0,
-    "rows": 0,
-    "tiersBelow": 0,
-    "tiersAbove": 0
+    "stowage": {
+      "bays40": 0,
+      "firstBayFromBowM": 0,
+      "bayGapM": 0,
+      "rowGapM": 0,
+      "hold": { "rows": 0, "tiers": 0 },
+      "deck": { "rows": 0, "tiers": 0 },
+      "deckShare": 0,
+      "hatchMarginM": 0
+    }
   },
   "classes": [
     {
-      "id": "feeder-1700",
+      "id": "feeder-1000",
       "name": "Feeder",
-      "lengthM": 150,
-      "beamM": 25,
-      "draftM": 9,
-      "capacityTeu": 1700,
+      "refModel": "Feeder gearless 1.142 TEU buatan Tiongkok (LOA 147,6 m, lebar 22,4 m, draft 8,4 m; 718 TEU di geladak, 424 TEU di palka, palka muat 4 tier high cube). Sumber: iklan jual https://horizonship.com/ship/147m-container-ship-2026-china-teu-1142-dwt-18877/ (dibaca 2026-12-21). Susunan di sini disederhanakan: 8 bay 40 ft, palka 7 row x 4 tier, geladak 9 row x 4 tier = 1.024 TEU.",
+      "lengthM": 147,
+      "beamM": 23,
+      "draftM": 8.5,
+      "capacityTeu": 1000,
       "serviceSpeedKn": 15,
       "approachSpeedKn": 6,
-      "bays": 18,
-      "rows": 10,
-      "tiersBelow": 4,
-      "tiersAbove": 5
+      "stowage": {
+        "bays40": 8,
+        "firstBayFromBowM": 19,
+        "bayGapM": 0.8,
+        "rowGapM": 0.06,
+        "hold": { "rows": 7, "tiers": 4 },
+        "deck": { "rows": 9, "tiers": 4 },
+        "deckShare": 0.6,
+        "hatchMarginM": 0.35
+      },
+      "model": {
+        "depthM": 11.4,
+        "bowLengthM": 22,
+        "stemRakeM": 5,
+        "sternLengthM": 16,
+        "transomBeamM": 17,
+        "forecastleLengthM": 15,
+        "forecastleHeightM": 2.4,
+        "bulwarkM": 1.1,
+        "bootTopM": 0.6,
+        "doubleBottomM": 1.3,
+        "hatchCoamingM": 1.8,
+        "hatchCoverM": 0.6,
+        "cellGuideM": 0.15,
+        "house": {
+          "aftM": 11,
+          "lengthM": 12,
+          "widthM": 17,
+          "decks": 6,
+          "deckHeightM": 2.8,
+          "bridgeWidthM": 22.6,
+          "windowHeightM": 1.2
+        },
+        "funnel": { "aftM": 5.5, "lengthM": 4, "widthM": 4.5, "heightM": 19 },
+        "mast": { "heightM": 6, "radiusM": 0.2 },
+        "foreMast": { "heightM": 9, "radiusM": 0.25 }
+      }
     },
     {
       "id": "panamax-4500",
@@ -38,10 +78,16 @@
       "capacityTeu": 4500,
       "serviceSpeedKn": 21,
       "approachSpeedKn": 6,
-      "bays": 36,
-      "rows": 13,
-      "tiersBelow": 7,
-      "tiersAbove": 6
+      "stowage": {
+        "bays40": 16,
+        "firstBayFromBowM": 30,
+        "bayGapM": 1,
+        "rowGapM": 0.06,
+        "hold": { "rows": 10, "tiers": 7 },
+        "deck": { "rows": 13, "tiers": 5 },
+        "deckShare": 0.5,
+        "hatchMarginM": 0.4
+      }
     },
     {
       "id": "neo-panamax-13000",
@@ -52,10 +98,16 @@
       "capacityTeu": 13000,
       "serviceSpeedKn": 22,
       "approachSpeedKn": 6,
-      "bays": 44,
-      "rows": 19,
-      "tiersBelow": 9,
-      "tiersAbove": 8
+      "stowage": {
+        "bays40": 22,
+        "firstBayFromBowM": 35,
+        "bayGapM": 1,
+        "rowGapM": 0.06,
+        "hold": { "rows": 16, "tiers": 9 },
+        "deck": { "rows": 19, "tiers": 8 },
+        "deckShare": 0.5,
+        "hatchMarginM": 0.4
+      }
     },
     {
       "id": "ulcv-24000",
@@ -66,10 +118,16 @@
       "capacityTeu": 24000,
       "serviceSpeedKn": 22,
       "approachSpeedKn": 6,
-      "bays": 48,
-      "rows": 24,
-      "tiersBelow": 11,
-      "tiersAbove": 10
+      "stowage": {
+        "bays40": 24,
+        "firstBayFromBowM": 35,
+        "bayGapM": 1,
+        "rowGapM": 0.06,
+        "hold": { "rows": 21, "tiers": 11 },
+        "deck": { "rows": 24, "tiers": 11 },
+        "deckShare": 0.5,
+        "hatchMarginM": 0.4
+      }
     }
   ]
 }

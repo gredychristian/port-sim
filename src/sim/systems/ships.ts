@@ -22,8 +22,11 @@ import type { ShipView } from '../../shared/protocol';
 import { SECONDS_PER_HOUR } from '../../shared/time';
 import type { MapAnchorage, RulesData, Ship, ShipClass, ShipsData, Vec2 } from '../../shared/types';
 import { knotsToMs } from '../../shared/units';
+import { stowageTeu } from '../../shared/shipStowage';
 import rulesJson from '../../data/rules.json';
 import shipsJson from '../../data/ships.json';
+import { removeContainer } from '../cargo';
+import { newHatches } from '../hatches';
 import { craneRate } from '../kpi';
 import { defaultShipName } from '../naming';
 import { onOpenWater, seaOf, seaRoute, seaRouteOrStraight } from '../sea';
@@ -162,6 +165,8 @@ export function spawnShip(w: World, opts: NewShip): Ship | string {
     route,
     anchorSpot: spot,
   };
+  const hatches = newHatches(cls);
+  if (hatches) ship.hatches = hatches;
   w.ships.push(ship);
   return ship;
 }
@@ -253,8 +258,14 @@ export function ships(w: World, dt: number): void {
         break;
     }
   }
-  // A ship that reached the map edge has left the game.
-  if (gone) w.ships = w.ships.filter((s) => s.state !== 'left');
+  // A ship that reached the map edge has left the game, with the containers on board.
+  if (gone) {
+    const left = new Set(w.ships.filter((s) => s.state === 'left').map((s) => s.id));
+    for (const c of [...w.containers.values()]) {
+      if (c.loc.at === 'ship' && left.has(c.loc.shipId)) removeContainer(w, c);
+    }
+    w.ships = w.ships.filter((s) => s.state !== 'left');
+  }
 }
 
 /**
@@ -264,6 +275,8 @@ export function ships(w: World, dt: number): void {
  */
 export interface ShipWork {
   onBoard: ReadonlyMap<number, number>;
+  /** What each ship carries (ships with containers on board only). */
+  load: ReadonlyMap<number, ShipView['load']>;
   exports: ReadonlyMap<number, number>;
   held(ship: Ship): string | null;
 }
@@ -316,6 +329,17 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
       kpi: visitKpi(w, s),
       contractId: s.contractId,
       sla: contract ? { ...contract.sla } : null,
+      load: work.load.get(s.id) ?? {
+        deck: 0,
+        hold: 0,
+        teu: 0,
+        capacityTeu: stowageTeu(CLASSES.get(s.classId)?.stowage ?? CARRIER_CLASS.stowage),
+      },
+      hatches: (s.hatches ?? []).map((h) => ({
+        state: h.state,
+        pos: h.pos ? { ...h.pos } : null,
+        heading: h.heading ?? null,
+      })),
     };
   });
 }

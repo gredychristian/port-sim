@@ -71,13 +71,16 @@ export function createRenderer(container: HTMLElement): Renderer {
   scene.add(terrain.object);
 
   const movers = createMoverLayer();
-  // Containers on trucks and cranes go where the movers hold them.
-  const containers = createContainerLayer((id, out) => movers.carryMatrix(id, out));
+  const ships = createShipLayer();
+  // Containers on trucks and cranes go where the movers hold them; those on board in the ship's group.
+  const containers = createContainerLayer(
+    (id, out) => movers.carryMatrix(id, out),
+    ships.cargoHost,
+  );
   const structures = createStructureLayer();
   const preview = createBuildPreviewLayer();
   preview.object.visible = false;
   const pathMarks = createPathMarkLayer();
-  const ships = createShipLayer();
   scene.add(
     containers.object,
     movers.object,
@@ -150,19 +153,20 @@ export function createRenderer(container: HTMLElement): Renderer {
   // clears it. Ships, equipment (movers), containers, and structures
   // (container yards, quays, trestles, roads, gates) can be picked. Ships
   // are at sea, equipment stands on the quays and yards, containers stand
-  // on the yards: ships first, then equipment, then containers, then the
-  // structure under them.
+  // on the yards: ships first (or a container on board, when it is nearer
+  // than the hull), then equipment, then containers, then the structure
+  // under them.
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   const pickAt = (x: number, y: number): number | null => {
     const el = renderer.domElement;
     ndc.set((x / el.clientWidth) * 2 - 1, -(y / el.clientHeight) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
+    const ship = ships.pick(raycaster);
+    const onBoard = containers.pickOnShips(raycaster);
+    if (onBoard && (!ship || onBoard.distance <= ship.distance + 1e-3)) return onBoard.id;
     return (
-      ships.pick(raycaster) ??
-      movers.pick(raycaster) ??
-      containers.pick(raycaster) ??
-      structures.pick(raycaster)
+      ship?.id ?? movers.pick(raycaster) ?? containers.pick(raycaster) ?? structures.pick(raycaster)
     );
   };
   containers.setHighlight(getSelectedId());
@@ -242,7 +246,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       weather.update(dt, camera);
     }
     movers.update(now);
-    ships.update(now);
+    ships.update(now, designOn ? design.camera : camera, designOn);
     containers.update(designOn ? design.camera : camera, designOn);
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);

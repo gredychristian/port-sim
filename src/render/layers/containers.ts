@@ -15,9 +15,14 @@
 // - On a truck or held by a crane a container moves. These few are drawn
 //   in small meshes filled again every frame, at the spot the mover layer
 //   gives (carryMatrix), each in the LOD of its own distance.
-// - On a ship they are not drawn yet: the ship model still has its own
-//   cargo block, until the feeder model gets its bays, hold, and hatch
-//   covers (Tugas 34).
+// - On a ship (Task 34) they stand in their slot (bay, row, tier,
+//   shared/shipStowage.ts), drawn in pools like the yard's but inside the
+//   ship's group (ShipCargoHost.frameOf), so they sail with it without
+//   being moved one by one. A ship's pools are filled again when its
+//   containers change or a hatch cover comes off or goes back on. Hold
+//   containers are drawn only while their cover is off (seen from above);
+//   with it on they are left out. A stack is built up from its bottom, a
+//   high cube taller than the others. The ship's LOD is theirs too.
 //
 // The positions in the yard are the sim's slots (GDD 4.3, yardSlotCenter):
 // only the model changed, not where a container stands.
@@ -26,11 +31,13 @@
 import * as THREE from 'three';
 import type { ContainerChange, FullState } from '../../shared/protocol';
 import { CONTAINER_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
+import { bay40Of, isDeckTier, slotXZ, stowBaseY } from '../../shared/shipStowage';
 import type { Container, ContainerSize, ContainerSpec, YardBlock } from '../../shared/types';
 import { chooseLod, distanceToBox, LOD0_MAX_DISTANCE_M, type Box3Like, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildContainerModel } from '../models/container';
 import { CONTAINER_FALLBACK, MARK } from '../palette';
+import type { ShipCargoHost } from './ships';
 import { LAND_HEIGHT_M } from './terrain';
 
 const FALLBACK_COLOR = new THREE.Color(CONTAINER_FALLBACK);
@@ -98,6 +105,14 @@ class LodPool {
     }
     this.meshes[0].setMatrixAt(i, matrix);
     this.meshes[0].setColorAt(i, color);
+    this.markDirty();
+  }
+
+  /** Removes every instance (the meshes stay, to be filled again). */
+  clear(): void {
+    this.ids = [];
+    this.index.clear();
+    for (const m of this.meshes) m.count = 0;
     this.markDirty();
   }
 
@@ -229,6 +244,15 @@ interface Cell {
   pools: Partial<Record<ContainerSize, LodPool>>;
 }
 
+/** The containers on board one ship, and the pools that draw them in its group. */
+interface ShipCargo {
+  ids: Set<number>;
+  frame: THREE.Object3D | null; // the ship's group the pools are in
+  pools: Partial<Record<ContainerSize, LodPool>>;
+  hatchKey: string; // the cover states the pools were filled for
+  dirty: boolean;
+}
+
 export interface ContainerLayer {
   object: THREE.Object3D;
   reset(full: FullState): void;
@@ -241,14 +265,19 @@ export interface ContainerLayer {
    * is LOD1 (seen from high above).
    */
   update(camera: THREE.Camera, designView: boolean): void;
-  /** Id of the nearest container hit by the ray, or null. */
+  /** Id of the nearest container hit by the ray (in the yard or carried), or null. */
   pick(raycaster: THREE.Raycaster): number | null;
+  /** The nearest container on board a ship hit by the ray, and how far. */
+  pickOnShips(raycaster: THREE.Raycaster): { id: number; distance: number } | null;
   /** Draws this container (or none, with null) in the highlight color. */
   setHighlight(id: number | null): void;
   dispose(): void;
 }
 
-export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
+export function createContainerLayer(
+  carryMatrix: CarryMatrix,
+  shipHost: ShipCargoHost,
+): ContainerLayer {
   const group = new THREE.Group();
   group.name = 'containers';
   const material = modelMaterial(); // tinted per instance
@@ -261,6 +290,8 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
   const cells = new Map<string, Cell>();
   const where = new Map<number, LodPool>(); // container id -> its pool, for those in the yard
   const carried = new Set<number>(); // ids of containers on a truck or held by a crane
+  const cargo = new Map<number, ShipCargo>(); // by ship id
+  const onShip = new Map<number, number>(); // container id -> the ship it is on
 
   // What the layer knows about the world (from the full state).
   const blocks = new Map<number, YardBlock>();
@@ -320,6 +351,71 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
     where.delete(id);
   };
 
+  /** The container is no longer on the ship it was on (its pools are filled again). */
+  const leaveShip = (id: number) => {
+    const shipId = onShip.get(id);
+    if (shipId === undefined) return;
+    onShip.delete(id);
+    const sc = cargo.get(shipId);
+    if (!sc) return;
+    sc.ids.delete(id);
+    sc.dirty = true;
+  };
+
+  const disposeCargoPools = (sc: ShipCargo) => {
+    for (const id of sc.ids) where.delete(id);
+    for (const pool of Object.values(sc.pools)) pool.dispose();
+    sc.pools = {};
+  };
+
+  /**
+   * Fills a ship's pools again: every container on board in its slot, in
+   * the ship's model space, the hold ones only with their cover off.
+   */
+  const fillShip = (shipId: number, sc: ShipCargo, frame: THREE.Object3D) => {
+    const cls = shipHost.classOf(shipId);
+    if (!models || !cls) return;
+    for (const pool of Object.values(sc.pools)) pool.clear();
+    // Each column bottom up, so a high cube lifts the ones above it.
+    const columns = new Map<string, Container[]>();
+    for (const id of sc.ids) {
+      where.delete(id);
+      const c = containers.get(id);
+      if (c?.loc.at !== 'ship') continue;
+      const deck = isDeckTier(cls.stowage, c.loc.tier);
+      if (!deck && !shipHost.holdOpen(shipId, bay40Of(c.loc.bay))) continue; // under its cover
+      const k = `${c.loc.bay}:${c.loc.row}:${deck ? 1 : 0}`;
+      const list = columns.get(k) ?? [];
+      list.push(c);
+      columns.set(k, list);
+    }
+    for (const list of columns.values()) {
+      list.sort((a, b) =>
+        a.loc.at === 'ship' && b.loc.at === 'ship' ? a.loc.tier - b.loc.tier : 0,
+      );
+      let y: number | null = null;
+      for (const c of list) {
+        if (c.loc.at !== 'ship') continue;
+        const deck = isDeckTier(cls.stowage, c.loc.tier);
+        y ??= stowBaseY(cls, deck);
+        if (y === null) break;
+        const p = slotXZ(cls, c.loc.bay, c.loc.row, c.loc.tier, c.size);
+        pos.set(p.x, y, p.z);
+        rot.identity();
+        scale.set(1, heightScale(c), 1);
+        matrix.compose(pos, rot, scale);
+        let pool = sc.pools[c.size];
+        if (!pool) {
+          pool = new LodPool(frame, models[c.size], material, FIRST_CAPACITY);
+          sc.pools[c.size] = pool;
+        }
+        pool.set(c.id, matrix, colorOf(c));
+        where.set(c.id, pool);
+        y += CONTAINER_HEIGHT_M * heightScale(c);
+      }
+    }
+  };
+
   /** Draws the container where its loc says, or hides it. */
   function place(c: Container): void {
     if (!models) return;
@@ -340,6 +436,20 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
       return;
     }
     leaveYard(c.id);
+    if (loc.at === 'ship') {
+      if (onShip.get(c.id) !== loc.shipId) leaveShip(c.id);
+      let sc = cargo.get(loc.shipId);
+      if (!sc) {
+        sc = { ids: new Set(), frame: null, pools: {}, hatchKey: '', dirty: true };
+        cargo.set(loc.shipId, sc);
+      }
+      sc.ids.add(c.id);
+      sc.dirty = true;
+      onShip.set(c.id, loc.shipId);
+      carried.delete(c.id);
+      return;
+    }
+    leaveShip(c.id);
     if (loc.at === 'unit' || loc.at === 'gateTruck') carried.add(c.id);
     else carried.delete(c.id);
   }
@@ -347,6 +457,9 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
   const clear = () => {
     for (const cell of cells.values()) for (const pool of Object.values(cell.pools)) pool.dispose();
     cells.clear();
+    for (const sc of cargo.values()) disposeCargoPools(sc);
+    cargo.clear();
+    onShip.clear();
     where.clear();
     carried.clear();
   };
@@ -405,6 +518,7 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
         } else {
           containers.delete(ch.id);
           leaveYard(ch.id);
+          leaveShip(ch.id);
           carried.delete(ch.id);
         }
       }
@@ -419,6 +533,29 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
         if (lod === cell.lod) continue;
         cell.lod = lod;
         for (const pool of Object.values(cell.pools)) pool.setLod(lod);
+      }
+
+      // Containers on board: in the ship's group, filled again when they or the covers changed.
+      for (const [shipId, sc] of cargo) {
+        const frame = shipHost.frameOf(shipId);
+        if (frame !== sc.frame) {
+          disposeCargoPools(sc);
+          sc.frame = frame;
+          sc.dirty = true;
+        }
+        if (sc.ids.size === 0 && Object.keys(sc.pools).length === 0) {
+          cargo.delete(shipId);
+          continue;
+        }
+        if (!frame) continue; // the ship is not drawn (yet)
+        const key = shipHost.hatchKey(shipId);
+        if (sc.dirty || key !== sc.hatchKey) {
+          fillShip(shipId, sc, frame);
+          sc.hatchKey = key;
+          sc.dirty = false;
+        }
+        const lod = designView ? 1 : shipHost.lodOf(shipId);
+        for (const pool of Object.values(sc.pools)) pool.setLod(lod);
       }
 
       if (!moving) return;
@@ -458,6 +595,22 @@ export function createContainerLayer(carryMatrix: CarryMatrix): ContainerLayer {
         }
       }
       return best.id;
+    },
+
+    pickOnShips(raycaster) {
+      let best: { id: number; distance: number } | null = null;
+      for (const sc of cargo.values()) {
+        for (const pool of Object.values(sc.pools)) {
+          const mesh = pool.meshes[1];
+          if (mesh.count === 0) continue;
+          const hit = raycaster.intersectObject(mesh, false)[0];
+          const id = hit?.instanceId === undefined ? undefined : pool.idAt(hit.instanceId);
+          if (hit && id !== undefined && (!best || hit.distance < best.distance)) {
+            best = { id, distance: hit.distance };
+          }
+        }
+      }
+      return best;
     },
 
     setHighlight(id) {

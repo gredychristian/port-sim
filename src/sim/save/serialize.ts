@@ -35,6 +35,8 @@ import type {
   FaultKind,
   GameMode,
   GameOverReason,
+  Hatch,
+  HatchState,
   Incident,
   Job,
   JobKind,
@@ -57,6 +59,7 @@ import type {
   WeatherState,
   YardStack,
 } from '../../shared/types';
+import { isShipSlot } from '../../shared/shipStowage';
 import { decodeHeights, encodeHeights } from '../../shared/terrain/heightmap';
 import { checkName } from '../../shared/naming';
 import { yardBlocksOf } from '../build';
@@ -65,6 +68,7 @@ import { getMapPreset } from '../maps';
 import { updateSeaWarnings } from '../sea';
 import { rebuildRoadGraph, updatePathWarnings } from '../nav/roadGraph';
 import { Rng } from '../rng';
+import { shipClassOf } from '../systems/ships';
 import { LEDGER_KINDS } from '../systems/economy';
 import { createWorld, type World } from '../world';
 import { migrate, type RawSave } from './migrations';
@@ -72,7 +76,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 19;
+export const SAVE_VERSION = 20;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -105,11 +109,11 @@ export interface SaveData {
   weather: WeatherSave; // since version 14
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17; kind and name since 19
-  ships: Ship[]; // since version 5; kind since 19
+  ships: Ship[]; // since version 5; kind since 19; hatches since 20
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8
-  jobs: Job[]; // since version 8
+  jobs: Job[]; // since version 8; toShip.deck since 20
   visits: ShipVisit[]; // since version 9
   contracts: ContractsState; // since version 11; shipName only on accepted ones since 19
   incidents: Incident[]; // since version 12
@@ -248,7 +252,9 @@ export function parseSave(json: string): SaveData {
       `File save ini dari versi game yang lebih baru (save versi ${version}, game ini versi ${SAVE_VERSION}).`,
     );
   }
-  return check(migrate(raw, SAVE_VERSION));
+  const data = check(migrate(raw, SAVE_VERSION));
+  checkShipSlots(data);
+  return data;
 }
 
 /** The saved terrain: a square of heights that decodes (or null). */
@@ -353,6 +359,31 @@ function check(s: RawSave): SaveData {
       ? s.incidents.map((v, i) => checkIncident(v, `incidents[${i}]`))
       : bad('incidents'),
   };
+}
+
+/**
+ * Containers on board stand in a slot of their ship (shared/shipStowage.ts),
+ * one per slot: the ship must be in the game, and its class known.
+ */
+function checkShipSlots(data: SaveData): void {
+  const ships = new Map(data.ships.map((s) => [s.id, s]));
+  const taken = new Set<string>();
+  data.containers.forEach((c, i) => {
+    if (c.loc.at !== 'ship') return;
+    const { shipId, bay, row, tier } = c.loc;
+    const cls = shipClassOf(ships.get(shipId)?.classId ?? '');
+    const field = `containers[${i}].loc`;
+    if (!cls || !isShipSlot(cls.stowage, bay, row, tier, c.size)) {
+      throw new Error(`File save rusak: isi "${field}" tidak valid.`);
+    }
+    // A 40 ft container takes both 20 ft columns of its stack.
+    const cols = c.size === 40 ? [bay, bay + 1] : [bay];
+    for (const b of cols) {
+      const k = `${shipId}:${b}:${row}:${tier}`;
+      if (taken.has(k)) throw new Error(`File save rusak: isi "${field}" bertumpuk.`);
+      taken.add(k);
+    }
+  });
 }
 
 /** Checks the saved default name counters (key -> last whole number given), keys sorted. */
@@ -684,7 +715,11 @@ function checkJob(v: unknown, field: string): Job {
   if (v.rehandleTo !== undefined) job.rehandleTo = stack(v.rehandleTo, '.rehandleTo');
   if (v.toShip !== undefined) {
     const t = isObject(v.toShip) ? v.toShip : bad('.toShip');
-    job.toShip = { bay: whole(t.bay, '.toShip.bay', 0), row: whole(t.row, '.toShip.row', 0) };
+    job.toShip = {
+      bay: whole(t.bay, '.toShip.bay', 0),
+      row: whole(t.row, '.toShip.row', 0),
+      deck: flag(t.deck, '.toShip.deck'),
+    };
   }
   if (v.startAt !== undefined) job.startAt = whole(v.startAt, '.startAt', 0);
   if (v.liftUntil !== undefined) job.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
@@ -829,7 +864,42 @@ function checkShip(v: unknown, field: string): Ship {
       cranes: checkCranes(t.cranes, bad, '.tally.cranes'),
     };
   }
+  if (v.hatches !== undefined) {
+    if (!Array.isArray(v.hatches)) return bad('.hatches');
+    ship.hatches = v.hatches.map((h, i) => checkHatch(h, `.hatches[${i}]`, bad, point));
+  }
   return ship;
+}
+
+const HATCH_STATES: readonly HatchState[] = ['closed', 'lifted', 'onQuay'];
+
+/** Checks one saved hatch cover, its fields in the order of the Hatch type. */
+function checkHatch(
+  v: unknown,
+  name: string,
+  bad: (name: string) => never,
+  point: (p: unknown, name: string) => Vec2,
+): Hatch {
+  if (!isObject(v)) return bad(name);
+  const state = HATCH_STATES.includes(v.state as HatchState)
+    ? (v.state as HatchState)
+    : bad(`${name}.state`);
+  const h: Hatch = { state };
+  const whole = (n: unknown, field: string, min: number): number =>
+    isWholeNumber(n) && n >= min ? n : bad(`${name}${field}`);
+  if (v.craneId !== undefined) h.craneId = whole(v.craneId, '.craneId', 1);
+  if (v.liftUntil !== undefined) h.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
+  if (v.pos !== undefined) h.pos = point(v.pos, `${name}.pos`);
+  if (v.heading !== undefined) {
+    h.heading =
+      typeof v.heading === 'number' && Number.isFinite(v.heading)
+        ? v.heading
+        : bad(`${name}.heading`);
+  }
+  // On the quay it lies somewhere; a lifted cover is on its way to a crane's spreader.
+  if (state === 'onQuay' && (!h.pos || h.heading === undefined)) return bad(`${name}.pos`);
+  if (state === 'lifted' && h.craneId === undefined) return bad(`${name}.craneId`);
+  return h;
 }
 
 const UNIT_STATES: readonly UnitState[] = [

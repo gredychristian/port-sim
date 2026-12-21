@@ -165,7 +165,7 @@ describe('a tugboat sails in by itself', () => {
 
     // Not free to fetch a ship until it has arrived.
     const ship = spawnShip(w, {
-      classId: 'feeder-1700',
+      classId: 'feeder-1000',
       lineId: 'kencana',
       name: 'MV Uji',
       contractId: 0,

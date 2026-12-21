@@ -18,6 +18,7 @@ import type {
   EquipmentKind,
   FaultKind,
   GameMode,
+  HatchState,
   GameOverReason,
   Incident,
   GameMap,
@@ -173,6 +174,25 @@ export interface ShipView {
   /** The contract it comes for (0 = none), and the SLA limits of that contract. */
   contractId: number;
   sla: ContractSla | null;
+  /** Containers on board now (Task 34): on deck, in the hold, their TEU, and the slots' TEU. */
+  load: ShipLoadView;
+  /** The hatch cover of each 40 ft bay from the bow (sim/hatches.ts); empty for a ship without holds. */
+  hatches: HatchView[];
+}
+
+/** What a ship carries now, for the ship panel. */
+export interface ShipLoadView {
+  deck: number;
+  hold: number;
+  teu: number;
+  capacityTeu: number; // all its slots (shared/shipStowage.ts stowageTeu)
+}
+
+/** One hatch cover: where it is, and on the quay where it lies (its middle) and its heading. */
+export interface HatchView {
+  state: HatchState;
+  pos: Vec2 | null;
+  heading: number | null;
 }
 
 /** KPI of one ship visit so far: berth time, moves, and moves per hour per crane. */

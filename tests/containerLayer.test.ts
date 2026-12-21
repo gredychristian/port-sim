@@ -15,6 +15,7 @@ import type {
   YardBlock,
 } from '../src/shared/types';
 import { createContainerLayer, type CarryMatrix } from '../src/render/layers/containers';
+import type { ShipCargoHost } from '../src/render/layers/ships';
 import { LAND_HEIGHT_M } from '../src/render/layers/terrain';
 
 const spec: ContainerSpec = containersJson;
@@ -77,6 +78,15 @@ function cameraAt(x: number, y: number, z: number): THREE.PerspectiveCamera {
 
 const noCarry: CarryMatrix = () => false;
 
+/** No ships drawn: containers on board are not drawn either. */
+const noShips: ShipCargoHost = {
+  frameOf: () => null,
+  classOf: () => null,
+  holdOpen: () => false,
+  hatchKey: () => '',
+  lodOf: () => 1,
+};
+
 /** The drawn positions are the expected ones (Float32 in the GPU buffers: within 1 mm), in any order. */
 function expectAt(actual: THREE.Vector3[], expected: THREE.Vector3[]): void {
   expect(actual).toHaveLength(expected.length);
@@ -90,7 +100,7 @@ function expectAt(actual: THREE.Vector3[], expected: THREE.Vector3[]): void {
 
 describe('container layer', () => {
   it('puts yard containers on their sim slots, bottom on the tier below', () => {
-    const layer = createContainerLayer(noCarry);
+    const layer = createContainerLayer(noCarry, noShips);
     layer.reset(
       fullState([
         container(1, 20, { at: 'yard', blockId: 1, bay: 1, row: 2, tier: 1 }),
@@ -108,7 +118,7 @@ describe('container layer', () => {
   });
 
   it('draws LOD1 far away and LOD0 up close', () => {
-    const layer = createContainerLayer(noCarry);
+    const layer = createContainerLayer(noCarry, noShips);
     layer.reset(fullState([container(1, 40, { at: 'yard', blockId: 1, bay: 2, row: 0, tier: 1 })]));
     const p = yardSlotCenter(BLOCK, 2, 0, 40);
 
@@ -132,7 +142,7 @@ describe('container layer', () => {
       out.makeTranslation(at.x, at.y, at.z);
       return true;
     };
-    const layer = createContainerLayer(carry);
+    const layer = createContainerLayer(carry, noShips);
     layer.reset(
       fullState([
         container(1, 20, { at: 'unit', unitId: 7 }),
@@ -167,7 +177,7 @@ describe('container layer', () => {
   });
 
   it('picks a yard container under the cursor', () => {
-    const layer = createContainerLayer(noCarry);
+    const layer = createContainerLayer(noCarry, noShips);
     layer.reset(fullState([container(5, 40, { at: 'yard', blockId: 1, bay: 2, row: 1, tier: 1 })]));
     layer.update(cameraAt(5000, 3000, 5000), false);
     const p = yardSlotCenter(BLOCK, 2, 1, 40);

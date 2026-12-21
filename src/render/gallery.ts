@@ -16,7 +16,7 @@ import { GALLERY, LIGHT } from './palette';
 
 const GAP_M = 5; // between two models
 const COPY_GAP_M = 0.6; // between copies of one model
-const GRID_M = 100; // side of the grid
+const MIN_GRID_M = 100; // side of the grid, at least: longer rows get a bigger one
 const LABEL_ABOVE_M = 1.2;
 
 export interface Gallery {
@@ -34,6 +34,18 @@ function button(text: string, onClick: () => void): HTMLButtonElement {
   b.textContent = text;
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** Triangles of a model in one LOD, its parts included when they are shown. */
+function trianglesWithParts(entry: GalleryEntry, lod: Lod): number {
+  let n = triangleCount(lod === 0 ? entry.lods.lod0 : entry.lods.lod1);
+  if (!entry.showParts) return n;
+  for (const part of Object.values(entry.lods.parts ?? {})) {
+    part.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.name === `lod${lod}`) n += triangleCount(o.geometry);
+    });
+  }
+  return n;
 }
 
 /** Draws the gallery into sceneEl (the canvas) and hudEl (buttons and labels). */
@@ -59,7 +71,9 @@ export function createGallery(
   sun.position.set(0.4, 1, -0.3); // as in the game
   scene.add(sun, new THREE.HemisphereLight(LIGHT.sky, LIGHT.ground, 1.2));
 
-  // Ground with a 1 m grid and heavier lines every 10 m.
+  // Ground with a 1 m grid and heavier lines every 10 m, long enough for the whole row.
+  const rowM = entries.reduce((n, e) => n + e.sizeM.length + GAP_M, 0);
+  const GRID_M = Math.max(MIN_GRID_M, Math.ceil(rowM / 20) * 20 + 20);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(GRID_M, GRID_M).rotateX(-Math.PI / 2),
     new THREE.MeshLambertMaterial({ color: GALLERY.ground }),
@@ -76,6 +90,7 @@ export function createGallery(
   // The copies of one model stand side by side across (z), centered on z = 0.
   const material = modelMaterial();
   const meshes: [THREE.InstancedMesh, THREE.InstancedMesh][] = [];
+  const partGroups: THREE.Object3D[] = []; // moving parts (hatch covers), each with lod0 and lod1 meshes
   const labelTexts: { entry: GalleryEntry; tris: HTMLElement }[] = [];
   let x = 0;
   const matrix = new THREE.Matrix4();
@@ -98,6 +113,14 @@ export function createGallery(
       make(entry.lods.lod1),
     ];
     meshes.push(pair);
+    if (entry.showParts) {
+      for (const part of Object.values(entry.lods.parts ?? {})) {
+        const copy = part.clone();
+        copy.position.x += xc;
+        scene.add(copy);
+        partGroups.push(copy);
+      }
+    }
 
     const label = document.createElement('div');
     Object.assign(label.style, {
@@ -132,6 +155,7 @@ export function createGallery(
   for (const o of scene.children) {
     if (o instanceof THREE.InstancedMesh || o instanceof CSS2DObject) o.position.x += shift;
   }
+  for (const g of partGroups) g.position.x += shift;
 
   // LOD and wireframe switches.
   let lod: Lod = 0;
@@ -174,10 +198,13 @@ export function createGallery(
       near.visible = lod === 0;
       far.visible = lod === 1;
     }
+    for (const g of partGroups) {
+      for (const child of g.children) child.visible = child.name === `lod${lod}`;
+    }
     lodButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === lod)));
     for (const { entry, tris } of labelTexts) {
-      const n0 = formatNumber(triangleCount(entry.lods.lod0));
-      const n1 = formatNumber(triangleCount(entry.lods.lod1));
+      const n0 = formatNumber(trianglesWithParts(entry, 0));
+      const n1 = formatNumber(trianglesWithParts(entry, 1));
       tris.textContent =
         lod === 0 ? `LOD0: ${n0} segitiga (LOD1: ${n1})` : `LOD1: ${n1} segitiga (LOD0: ${n0})`;
     }
@@ -188,6 +215,7 @@ export function createGallery(
   // From the north, where the sun lights the sides, a little to the west
   // so the doors (-x) show too; the whole row in view.
   camera.position.set(-12, 18, -42);
+  if (rowM > MIN_GRID_M) camera.position.multiplyScalar(rowM / 90); // the whole row in view
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.3, 0);
   controls.enableDamping = true;
