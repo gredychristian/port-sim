@@ -45,6 +45,22 @@
 // on deck; a hold whose cover is off already comes first.
 // Every job goes to the nearest free machine (GDD 3.6.3).
 //
+// Two 20 ft on one truck (GDD 3.5, Task 39). A terminal truck carries 2
+// TEU: one 40 ft, or two 20 ft with the same destination (Unit.truckJobs,
+// Job.truckSlot: the fore and aft halves of its chassis). The pair is
+// made when the first job starts, from what is ready then; with none
+// ready the truck goes with one, it never waits for a second.
+// - discharge: a second 20 ft off the same ship, on top of its stack,
+//   whose crane spot is within rules.json jobs.pairAlongM of the first,
+//   with a stack in the same yard block. It is kept for the crane
+//   (cranes.ts keptDischarge), which takes it right after the first; the
+//   truck stands under the crane until both are on, then drives to the block.
+// - load: a second 20 ft for the same ship from the same yard block, with
+//   a place on board within pairAlongM of the first's (and room in
+//   loadsPerCrane). The truck takes both in the block, then drives to the crane.
+// The HMC still lifts one container per move (no twin lift); the yard
+// machines too. A cargo owner's truck brings or takes one container.
+//
 // Trucks drive on the road graph as vehicles (systems/vehicles.ts) and
 // leave the road where they are served, standing at their service spot.
 // On a quay a terminal truck drives the quay's lanes instead (sim/
@@ -85,7 +101,7 @@ import {
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import { driveToQuayStop, leaveQuay } from '../quayTraffic';
-import { alongOf, stretchClear, stretchOf, takeUnit } from '../rail';
+import { alongOf, stretchClear, stretchOf, takeTruck, takeUnit, type Stretch } from '../rail';
 import type { World } from '../world';
 import {
   bayPoint,
@@ -94,6 +110,7 @@ import {
   cranesOn,
   dischargeTruckSpot,
   isCrane,
+  keptDischarge,
   loadTruckSpot,
   loadsOf,
   shipBayPoint,
@@ -106,7 +123,7 @@ import { quayOf, type Quay } from './tugs';
 import { startNode } from './units';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
 import { cranesStopped } from './weather';
-import { blockWorks, blocksFor, chooseStack, laneSpot, yardShapeOf } from './yard';
+import { blockWorks, blocksFor, chooseStack, laneSpot, stackIn, yardShapeOf } from './yard';
 
 const rules: RulesData = rulesJson;
 
@@ -134,7 +151,7 @@ function freeTruck(w: World, p: Vec2): Unit | undefined {
   let best: Unit | undefined;
   let bestDist = Infinity;
   for (const u of poolTrucks(w)) {
-    if (u.state !== 'idle' || u.jobId !== undefined || !takesWork(u)) continue;
+    if (u.state !== 'idle' || u.truckJobs !== undefined || !takesWork(u)) continue;
     const d = dist(u.pos, p);
     if (d < bestDist) {
       best = u;
@@ -142,6 +159,11 @@ function freeTruck(w: World, p: Vec2): Unit | undefined {
     }
   }
   return best;
+}
+
+/** How many TEU a terminal truck carries (equipment.json teuCapacity): 2 = two 20 ft. */
+function truckTeu(truck: Unit): number {
+  return equipmentItem(truck.equipmentId)?.specs.teuCapacity ?? 1;
 }
 
 // ---- Driving ----
@@ -308,7 +330,7 @@ function startHatchMoves(w: World): void {
   if (berthed.length === 0) return;
   for (const crane of w.units) {
     if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
-    if (crane.post?.at !== 'quay' || !takesWork(crane)) continue;
+    if (crane.post?.at !== 'quay' || !takesWork(crane) || keptDischarge(w, crane)) continue;
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
     const ships = berthed.filter((s) => s.berthId === quay.id);
@@ -325,9 +347,56 @@ function startHatchMoves(w: World): void {
   }
 }
 
+/** A container a crane could take off now, and where the crane stands for it (along the quay). */
+interface DischargeOption {
+  j: Job;
+  c: Container;
+  to: number;
+  d: number;
+  tier: number;
+}
+
+/**
+ * A second 20 ft for the truck of `first` (GDD 3.5): off the same ship,
+ * on top of its stack, its crane spot within jobs.pairAlongM of the
+ * first's and the crane's way there clear, with a stack in the first's
+ * yard block. The nearest such; null when there is none, or the block has
+ * no room for it.
+ */
+function dischargePartner(
+  w: World,
+  crane: Unit,
+  first: DischargeOption,
+  options: readonly DischargeOption[],
+  top: Set<number>,
+  others: Stretch[],
+): (DischargeOption & { stack: YardStack }) | null {
+  const blockId = first.j.to?.blockId;
+  if (blockId === undefined) return null;
+  const candidates = options
+    .filter(
+      (p) =>
+        p !== first &&
+        p.c.size === 20 &&
+        p.j.craneId === undefined &&
+        p.j.shipId === first.j.shipId &&
+        top.has(p.c.id) &&
+        Math.abs(p.to - first.to) <= rules.jobs.pairAlongM,
+    )
+    .sort((a, b) => Math.abs(a.to - first.to) - Math.abs(b.to - first.to) || a.j.id - b.j.id);
+  for (const p of candidates) {
+    const way = stretchOf(crane, Math.min(first.to, p.to), Math.max(first.to, p.to));
+    if (!stretchClear(way, others, rules.jobs.unitGapM)) continue;
+    const stack = stackIn(w, blockId, 20); // the first's stack is kept already
+    return stack ? { ...p, stack } : null;
+  }
+  return null;
+}
+
 /**
  * Free cranes take containers from the ships at their quay, each with a
- * free truck and a stack in the yard. Every DISPATCH_EVERY_S.
+ * free truck and a stack in the yard, and a second 20 ft for the same
+ * truck when one is ready (dischargePartner). Every DISPATCH_EVERY_S.
  */
 function startDischarges(w: World): void {
   if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
@@ -338,7 +407,7 @@ function startDischarges(w: World): void {
   const stacks = new Map<ContainerSize, ReturnType<typeof chooseStack>>();
   for (const crane of w.units) {
     if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
-    if (crane.post?.at !== 'quay' || !takesWork(crane)) continue;
+    if (crane.post?.at !== 'quay' || !takesWork(crane) || keptDischarge(w, crane)) continue;
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
     const ships = new Set(w.ships.filter((s) => s.berthId === quay.id).map((s) => s.id));
@@ -347,7 +416,7 @@ function startDischarges(w: World): void {
       .filter((o) => o !== crane)
       .map((o) => craneStretch(w, quay, o));
     const from = alongOf(quay, crane.pos);
-    const options = queued
+    const options: DischargeOption[] = queued
       .filter((j) => j.craneId === undefined && ships.has(j.shipId ?? 0) && top.has(j.containerId))
       .flatMap((j) => {
         const c = w.containers.get(j.containerId)!;
@@ -365,12 +434,22 @@ function startDischarges(w: World): void {
       const to = stacks.get(o.c.size);
       if (!to) continue; // no room for this size; maybe for the other
       o.j.craneId = crane.id;
-      o.j.truckId = truck.id;
-      o.j.to = to;
+      o.j.to = to; // kept now: the partner's stack is found after it
       takeUnit(crane, o.j);
-      takeUnit(truck, o.j);
       top.delete(o.c.id);
-      stacks.clear(); // the stack is kept now: find the next one again
+      const pair =
+        o.c.size === 20 && truckTeu(truck) >= 2
+          ? dischargePartner(w, crane, o, options, top, others)
+          : null;
+      takeTruck(truck, o.j, pair ? 'fore' : undefined);
+      if (pair) {
+        // Kept for this crane: it takes it right after the first (cranes.ts keptDischarge).
+        pair.j.craneId = crane.id;
+        pair.j.to = pair.stack;
+        takeTruck(truck, pair.j, 'aft');
+        top.delete(pair.c.id);
+      }
+      stacks.clear(); // the stacks are kept now: find the next one again
       break;
     }
   }
@@ -426,9 +505,24 @@ function startLoads(w: World): void {
         const r = startLoad(w, quay, crane, ship, mine, heights);
         if (r === 'noTruck') return; // no truck: nothing can start
         if (r === 'none') break;
+        // A second 20 ft for the same ship from the same block, on the same truck.
+        if (r.size !== 20 || truckTeu(r.truck) < 2) continue;
+        if (loadsOf(w, crane).length >= rules.jobs.loadsPerCrane) continue;
+        const rest = waiting.filter((j) => j.shipId === ship.id && j.craneId === undefined);
+        const pair = startLoad(w, quay, crane, ship, rest, heights, r);
+        if (typeof pair === 'object') r.job.truckSlot = 'fore';
       }
     }
   }
+}
+
+/** A load just given to a crane: its job, truck, size, block, and its crane spot along the quay. */
+interface StartedLoad {
+  job: Job;
+  truck: Unit;
+  size: ContainerSize;
+  blockId: number;
+  to: number;
 }
 
 /**
@@ -436,6 +530,8 @@ function startLoads(w: World): void {
  * on top of it, then the block nearest the quay, then the oldest job), at
  * the lowest place on board for its size whose bay the crane can reach
  * without coming near the other cranes (the nearest to it on a tie).
+ * With `first`: the second 20 ft for its truck (aft on the chassis), from
+ * its block, with a place on board within jobs.pairAlongM of its place.
  */
 function startLoad(
   w: World,
@@ -444,7 +540,8 @@ function startLoad(
   ship: Ship,
   mine: readonly Job[],
   heights: Map<string, number>,
-): 'started' | 'noTruck' | 'none' {
+  first?: StartedLoad,
+): StartedLoad | 'noTruck' | 'none' {
   const others = cranesOn(w, quay.id)
     .filter((o) => o !== crane)
     .map((o) => craneStretch(w, quay, o));
@@ -454,6 +551,7 @@ function startLoad(
     .flatMap((j) => {
       const c = w.containers.get(j.containerId);
       if (c?.loc.at !== 'yard' || !blockWorks(w, c.loc.blockId)) return [];
+      if (first && (c.size !== 20 || c.loc.blockId !== first.blockId)) return [];
       const block = yardShapeOf(w, c.loc.blockId);
       if (!block) return [];
       const k = `${c.loc.blockId}:${c.loc.bay}:${c.loc.row}`;
@@ -491,19 +589,19 @@ function startLoad(
       spotsBySize.set(o.c.size, spots);
     }
     const spot = spotsBySize.get(o.c.size)!.find((s) => {
+      if (first && Math.abs(s.to - first.to) > rules.jobs.pairAlongM) return false;
       const at = stretchOf(crane, s.to, s.to);
       const way = { lo: Math.min(own.lo, at.lo), hi: Math.max(own.hi, at.hi) };
       return stretchClear(way, others, rules.jobs.unitGapM);
     });
     if (!spot) continue; // no room it can reach for this size; maybe for the other
-    const truck = freeTruck(w, o.block.center);
+    const truck = first?.truck ?? freeTruck(w, o.block.center);
     if (!truck) return 'noTruck';
     o.j.craneId = crane.id;
-    o.j.truckId = truck.id;
     o.j.toShip = { bay: spot.bay, row: spot.row, deck: spot.deck };
     o.j.stage = 'toBlock';
-    takeUnit(truck, o.j);
-    return 'started';
+    takeTruck(truck, o.j, first ? 'aft' : undefined);
+    return { job: o.j, truck, size: o.c.size, blockId: o.block.id, to: spot.to };
   }
   return 'none';
 }
@@ -557,24 +655,35 @@ export function jobs(w: World): void {
   // new graph first (this step), so their goals mean something again.
   if (w.traffic.graph !== w.roadGraph) return;
   const vehicles = new Map(w.vehicles.map((v) => [v.id, v]));
+  const byId = new Map(w.jobs.map((j) => [j.id, j]));
+  const driven = new Set<number>(); // terminal trucks driven this step (once each, by their load)
   const done: Job[] = [];
   for (const job of w.jobs) {
-    if (job.kind === 'discharge') driveTerminalTruck(w, vehicles, job);
-    else if (job.kind === 'load') driveLoadTruck(w, vehicles, job);
-    else if (driveOwnerTruck(w, vehicles, job)) done.push(job);
+    if (job.kind === 'discharge' || job.kind === 'load') {
+      if (job.truckId === undefined || driven.has(job.truckId)) continue;
+      driven.add(job.truckId);
+      const truck = w.units.find((u) => u.id === job.truckId);
+      if (!truck) continue;
+      const load = (truck.truckJobs ?? []).flatMap((id) => byId.get(id) ?? []);
+      if (job.kind === 'discharge') driveDischargeTruck(w, vehicles, truck, load);
+      else driveLoadTruck(w, vehicles, truck, load);
+    } else if (driveOwnerTruck(w, vehicles, job)) done.push(job);
   }
   if (done.length > 0) w.jobs = w.jobs.filter((j) => !done.includes(j));
 }
 
-/** The terminal truck of a load job: to the container's block, then to the crane at the quay. */
-function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): void {
-  if (job.truckParked || job.truckId === undefined) return;
-  if (job.stage !== 'toBlock' && job.stage !== 'quay') return;
-  const truck = w.units.find((u) => u.id === job.truckId);
-  const c = w.containers.get(job.containerId);
-  if (!truck || !c) return;
-  if (job.stage === 'toBlock') {
-    if (c.loc.at !== 'yard') return;
+/**
+ * A terminal truck with load jobs (`load`, one or two 20 ft for one ship
+ * from one block): to the block, where it stands for the yard machine
+ * until its whole load is on, then to the crane at the quay, where it
+ * stands until the crane has taken it all.
+ */
+function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, truck: Unit, load: Job[]): void {
+  const toBlock = load.filter((j) => j.stage === 'toBlock');
+  if (toBlock.length > 0) {
+    const lead = toBlock[0]!;
+    const c = w.containers.get(lead.containerId);
+    if (c?.loc.at !== 'yard') return;
     const block = yardShapeOf(w, c.loc.blockId);
     const node = nodeOf(w, block);
     if (!block || node === null || !offQuay(w, vehicles, truck)) return;
@@ -582,16 +691,22 @@ function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): voi
       const stack: YardStack = { blockId: block.id, bay: c.loc.bay, row: c.loc.row };
       truck.pos = laneSpot(w, stack, c.size) ?? truck.pos;
       truck.heading = block.rotation;
-      job.truckParked = true;
-      job.stage = 'yard';
+      for (const j of toBlock) {
+        j.truckParked = true;
+        j.stage = 'yard';
+      }
     }
     return;
   }
-  const crane = w.units.find((u) => u.id === job.craneId);
+  if (load.some((j) => j.stage === 'yard')) return; // still being loaded in the block
+  const atQuay = load.filter((j) => j.stage === 'quay');
+  if (atQuay.length === 0 || atQuay.some((j) => j.truckParked)) return; // stands under the crane
+  const lead = atQuay[0]!;
+  const crane = w.units.find((u) => u.id === lead.craneId);
   const quay = crane?.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
   if (!crane || !quay || !toQuay(w, vehicles, truck, quay)) return;
-  if (driveToQuayStop(w, truck, quay, loadTruckSpot(w, quay, crane, truck, job), SIM_DT)) {
-    job.truckParked = true;
+  if (driveToQuayStop(w, truck, quay, loadTruckSpot(w, quay, crane, truck, lead), SIM_DT)) {
+    for (const j of atQuay) j.truckParked = true;
   }
 }
 
@@ -615,30 +730,45 @@ function toQuay(w: World, vehicles: Map<number, Vehicle>, truck: Unit, quay: Qua
   return node !== null && driveTo(w, vehicles, truck, node);
 }
 
-/** The terminal truck of a discharge job: to the crane, then to the yard block. */
-function driveTerminalTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): void {
-  if (job.truckParked || job.truckId === undefined) return;
-  if (job.stage !== 'quay' && job.stage !== 'toYard') return;
-  const truck = w.units.find((u) => u.id === job.truckId);
-  if (!truck) return;
-  if (job.stage === 'quay') {
-    const crane = w.units.find((u) => u.id === job.craneId);
+/**
+ * A terminal truck with discharge jobs (one container, or two 20 ft for
+ * one block): to the crane, where it stands until its whole load is on,
+ * then to the yard block, where it stands for the yard machine.
+ */
+function driveDischargeTruck(
+  w: World,
+  vehicles: Map<number, Vehicle>,
+  truck: Unit,
+  load: Job[],
+): void {
+  const atQuay = load.filter((j) => j.stage === 'quay');
+  if (atQuay.length > 0) {
+    if (atQuay.some((j) => j.truckParked)) return; // stands under the crane
+    const lead = atQuay[0]!;
+    const crane = w.units.find((u) => u.id === lead.craneId);
     const quay = crane?.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
     if (!crane || !quay || !toQuay(w, vehicles, truck, quay)) return;
-    const spot = dischargeTruckSpot(w, quay, crane, truck, job);
-    if (driveToQuayStop(w, truck, quay, spot, SIM_DT)) job.truckParked = true;
+    const spot = dischargeTruckSpot(w, quay, crane, truck, lead);
+    if (driveToQuayStop(w, truck, quay, spot, SIM_DT)) {
+      for (const j of atQuay) j.truckParked = true;
+    }
     return;
   }
-  const c = w.containers.get(job.containerId);
-  const to = job.to;
+  const going = load.filter((j) => j.stage === 'toYard');
+  if (going.length === 0) return; // at the block
+  const lead = going[0]!;
+  const c = w.containers.get(lead.containerId);
+  const to = lead.to;
   const node = to ? nodeOf(w, yardShapeOf(w, to.blockId)) : null;
   if (!c || !to || node === null || !offQuay(w, vehicles, truck)) return;
   if (driveTo(w, vehicles, truck, node)) {
     const spot = laneSpot(w, to, c.size);
     if (spot) truck.pos = spot;
     truck.heading = yardShapeOf(w, to.blockId)!.rotation;
-    job.truckParked = true;
-    job.stage = 'yard';
+    for (const j of going) {
+      j.truckParked = true;
+      j.stage = 'yard';
+    }
   }
 }
 
@@ -728,7 +858,7 @@ function driveOwnerTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): bo
  */
 function freeTrucksOffQuays(w: World): void {
   for (const u of w.units) {
-    if (u.jobId !== undefined || u.state !== 'idle' || !isTerminalTruck(u)) continue;
+    if (u.truckJobs !== undefined || u.state !== 'idle' || !isTerminalTruck(u)) continue;
     if (u.post?.at !== 'pool') continue;
     if (!w.quayTrips.has(u.id) && !w.structures.some((s) => s.type === 'quay')) continue;
     leaveQuay(w, u, SIM_DT);
@@ -737,7 +867,7 @@ function freeTrucksOffQuays(w: World): void {
 
 // ---- For the snapshot and the ship panel ----
 
-/** What each truck carries now (Snapshot.movers extra): container size by truck id. */
+/** What each truck carries now (Snapshot.movers extra): container length by truck id (two 20 ft = 40). */
 export function truckLoads(w: World): Map<number, TruckLoad> {
   const out = new Map<number, TruckLoad>();
   for (const j of w.jobs) {
@@ -746,7 +876,7 @@ export function truckLoads(w: World): Map<number, TruckLoad> {
     const on =
       (c.loc.at === 'unit' && c.loc.unitId === j.truckId) ||
       (c.loc.at === 'gateTruck' && c.loc.truckId === j.truckId);
-    if (on) out.set(j.truckId, c.size);
+    if (on) out.set(j.truckId, (out.get(j.truckId) ?? 0) + c.size >= 40 ? 40 : c.size);
   }
   return out;
 }

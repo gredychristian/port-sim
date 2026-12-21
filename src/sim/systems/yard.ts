@@ -21,15 +21,17 @@
 // (whose way there is clear, sim/rail.ts) moves along the block to the
 // stack, then:
 // - discharge: lifts the container off the terminal truck (the truck is
-//   free again) and puts it on the stack. The container now waits for
+//   free again once its load is empty: two 20 ft for this block come off
+//   one by one) and puts it on the stack. The container now waits for
 //   its owner: a pickup job, due after rules.json imports.dwellH.
 // - receive (export): lifts the container off its shipper's truck and puts
 //   it on the stack; then the empty truck drives out (stage out). The
 //   container now waits for its ship: a load job.
 // - pickup: moves the containers above it away, lifts it, and puts it on
 //   the cargo owner's truck, which drives out (stage out).
-// - load: the same, onto a terminal truck, which drives to the crane at
-//   the quay (stage quay, systems/cranes.ts).
+// - load: the same, onto a terminal truck (in its half of the chassis when
+//   it fetches two 20 ft here), which drives to the crane at the quay once
+//   its whole load is on (stage quay, systems/cranes.ts).
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import {
@@ -65,6 +67,7 @@ import {
   lift,
   liftS,
   moveToward,
+  releaseTruck,
   speedMs,
   stretchClear,
   stretchOf,
@@ -332,13 +335,6 @@ function stacked(w: World, job: Job, c: Container): void {
   });
 }
 
-/** The terminal truck of a discharge job is unloaded: free again, standing where it is. */
-function releaseTruck(w: World, job: Job): void {
-  freeUnit(w.units.find((u) => u.id === job.truckId));
-  delete job.truckId;
-  delete job.truckParked;
-}
-
 /** True when the container stands on the truck of its job (a terminal truck, or a cargo owner's). */
 function onJobTruck(job: Job, c: Container): boolean {
   if (job.truckId === undefined) return false;
@@ -354,7 +350,12 @@ function work(w: World, job: Job, u: Unit, c: Container): void {
       if (lift(w, job, u, half)) {
         moveContainer(w, c, { at: 'unit', unitId: u.id });
         // A terminal truck is free at once; a shipper's truck drives out once it is stacked.
-        if (job.kind === 'discharge') releaseTruck(w, job);
+        if (job.kind === 'discharge') {
+          releaseTruck(
+            w.units.find((x) => x.id === job.truckId),
+            job,
+          );
+        }
       }
       return;
     }
@@ -413,8 +414,13 @@ function work(w: World, job: Job, u: Unit, c: Container): void {
       delete job.yardUnitId;
       delete job.truckParked;
       if (job.kind === 'load') {
-        // On the terminal truck, to the crane at the quay.
-        moveContainer(w, c, { at: 'unit', unitId: job.truckId });
+        // On the terminal truck (its half of the chassis with two 20 ft), to the crane at the quay.
+        const slot = job.truckSlot;
+        moveContainer(
+          w,
+          c,
+          slot ? { at: 'unit', unitId: job.truckId, slot } : { at: 'unit', unitId: job.truckId },
+        );
         job.stage = 'quay';
         return;
       }

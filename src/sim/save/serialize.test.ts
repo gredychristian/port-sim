@@ -1252,3 +1252,48 @@ describe('save version 20 -> 21 (crane motion, covers on the quay, task 35)', ()
     expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
   });
 });
+
+describe('version 22: the load of a terminal truck', () => {
+  it('loads a version 21 save: a truck at work keeps its job as its load', () => {
+    const { w, trucks } = equippedTerminal(1);
+    const truck = trucks[0]!;
+    berthedShip(w, 4);
+    runUntil(w, () => truck.truckJobs !== undefined);
+    const jobId = truck.truckJobs![0]!;
+    // Version 21: a truck had one jobId, no load list, no halves of the chassis.
+    const v21 = JSON.parse(saveWorld(w, SAVED_AT));
+    v21.version = 21;
+    for (const u of v21.units) {
+      if (!u.truckJobs) continue;
+      u.jobId = u.truckJobs[0];
+      delete u.truckJobs;
+    }
+    for (const j of v21.jobs) delete j.truckSlot;
+    for (const c of v21.containers) delete c.loc.slot;
+    const loaded = loadWorld(JSON.stringify(v21));
+    const t = loaded.units.find((u) => u.id === truck.id)!;
+    expect(t.truckJobs).toEqual([jobId]);
+    expect(t.jobId).toBeUndefined();
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+    // The job goes on: the container reaches the yard, and the truck is free.
+    const job = loaded.jobs.find((j) => j.id === jobId)!;
+    const id = job.containerId;
+    runUntil(loaded, () => loaded.containers.get(id)!.loc.at === 'yard', 100_000);
+    runUntil(loaded, () => !(t.truckJobs ?? []).includes(jobId));
+  });
+
+  it('refuses a truck load of more than two slots, or a bad half of the chassis', () => {
+    const { w, trucks } = equippedTerminal(1);
+    berthedShip(w, 4);
+    runUntil(w, () => trucks[0]!.truckJobs !== undefined);
+    const data = JSON.parse(saveWorld(w, SAVED_AT));
+    const u = data.units.find((x: Unit) => x.id === trucks[0]!.id);
+    u.truckJobs = [1, 2, 3];
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('truckJobs');
+    u.truckJobs = [data.jobs[0].id];
+    data.jobs[0].truckSlot = 'middle';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('truckSlot');
+  });
+});

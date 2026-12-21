@@ -176,7 +176,25 @@ export const migrations: Record<number, Migration> = {
   // lift timers of the cranes (liftUntil of quay jobs and of covers) are
   // gone. See hookOldSave.
   20: (s) => ({ ...hookOldSave(s), version: 21 }),
+  // Version 22 (Task 39, two 20 ft on one truck): a terminal truck keeps
+  // its load as a list of jobs (units[].truckJobs) instead of jobId, and a
+  // container on a truck may have its half of the chassis. See truckOldSave.
+  21: (s) => ({ ...truckOldSave(s), version: 22 }),
 };
+
+/** Version 21 -> 22: a terminal truck's jobId becomes its load list (one job). */
+function truckOldSave(s: RawSave): RawSave {
+  const units = rawList(s.units);
+  if (!units) return s;
+  return {
+    ...s,
+    units: units.map((u) => {
+      if (equipmentItem(String(u.equipmentId))?.kind !== 'terminalTruck') return u;
+      const { jobId, ...rest } = u;
+      return jobId === undefined ? rest : { ...rest, truckJobs: [jobId] };
+    }),
+  };
+}
 
 /**
  * Version 20 -> 21: crane lifts under way start again from where the load

@@ -23,11 +23,13 @@
 // (shared/craneMotion.ts). The crane never drives while its hook moves.
 // No random numbers here.
 import { halfPhases, hookPoint, polarOf, poseAt, wrapAngle } from '../shared/craneMotion';
-import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M } from '../shared/geometry';
+import { chassisSlotOffsetM } from '../shared/chassis';
+import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, angleToDir } from '../shared/geometry';
 import type { CraneView } from '../shared/protocol';
 import { hatchTopY, isDeckTier, shipTopM, slotXZ, stowBaseY } from '../shared/shipStowage';
 import { GROUND_M } from '../shared/terrain/heightmap';
 import type {
+  ChassisSlot,
   Container,
   ContainerSize,
   CraneCycle,
@@ -176,9 +178,25 @@ export function shipPlaceTarget(
   return { at: shipToWorld(ship, p.x, p.z), y, yaw: ship.heading };
 }
 
-/** Where the spreader is when a container stands on a truck at `at`, the truck turned to yaw. */
-export function truckTarget(truck: Unit, at: Vec2, yaw: number, c: Container): HookTarget {
-  return { at, y: truckDeckY(truck) + containerHeightM(c), yaw };
+/**
+ * Where the spreader is when a container stands on a truck at `at`, the
+ * truck turned to yaw: over the middle of the chassis, or over its half
+ * (slot) when the truck carries two 20 ft (shared/chassis.ts).
+ */
+export function truckTarget(
+  truck: Unit,
+  at: Vec2,
+  yaw: number,
+  c: Container,
+  slot?: ChassisSlot,
+): HookTarget {
+  const off = chassisSlotOffsetM(slot);
+  const dir = angleToDir(yaw);
+  return {
+    at: { x: at.x + dir.x * off, z: at.z + dir.z * off },
+    y: truckDeckY(truck) + containerHeightM(c),
+    yaw,
+  };
 }
 
 /** Where the spreader locks onto a hatch cover on its hold: on the cover's top. */

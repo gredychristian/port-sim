@@ -30,7 +30,9 @@ export type ContainerFlow = 'import' | 'export';
 export type ContainerLoc =
   | { at: 'ship'; shipId: number; bay: number; row: number; tier: number }
   | { at: 'yard'; blockId: number; bay: number; row: number; tier: number }
-  | { at: 'unit'; unitId: number } // being lifted by a crane or carried by a truck
+  // Being lifted by a crane or carried by a truck. slot: on a terminal
+  // truck carrying two 20 ft, its half of the chassis; none = the middle.
+  | { at: 'unit'; unitId: number; slot?: ChassisSlot }
   | { at: 'gateTruck'; truckId: number } // external truck of the cargo owner
   | { at: 'outside' } // export, still at its shipper: its truck has not come in yet (Task 19)
   | { at: 'gone' }; // has left the terminal (removed on cleanup)
@@ -337,7 +339,14 @@ export interface Unit {
   condition: number; // 0..1, drops with use
   hoursUsed: number;
   boughtAt: number; // gameTime
+  /** The job it works for (not a terminal truck: that has truckJobs). */
   jobId?: number;
+  /**
+   * Terminal truck: its load, at most two slots (one 40 ft, or two 20 ft
+   * for the same block or ship): the jobs of the containers it carries or
+   * goes to fetch, in the order they were given. None = free.
+   */
+  truckJobs?: number[];
   /** Points still to sail or drive through, in order (route[0] next). Empty = not moving. */
   route?: Vec2[];
   tugTask?: TugTask; // a tugboat working for a ship; none = idle or going back to base
@@ -440,6 +449,12 @@ export interface ShipStack {
 }
 
 /** One container move in the job queue (runtime state, saved). */
+/**
+ * A half of a 40 ft chassis, where one of two 20 ft containers stands
+ * (shared/chassis.ts): fore = toward the tractor, aft = toward the rear.
+ */
+export type ChassisSlot = 'fore' | 'aft';
+
 export interface Job {
   id: number;
   kind: JobKind;
@@ -449,6 +464,8 @@ export interface Job {
   craneId?: number; // discharge, load: the HMC
   /** discharge, load: the terminal truck (a unit); pickup, receive: the cargo owner's truck (a vehicle id). */
   truckId?: number;
+  /** discharge, load: its half of the chassis, when the truck carries two 20 ft (none = the middle). */
+  truckSlot?: ChassisSlot;
   /** The truck stands at its service spot (under the crane, in the block's drive lane). */
   truckParked?: boolean;
   /** pickup, receive: where the cargo owner's truck is (it is not a unit), and its heading. */
@@ -819,6 +836,12 @@ export interface JobRules {
    * its own terminal truck): one at the crane, the others on their way.
    */
   loadsPerCrane: number;
+  /**
+   * Two 20 ft containers go on one terminal truck only when the crane's
+   * spots for them are at most this far apart along the quay (meters): the
+   * truck stands under the first, the crane reaches it from the second.
+   */
+  pairAlongM: number;
 }
 
 /** The cargo owners' trucks that come through the gate (rules.json gateTrucks). */

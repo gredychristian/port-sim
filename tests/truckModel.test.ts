@@ -355,10 +355,13 @@ describe('containers on the chassis', () => {
     expectDrawn(drawn, [at(200, -300, TERMINAL.deckM, 0)]);
   });
 
-  it('puts two 20 ft at the ends of the 40 ft slot, the lower id at the front', () => {
+  it('puts two 20 ft in the halves of the chassis the sim gave them', () => {
     const drawn = truckWith(
       MoverKind.truck,
-      [container(3, 20, { at: 'unit', unitId: 7 }), container(2, 20, { at: 'unit', unitId: 7 })],
+      [
+        container(3, 20, { at: 'unit', unitId: 7, slot: 'fore' }),
+        container(2, 20, { at: 'unit', unitId: 7, slot: 'aft' }),
+      ],
       200,
       -300,
       heading,
@@ -367,7 +370,18 @@ describe('containers on the chassis', () => {
     expectDrawn(drawn, [at(200, -300, TERMINAL.deckM, off), at(200, -300, TERMINAL.deckM, -off)]);
   });
 
-  it('carries the cargo owner’s containers on its own chassis, behind its longer tractor', () => {
+  it('puts a lone 20 ft in the middle of the deck', () => {
+    const drawn = truckWith(
+      MoverKind.truck,
+      [container(1, 20, { at: 'unit', unitId: 7 })],
+      200,
+      -300,
+      heading,
+    );
+    expectDrawn(drawn, [at(200, -300, TERMINAL.deckM, 0)]);
+  });
+
+  it('carries the cargo owner’s container on its own chassis, behind its longer tractor', () => {
     const one = truckWith(
       MoverKind.externalTruck,
       [container(1, 40, { at: 'gateTruck', truckId: 7 })],
@@ -377,20 +391,5 @@ describe('containers on the chassis', () => {
     );
     const ext: TruckModelSpec = EXTERNAL.spec;
     expectDrawn(one, [at(50, -80, EXTERNAL.deckM, ext.loadForwardM)]);
-    const two = truckWith(
-      MoverKind.externalTruck,
-      [
-        container(1, 20, { at: 'gateTruck', truckId: 7 }),
-        container(2, 20, { at: 'gateTruck', truckId: 7 }),
-      ],
-      50,
-      -80,
-      heading,
-    );
-    const off = CONTAINER_LENGTH_M[40] / 2 - CONTAINER_LENGTH_M[20] / 2;
-    expectDrawn(two, [
-      at(50, -80, EXTERNAL.deckM, ext.loadForwardM + off),
-      at(50, -80, EXTERNAL.deckM, ext.loadForwardM - off),
-    ]);
   });
 });

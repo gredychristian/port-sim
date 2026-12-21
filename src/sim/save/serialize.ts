@@ -21,6 +21,7 @@
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
 import type {
+  ChassisSlot,
   Container,
   CraneKey,
   CraneMotion,
@@ -78,7 +79,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -660,8 +661,15 @@ function checkLoc(v: unknown, bad: (name: string) => never): ContainerLoc {
         row: n(l.row, 'row', 0),
         tier: n(l.tier, 'tier', 1),
       };
-    case 'unit':
-      return { at: 'unit', unitId: n(l.unitId, 'unitId', 1) };
+    case 'unit': {
+      const loc: ContainerLoc = { at: 'unit', unitId: n(l.unitId, 'unitId', 1) };
+      if (l.slot !== undefined) {
+        loc.slot = CHASSIS_SLOTS.includes(l.slot as ChassisSlot)
+          ? (l.slot as ChassisSlot)
+          : bad('.loc.slot');
+      }
+      return loc;
+    }
     case 'gateTruck':
       return { at: 'gateTruck', truckId: n(l.truckId, 'truckId', 1) };
     case 'outside':
@@ -674,6 +682,7 @@ function checkLoc(v: unknown, bad: (name: string) => never): ContainerLoc {
 }
 
 const JOB_KINDS: readonly JobKind[] = ['discharge', 'pickup', 'receive', 'load'];
+const CHASSIS_SLOTS: readonly ChassisSlot[] = ['fore', 'aft'];
 const JOB_STAGES: readonly JobStage[] = ['quay', 'toYard', 'yard', 'waiting', 'toBlock', 'out'];
 
 /** Checks one saved job and copies its known fields. */
@@ -705,6 +714,11 @@ function checkJob(v: unknown, field: string): Job {
   if (v.shipId !== undefined) job.shipId = whole(v.shipId, '.shipId', 1);
   if (v.craneId !== undefined) job.craneId = whole(v.craneId, '.craneId', 1);
   if (v.truckId !== undefined) job.truckId = whole(v.truckId, '.truckId', 1);
+  if (v.truckSlot !== undefined) {
+    job.truckSlot = CHASSIS_SLOTS.includes(v.truckSlot as ChassisSlot)
+      ? (v.truckSlot as ChassisSlot)
+      : bad('.truckSlot');
+  }
   if (v.truckParked !== undefined) job.truckParked = flag(v.truckParked, '.truckParked');
   if (v.truckPos !== undefined) {
     const p = isObject(v.truckPos) ? v.truckPos : bad('.truckPos');
@@ -953,6 +967,13 @@ function checkUnit(v: unknown, field: string): Unit {
   };
   // Optional fields, in the order of the Unit type.
   if (v.jobId !== undefined) unit.jobId = whole(v.jobId, '.jobId', 1);
+  if (v.truckJobs !== undefined) {
+    // At most two slots: one 40 ft, or two 20 ft.
+    const list = Array.isArray(v.truckJobs) && v.truckJobs.length <= 2 ? v.truckJobs : null;
+    unit.truckJobs = list
+      ? list.map((id, i) => whole(id, `.truckJobs[${i}]`, 1))
+      : bad('.truckJobs');
+  }
   if (v.route !== undefined) {
     unit.route = Array.isArray(v.route)
       ? v.route.map((p, i) => point(p, `.route[${i}]`))

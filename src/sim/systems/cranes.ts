@@ -82,7 +82,16 @@ import {
 import { addCraneTime, countMove } from '../kpi';
 import { laneLayout, quayPoint, straightHalfM } from '../quays';
 import { earnStevedoring } from './economy';
-import { alongOf, freeUnit, moveToward, speedMs, stretchOf, takeUnit, type Stretch } from '../rail';
+import {
+  alongOf,
+  freeUnit,
+  moveToward,
+  releaseTruck,
+  speedMs,
+  stretchOf,
+  takeUnit,
+  type Stretch,
+} from '../rail';
 import type { World } from '../world';
 import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
@@ -184,6 +193,21 @@ export function loadsOf(w: World, crane: Unit): Job[] {
 }
 
 /**
+ * A discharge kept for a crane that it has not started: the second 20 ft
+ * for the truck under it (systems/jobs.ts startDischarges). The crane
+ * takes it as soon as it is free, before any other work.
+ */
+export function keptDischarge(w: World, crane: Unit): Job | undefined {
+  return w.jobs.find(
+    (j) =>
+      j.kind === 'discharge' &&
+      j.stage === 'quay' &&
+      j.craneId === crane.id &&
+      j.id !== crane.jobId,
+  );
+}
+
+/**
  * What a crane of a quay covers now: where it stands, where its job takes
  * it, and the bays of the load jobs it has been given.
  */
@@ -196,6 +220,10 @@ export function craneStretch(w: World, quay: Quay, crane: Unit): Stretch {
     const p = loadPoint(w, j);
     if (p) at.push(alongOf(quay, cranePoint(w, quay, crane, p)));
   }
+  const kept = keptDischarge(w, crane);
+  const c = kept && w.containers.get(kept.containerId);
+  const p = c ? bayPoint(w, c) : null;
+  if (p) at.push(alongOf(quay, cranePoint(w, quay, crane, p)));
   return stretchOf(crane, Math.min(...at), Math.max(...at));
 }
 
@@ -232,12 +260,19 @@ export function loadTruckSpot(w: World, quay: Quay, crane: Unit, truck: Unit, jo
 }
 
 /**
- * Free cranes with load jobs: each takes the first whose truck stands
- * under it, or, with none there yet, moves to the bay of its first one.
+ * Free cranes take the discharge kept for them (the second 20 ft for the
+ * truck under them). Free cranes with load jobs: each takes the first
+ * whose truck stands under it, or, with none there yet, moves to the bay
+ * of its first one.
  */
 function takeLoads(w: World, dt: number): void {
   for (const crane of w.units) {
     if (!isCrane(crane) || crane.state !== 'idle' || crane.jobId !== undefined) continue;
+    const kept = keptDischarge(w, crane);
+    if (kept) {
+      takeUnit(crane, kept);
+      continue;
+    }
     const loads = loadsOf(w, crane);
     if (loads.length === 0) continue;
     // Its place on board must take it now: else the crane stays free for the cover.
@@ -311,7 +346,13 @@ function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number
     if (c.loc.at === 'ship') {
       moveContainer(w, c, { at: 'unit', unitId: crane.id }); // on the spreader
     } else if (truck) {
-      moveContainer(w, c, { at: 'unit', unitId: truck.id }); // on the truck: it may go
+      // On the truck, in its half of the chassis if it carries two 20 ft.
+      const slot = job.truckSlot;
+      moveContainer(
+        w,
+        c,
+        slot ? { at: 'unit', unitId: truck.id, slot } : { at: 'unit', unitId: truck.id },
+      );
       countMove(w, job.shipId, crane.id, 'discharge');
       earnStevedoring(w, c);
       delete job.craneId;
@@ -332,8 +373,14 @@ function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number
   if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !truck || !quay) return;
   // Over the truck where it stands, or (still coming) where it will stand.
   const target = job.truckParked
-    ? truckTarget(truck, truck.pos, truck.heading, c)
-    : truckTarget(truck, dischargeTruckSpot(w, quay, crane, truck, job), quay.rotation, c);
+    ? truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot)
+    : truckTarget(
+        truck,
+        dischargeTruckSpot(w, quay, crane, truck, job),
+        quay.rotation,
+        c,
+        job.truckSlot,
+      );
   placeHalf(w, crane, target, job.truckParked === true, opts(job, c.size));
 }
 
@@ -387,16 +434,13 @@ function loadStep(w: World, job: Job, crane: Unit, c: Container, dt: number): bo
   if (hookBusy(w, crane)) return false;
   if (truck && c.loc.at === 'unit' && c.loc.unitId === truck.id) {
     if (!goTo(crane, craneGoal(w, crane, job), dt)) return false;
-    startHalf(w, crane, 'pick', truckTarget(truck, truck.pos, truck.heading, c), opts(job, c.size));
+    const target = truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot);
+    startHalf(w, crane, 'pick', target, opts(job, c.size));
     return false;
   }
   if (!holding || !ship || !job.toShip) return false;
-  // The hook is up with it: the truck is free again.
-  if (truck) {
-    freeUnit(truck);
-    delete job.truckId;
-    delete job.truckParked;
-  }
+  // The hook is up with it: off the truck's load (free again once it is empty).
+  if (truck) releaseTruck(truck, job);
   const target = shipPlaceTarget(w, ship, c, job.toShip);
   if (target) placeHalf(w, crane, target, loadPlaceOpen(w, job), opts(job, c.size));
   return false;

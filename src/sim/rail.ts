@@ -12,7 +12,7 @@
 // down. A unit upgrade (sim/upgrades.ts) makes both the moves and the
 // lifts faster. No random numbers here.
 import { angleToDir } from '../shared/geometry';
-import type { Job, RectShape, Unit, Vec2 } from '../shared/types';
+import type { ChassisSlot, Job, RectShape, Unit, Vec2 } from '../shared/types';
 import { kmhToMs } from '../shared/units';
 import { equipmentItem } from './equipment';
 import { unitSpeedFactor } from './upgrades';
@@ -103,4 +103,35 @@ export function freeUnit(u: Unit | undefined): void {
 export function takeUnit(u: Unit, job: Job): void {
   u.state = 'working';
   u.jobId = job.id;
+}
+
+/**
+ * A terminal truck takes a job into its load (Unit.truckJobs, at most two
+ * slots): slot = its half of the chassis when it carries two 20 ft.
+ */
+export function takeTruck(truck: Unit, job: Job, slot?: ChassisSlot): void {
+  truck.state = 'working';
+  truck.truckJobs = [...(truck.truckJobs ?? []), job.id];
+  job.truckId = truck.id;
+  if (slot) job.truckSlot = slot;
+  else delete job.truckSlot;
+}
+
+/**
+ * The container of a job is off its terminal truck (or will not come):
+ * the job leaves the truck's load. With nothing left the truck is free,
+ * standing where it is.
+ */
+export function releaseTruck(truck: Unit | undefined, job: Job): void {
+  delete job.truckId;
+  delete job.truckParked;
+  delete job.truckSlot;
+  if (!truck) return;
+  const left = (truck.truckJobs ?? []).filter((id) => id !== job.id);
+  if (left.length > 0) {
+    truck.truckJobs = left;
+    return;
+  }
+  delete truck.truckJobs;
+  truck.state = 'idle';
 }

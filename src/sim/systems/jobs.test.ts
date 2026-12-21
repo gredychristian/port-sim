@@ -93,7 +93,7 @@ describe('job queue', () => {
     });
   });
 
-  it('gives each crane at most loadsPerCrane loads, each with its own truck and place on board', () => {
+  it('gives each crane at most loadsPerCrane loads, each with a place on board, two only for one truck of two 20 ft', () => {
     const { w, hmc } = exportTerminal(6);
     const ship = incomingShip(w, 0);
     bookExports(w, ship, 12, w.gameTime, w.gameTime + 300);
@@ -108,8 +108,18 @@ describe('job queue', () => {
         const started = w.jobs.filter((j) => j.kind === 'load' && j.craneId !== undefined);
         most = Math.max(most, started.length);
         expect(started.every((j) => j.craneId === hmc.id)).toBe(true);
-        const trucks = started.filter((j) => j.truckId !== undefined).map((j) => j.truckId);
-        expect(new Set(trucks).size).toBe(trucks.length);
+        // A truck carries one load, or two 20 ft (fore and aft on its chassis).
+        const byTruck = new Map<number, typeof started>();
+        for (const j of started) {
+          if (j.truckId !== undefined)
+            byTruck.set(j.truckId, [...(byTruck.get(j.truckId) ?? []), j]);
+        }
+        for (const load of byTruck.values()) {
+          expect(load.length).toBeLessThanOrEqual(2);
+          if (load.length < 2) continue;
+          expect(load.map((j) => w.containers.get(j.containerId)!.size)).toEqual([20, 20]);
+          expect(load.map((j) => j.truckSlot).sort()).toEqual(['aft', 'fore']);
+        }
         const places = started.map((j) => `${j.toShip!.bay}:${j.toShip!.row}`);
         expect(new Set(places).size).toBe(places.length);
         return ship.tugId !== undefined;

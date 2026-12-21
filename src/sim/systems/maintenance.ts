@@ -117,7 +117,7 @@ export function takesWork(u: Unit): boolean {
  * it break down or start its service.
  */
 export function isFree(w: World, u: Unit): boolean {
-  if (u.state !== 'idle' || u.jobId !== undefined || u.tugTask) return false;
+  if (u.state !== 'idle' || u.jobId !== undefined || u.truckJobs || u.tugTask) return false;
   return !w.jobs.some((j) => j.kind === 'load' && j.craneId === u.id);
 }
 

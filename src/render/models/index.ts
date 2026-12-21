@@ -3,7 +3,7 @@
 // data it is built from added to ModelSpecs (src/gallery.ts reads it from
 // src/data/, which render/ may not import).
 import * as THREE from 'three';
-import { chassisLoadOffsets } from '../../shared/chassis';
+import { chassisSlotOffsetM } from '../../shared/chassis';
 import type {
   ContainerSize,
   ContainerSpec,
@@ -62,7 +62,6 @@ function truckEntry(
   const l = lods.layout;
   if (loads.length > 0) {
     const material = new THREE.MeshLambertMaterial({ color: lineColor, vertexColors: true });
-    const offsets = chassisLoadOffsets(loads.map((size, i) => ({ id: i + 1, size })));
     const near = new THREE.Group();
     const far = new THREE.Group();
     loads.forEach((size, i) => {
@@ -71,7 +70,9 @@ function truckEntry(
         [far, containers[size].lod1],
       ] as const) {
         const m = new THREE.Mesh(geometry, material);
-        m.position.set(l.load + offsets.get(i + 1)!, deckM, 0);
+        // Two 20 ft: fore and aft, as the sim puts them; one container in the middle.
+        const slot = loads.length === 2 ? (i === 0 ? 'fore' : 'aft') : undefined;
+        m.position.set(l.load + chassisSlotOffsetM(slot), deckM, 0);
         group.add(m);
       }
     });
