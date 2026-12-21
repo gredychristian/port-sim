@@ -515,6 +515,41 @@ h3 {
   color: var(--danger);
 }
 
+.flow-card-inner {
+  flex: 1;
+  min-width: 0;
+}
+
+.flow-list {
+  margin: 0;
+  padding: 0 10px 8px 34px;
+  list-style: disc;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: var(--text-sm);
+}
+
+.flow-list li + li {
+  margin-top: 3px;
+}
+
+#root .flow-item {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+}
+
+#root button.flow-item:hover {
+  color: var(--warning);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .notice-body {
   display: flex;
   flex-direction: column;

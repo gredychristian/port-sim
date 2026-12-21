@@ -36,6 +36,7 @@ import {
   type DesignPointer,
 } from '../bridge/design';
 import { sendCommand } from '../bridge/simClient';
+import { pathProblemText } from './flowCheck';
 import { quayInfo, type QuayInfo } from '../shared/berth';
 import { angleToDir, pointInPolygon } from '../shared/geometry';
 import { KIND_LABEL } from '../shared/naming';
@@ -107,16 +108,7 @@ export const TEST_BOX_SIZE = { lengthM: 100, widthM: 60 } as const;
 /** Plan key of the rectangle being drawn. Real plan keys start at 1. */
 export const DRAFT_KEY = -1;
 
-const PATH_TEXT: Record<PathProblemReason, string> = {
-  noRoad: 'Belum ada jalan yang menyentuhnya.',
-  noGate: 'Belum tersambung jalan ke gate (pergi dan kembali).',
-  noCity: 'Belum tersambung jalan ke jalan kota (masuk dan keluar).',
-};
-
-/** Why trucks cannot use a place, for the player. */
-export function pathProblemText(reason: PathProblemReason): string {
-  return PATH_TEXT[reason];
-}
+export { pathProblemText };
 
 /** Rotation step of the gate (key R), degrees. */
 export const GATE_TURN_DEG = 15;

@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { FleetView, PathWarning, UnitView } from '../shared/protocol';
+import type { EquipmentKind, Structure, UnitPost } from '../shared/types';
+import { flowWarnings, type FlowInput } from './flowCheck';
+
+const rect = { center: { x: 0, z: 0 }, rotation: 0, lengthM: 100, widthM: 60 };
+const QUAY = { id: 1, type: 'quay', name: 'Dermaga 1', ...rect } as Structure;
+const IMPORT = { id: 2, type: 'yardBlock', name: 'CY 1', ...rect, use: 'import' } as Structure;
+const EXPORT = { id: 3, type: 'yardBlock', name: 'CY 2', ...rect, use: 'export' } as Structure;
+const GATE = { id: 4, type: 'gate', name: 'Gate 1', ...rect } as Structure;
+const ROAD = { id: 5, type: 'road', name: 'Jalan 1', ...rect, oneWay: false } as Structure;
+
+const unit = (id: number, kind: EquipmentKind, post: UnitPost | null) =>
+  ({ id, kind, equipmentId: kind, state: 'idle', post }) as UnitView;
+
+const WORKING: UnitView[] = [
+  unit(10, 'hmc', { at: 'quay', quayId: 1 }),
+  unit(11, 'rtg', { at: 'yard', blockId: 2 }),
+  unit(12, 'reachStacker', { at: 'yard', blockId: 3 }),
+  unit(13, 'terminalTruck', { at: 'pool' }),
+];
+
+function input(
+  structures: Structure[],
+  units: UnitView[] = WORKING,
+  pathWarnings: PathWarning[] = [],
+): FlowInput {
+  const fleet: FleetView = { units, orders: [], incidents: [] };
+  return { structures, pathWarnings, fleet };
+}
+
+const keys = (s: FlowInput) => flowWarnings(s).map((w) => w.key);
+
+describe('flowWarnings', () => {
+  it('says nothing before anything is built (the first steps card guides then)', () => {
+    expect(flowWarnings(input([], []))).toEqual([]);
+  });
+
+  it('says nothing for a complete, connected terminal', () => {
+    expect(flowWarnings(input([QUAY, IMPORT, EXPORT, GATE, ROAD]))).toEqual([]);
+  });
+
+  it('names the missing places: quay, import and export yard, gate, road', () => {
+    expect(keys(input([IMPORT], [unit(11, 'rtg', { at: 'yard', blockId: 2 })]))).toEqual([
+      'noQuay',
+      'noExportYard',
+      'noGate',
+      'noRoad',
+      'noTruck',
+    ]);
+  });
+
+  it('names each place trucks cannot reach, with why, and points at it', () => {
+    const warns: PathWarning[] = [{ targetId: 2, at: { x: 0, z: 0 }, reason: 'noGate' }];
+    const list = flowWarnings(input([QUAY, IMPORT, EXPORT, GATE, ROAD], WORKING, warns));
+    expect(list).toEqual([
+      {
+        key: 'path-2',
+        text: 'CY 1: Belum tersambung jalan ke gate (pergi dan kembali).',
+        targetId: 2,
+      },
+    ]);
+  });
+
+  it('names a quay without an HMC and a yard block without a yard machine', () => {
+    const units = [unit(10, 'hmc', { at: 'pool' }), unit(13, 'terminalTruck', { at: 'pool' })];
+    const list = flowWarnings(input([QUAY, IMPORT, EXPORT, GATE, ROAD], units));
+    expect(list.map((w) => [w.key, w.targetId])).toEqual([
+      ['hmc-1', 1],
+      ['yardUnit-2', 2],
+      ['yardUnit-3', 3],
+    ]);
+    expect(list[1]!.text).toBe('CY 1: belum ada RTG atau reach stacker yang ditugaskan.');
+  });
+});

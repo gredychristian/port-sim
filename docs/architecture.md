@@ -1473,3 +1473,11 @@ Aturannya di GDD 3.5.1.5 dan 4.3.3. Truk terminal (`specs.teuCapacity` 2) membaw
 4. **Gerak truk** (`jobs.ts`, per truk). Truk parkir sekali: di bawah crane untuk container pertama (bongkar) atau di jalur alat blok (muat). Ia tetap parkir selama masih ada job di tempat itu, lalu baru jalan bila semua job muatannya sudah sampai stage berikutnya. HMC dan alat yard memindahkan satu container per gerakan; target HMC digeser `chassisSlotOffsetM(slot)` searah truk (`craneWork.truckTarget`). Di yard, tiap container ke tumpukannya sendiri.
 5. **Save** version 22 (lihat bagian 10). `rules.json` version 25 (`jobs.pairAlongM`).
 6. **Test.** `src/sim/systems/truckPairs.test.ts` (bongkar: dua 20 ft ke blok yang sama, depan dan belakang, satu angkatan per gerakan, truk diam sampai keduanya naik, save di tengah; 40 ft selalu sendiri; tidak digabung bila yang kedua harus ke blok lain, dan truk tidak menunggu; muat: dua 20 ft dari blok yang sama untuk kapal yang sama), `src/sim/save/serialize.test.ts` (migrasi version 21 ke 22, tolak muatan lebih dari 2 atau slot salah), `tests/truckModel.test.ts` (dua 20 ft di depan dan belakang chassis, 20 ft sendirian di tengah).
+
+#### Tugas 40: Peringatan alur terminal
+
+Aturannya di GDD 7.3.4.3. Hanya di thread utama, seperti langkah awal (Tugas 29): tidak ada state tambahan di sim atau di save.
+
+1. **Cek** (`ui/flowCheck.ts`, `flowWarnings`). Membaca `structures`, `pathWarnings`, dan `fleet` dari store. Urutan peringatan: tempat yang belum ada (dermaga, CY impor, CY ekspor, gate, jalan), tempat dengan peringatan path (nama objek dan `pathProblemText`, yang pindah ke file ini dari `ui/design.ts`), dermaga tanpa HMC yang ditugaskan, blok yard tanpa RTG atau reach stacker yang ditugaskan, dan belum ada truk terminal. Kosong bila belum ada struktur. Tiap peringatan punya `key` tetap dan `targetId` bila menunjuk satu objek.
+2. **Tampilan** (`ui/hud/Notifications.tsx`, `FlowCard`). Kartu kuning paling atas di tumpukan notifikasi kanan bawah, dengan jumlah peringatan, bisa diciutkan. Klik baris yang punya `targetId` memilih objek itu (`setSelectedId`).
+3. **Test.** `src/ui/flowCheck.test.ts`.

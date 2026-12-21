@@ -366,6 +366,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 4. Selalu terlihat:
    1. Bar atas: uang, tanggal dan jam game, tombol kecepatan, reputasi.
    2. Notifikasi ringkas di pojok (kapal tiba, alat rusak, peringatan reputasi).
+   3. Peringatan alur terminal di kanan bawah, di atas notifikasi: tetap tampil selama alur container (kapal, dermaga, CY, gate) belum lengkap, dan hilang sendiri setelah diperbaiki. Isinya: dermaga, CY impor, CY ekspor, gate, atau jalan yang belum ada; tempat yang belum tersambung jalan (beserta alasannya); dermaga tanpa HMC; CY tanpa RTG atau reach stacker; dan belum ada truk terminal. Klik satu baris untuk memilih objeknya. Kartu ini bisa diciutkan, dan tidak tampil sebelum pemain membangun apa pun (panduan langkah awal yang memandu).
 5. Menu bangun: bilah bawah dengan kategori (laut, yard, jalan, gedung, alat).
 6. Panel kanan: detail objek yang diklik (inspector). Setiap objek (alat, kendaraan, kapal, dermaga, blok yard, gate, gedung) punya nama default berupa jenis objek diikuti nomor urut, bukan merek, misalnya HMC 1, Truk 3, Dermaga 1, Blok Yard 2. Panel menampilkan berurutan: Nama, Jenis objek, lalu Merek. Pemain bisa mengganti nama (rename), dan nama baru tersimpan di save.
 7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik.
