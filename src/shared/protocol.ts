@@ -127,6 +127,8 @@ export type SimEvent =
 export interface SeaWarning {
   quayId: number;
   at: Vec2; // where the mark goes
+  /** An old quay narrower than the narrowest quay now (BuildRules.quayMinWidthM): no new ship berths there. */
+  narrow?: true;
 }
 
 /**

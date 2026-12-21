@@ -80,7 +80,7 @@ function layout({ M, t, n, city }: Site): StructureShape[] {
   const gateLen = rules.gate.lengthM;
   const beyondGate = at(M, n, roadEnd + gateLen + 20);
   return [
-    { type: 'quay', center: at(M, n, -12.5), rotation: angle(t), lengthM: 300, widthM: 45 },
+    { type: 'quay', center: at(M, n, -20), rotation: angle(t), lengthM: 300, widthM: 60 },
     road(at(M, n, 10), at(M, n, roadEnd)),
     {
       type: 'yardBlock',

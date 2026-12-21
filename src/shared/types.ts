@@ -865,11 +865,14 @@ export interface ShipRules {
  */
 export interface QuayRules {
   frontGapM: number; // quay front to the HMC lane
-  laneGapM: number; // between the HMC lane, the truck lane, and the cover row
+  laneGapM: number; // between the HMC lane, the two truck lanes, and the cover row
   coverRowM: number; // width of the cover row (a cover lies turned: its length across the row)
   coverGapM: number; // between two cover stacks along the row
   coverStackMax: number; // covers in one stack
-  returnLaneM: number; // the road behind, trucks going back
+  returnLaneM: number; // the road along the back of the quay, trucks going back
+  minWidthM: number; // narrowest quay that may be built (at least all the lanes)
+  turnRadiusM: number; // trucks turn from the truck lanes into the return lane (and back) on this radius
+  turnMarginM: number; // between a turn and the quay's end
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */

@@ -47,6 +47,11 @@
 //
 // Trucks drive on the road graph as vehicles (systems/vehicles.ts) and
 // leave the road where they are served, standing at their service spot.
+// On a quay a terminal truck drives the quay's lanes instead (sim/
+// quayTraffic.ts): in from the road node, straight along the passing lane
+// to its stop under the crane, and, once served, on through the U-turn and
+// back along the return lane to the road node. A free truck on a quay
+// drives off it the same way, and waits at the road node.
 // A terminal truck is a unit (its position is saved). A cargo owner's
 // truck is not: the job keeps where it is (truckPos), so after load, or
 // when the roads changed, a truck finds the road again from there.
@@ -65,6 +70,7 @@ import type {
   Vec2,
   YardStack,
 } from '../../shared/types';
+import { SIM_DT } from '../../shared/time';
 import rulesJson from '../../data/rules.json';
 import { bay40Of, isDeckTier, stowageTeu } from '../../shared/shipStowage';
 import { removeContainer, stowSpots, type StowSpot } from '../cargo';
@@ -78,6 +84,7 @@ import {
 } from '../hatches';
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
+import { driveToQuayStop, leaveQuay } from '../quayTraffic';
 import { alongOf, stretchClear, stretchOf, takeUnit } from '../rail';
 import type { World } from '../world';
 import {
@@ -85,11 +92,11 @@ import {
   craneStretch,
   cranePoint,
   cranesOn,
+  dischargeTruckSpot,
   isCrane,
   loadTruckSpot,
   loadsOf,
   shipBayPoint,
-  truckSpotAt,
 } from './cranes';
 import { dealerEntry } from './gate';
 import { isDown, takesWork } from './maintenance';
@@ -539,6 +546,7 @@ export function jobs(w: World): void {
   // starts, so no truck is sent to wait under a crane that stands still.
   const stopped = cranesStopped(w);
   if (!stopped) startHatchMoves(w); // a cover may need closing with no container left
+  freeTrucksOffQuays(w);
   if (w.jobs.length === 0) return;
   dropExports(w);
   if (!stopped) {
@@ -569,7 +577,7 @@ function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): voi
     if (c.loc.at !== 'yard') return;
     const block = yardShapeOf(w, c.loc.blockId);
     const node = nodeOf(w, block);
-    if (!block || node === null) return;
+    if (!block || node === null || !offQuay(w, vehicles, truck)) return;
     if (driveTo(w, vehicles, truck, node)) {
       const stack: YardStack = { blockId: block.id, bay: c.loc.bay, row: c.loc.row };
       truck.pos = laneSpot(w, stack, c.size) ?? truck.pos;
@@ -581,13 +589,30 @@ function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): voi
   }
   const crane = w.units.find((u) => u.id === job.craneId);
   const quay = crane?.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
-  const node = nodeOf(w, quay);
-  if (!crane || !quay || node === null) return;
-  if (driveTo(w, vehicles, truck, node)) {
-    truck.pos = loadTruckSpot(w, quay, crane, truck, job);
-    truck.heading = quay.rotation;
+  if (!crane || !quay || !toQuay(w, vehicles, truck, quay)) return;
+  if (driveToQuayStop(w, truck, quay, loadTruckSpot(w, quay, crane, truck, job), SIM_DT)) {
     job.truckParked = true;
   }
+}
+
+/**
+ * A terminal truck about to drive by road: off the quay it is on first
+ * (sim/quayTraffic.ts). True when it may go.
+ */
+function offQuay(w: World, vehicles: Map<number, Vehicle>, truck: Unit): boolean {
+  return vehicles.has(truck.id) || leaveQuay(w, truck, SIM_DT);
+}
+
+/**
+ * A terminal truck on its way to a quay: by road to its node (off another
+ * quay first). True once it is at the quay or on its lanes.
+ */
+function toQuay(w: World, vehicles: Map<number, Vehicle>, truck: Unit, quay: Quay): boolean {
+  const trip = w.quayTrips.get(truck.id);
+  if (trip?.quayId === quay.id) return true;
+  if (trip && !leaveQuay(w, truck, SIM_DT)) return false;
+  const node = nodeOf(w, quay);
+  return node !== null && driveTo(w, vehicles, truck, node);
 }
 
 /** The terminal truck of a discharge job: to the crane, then to the yard block. */
@@ -599,19 +624,15 @@ function driveTerminalTruck(w: World, vehicles: Map<number, Vehicle>, job: Job):
   if (job.stage === 'quay') {
     const crane = w.units.find((u) => u.id === job.craneId);
     const quay = crane?.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
-    const node = nodeOf(w, quay);
-    if (!crane || !quay || node === null) return;
-    if (driveTo(w, vehicles, truck, node)) {
-      truck.pos = truckSpotAt(w, quay, crane, truck);
-      truck.heading = quay.rotation;
-      job.truckParked = true;
-    }
+    if (!crane || !quay || !toQuay(w, vehicles, truck, quay)) return;
+    const spot = dischargeTruckSpot(w, quay, crane, truck, job);
+    if (driveToQuayStop(w, truck, quay, spot, SIM_DT)) job.truckParked = true;
     return;
   }
   const c = w.containers.get(job.containerId);
   const to = job.to;
   const node = to ? nodeOf(w, yardShapeOf(w, to.blockId)) : null;
-  if (!c || !to || node === null) return;
+  if (!c || !to || node === null || !offQuay(w, vehicles, truck)) return;
   if (driveTo(w, vehicles, truck, node)) {
     const spot = laneSpot(w, to, c.size);
     if (spot) truck.pos = spot;
@@ -699,6 +720,19 @@ function driveOwnerTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): bo
   if (!at) return false;
   if (job.kind === 'pickup') removeContainer(w, c);
   return true;
+}
+
+/**
+ * Free terminal trucks on a quay (served, or standing there after load)
+ * drive off it to its road node, where they wait for their next job.
+ */
+function freeTrucksOffQuays(w: World): void {
+  for (const u of w.units) {
+    if (u.jobId !== undefined || u.state !== 'idle' || !isTerminalTruck(u)) continue;
+    if (u.post?.at !== 'pool') continue;
+    if (!w.quayTrips.has(u.id) && !w.structures.some((s) => s.type === 'quay')) continue;
+    leaveQuay(w, u, SIM_DT);
+  }
 }
 
 // ---- For the snapshot and the ship panel ----

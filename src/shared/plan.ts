@@ -458,7 +458,7 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
     case 'quay':
       if (shape.widthM < ctx.rules.quayMinWidthM - 1e-6) {
         const min = formatNumber(ctx.rules.quayMinWidthM);
-        return `Dermaga terlalu sempit: lebar paling sedikit ${min} m (lajur HMC, lajur truk, baris tutup palka, dan jalan balik).`;
+        return `Dermaga terlalu sempit: lebar paling sedikit ${min} m (lajur HMC, lajur truk dan lajur lewat, baris tutup palka, dan jalan balik).`;
       }
       if (map && quayFront(shape, map, ctx.rules.berth).water.every((w) => !w)) {
         return 'Sisi depan dermaga harus menghadap laut.';

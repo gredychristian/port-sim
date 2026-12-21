@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -28,7 +28,10 @@
     "coverRowM": 14,
     "coverGapM": 1,
     "coverStackMax": 3,
-    "returnLaneM": 6
+    "returnLaneM": 6,
+    "minWidthM": 60,
+    "turnRadiusM": 9,
+    "turnMarginM": 1
   },
   "tugs": { "baseSpacingM": 50, "towGapM": 5 },
   "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 2 },

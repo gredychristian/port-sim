@@ -22,7 +22,7 @@
 // whole, so the render draws the hook at any moment of it
 // (shared/craneMotion.ts). The crane never drives while its hook moves.
 // No random numbers here.
-import { halfPhases, polarOf, poseAt, wrapAngle } from '../shared/craneMotion';
+import { halfPhases, hookPoint, polarOf, poseAt, wrapAngle } from '../shared/craneMotion';
 import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M } from '../shared/geometry';
 import type { CraneView } from '../shared/protocol';
 import { hatchTopY, isDeckTier, shipTopM, slotXZ, stowBaseY } from '../shared/shipStowage';
@@ -285,15 +285,35 @@ export function startHalf(
   w.events.push({ type: 'craneMove', unitId: crane.id });
 }
 
-/** The waiting half goes on from now: down onto the target, latch, and up. */
+/**
+ * The waiting half goes on from now: down onto the target, latch, and up.
+ * A target that is not where the hook waits (the truck stopped beside the
+ * truck lane, in the passing lane) gets a short swing over it first.
+ */
 export function continueHalf(w: World, crane: Unit, target: HookTarget): void {
   const m = crane.motion;
   if (!m?.waiting) return;
   delete m.waiting;
-  const over = m.keys[m.keys.length - 1]!;
+  let over = m.keys[m.keys.length - 1]!;
   // Still swinging: down once the swing is over. Waited: down from now.
-  if (over.t < w.gameTime) m.keys.push({ ...over, t: w.gameTime });
-  finishHalf(crane, m, target, Math.max(over.t, w.gameTime));
+  if (over.t < w.gameTime) {
+    over = { ...over, t: w.gameTime };
+    m.keys.push(over);
+  }
+  const { angle, radius } = polarOf(m.center, target.at);
+  const here = hookPoint(m.center, over.angle, over.radius);
+  if (Math.hypot(here.x - target.at.x, here.z - target.at.z) > 0.05) {
+    const ph = phasesOf(crane);
+    over = {
+      ...over,
+      t: over.t + Math.max(2, Math.round(ph.lower / 2)),
+      angle,
+      radius,
+      yaw: target.yaw,
+    };
+    m.keys.push(over);
+  }
+  finishHalf(crane, m, target, over.t);
 }
 
 /** Adds lower, latch, and hoist from time `from`, the hook over the target. */

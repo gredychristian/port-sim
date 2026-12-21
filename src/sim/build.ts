@@ -58,7 +58,7 @@ export const BUILD_RULES: BuildRules = {
   yard: rules.yard,
   road: rules.road,
   gate: rules.gate,
-  quayMinWidthM: Math.ceil(QUAY_LANES.widthM), // whole meters, as the quay is drawn
+  quayMinWidthM: QUAY_LANES.minWidthM, // whole meters, as the quay is drawn
 };
 
 export function applyPlan(w: World, plan: Plan): CommandResult {

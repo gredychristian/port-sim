@@ -34,6 +34,7 @@ import type { PerfState } from './perf';
 import type { SeaCache } from './sea';
 import { PRICES } from './prices';
 import { Rng } from './rng';
+import type { QuayTrip } from './quayTraffic';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
 import { newWeather, weatherSeed } from './systems/weather';
 
@@ -80,6 +81,7 @@ export interface World {
   seaWarningsChanged: boolean; // send all sea warnings in the next snapshot
   vehicles: Vehicle[]; // on the road graph, in id order (systems/vehicles.ts)
   traffic: TrafficState; // reservations and route cache of the road graph, never saved
+  quayTrips: Map<number, QuayTrip>; // terminal trucks driving on quays, by unit id (sim/quayTraffic.ts), never saved
   debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
   yardBlocks: YardBlock[];
   containers: Map<number, Container>;
@@ -140,6 +142,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     seaWarningsChanged: false,
     vehicles: [],
     traffic: createTraffic(roadGraph),
+    quayTrips: new Map(),
     debugTrucks: null,
     yardBlocks: [],
     containers: new Map(),

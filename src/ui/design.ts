@@ -649,9 +649,13 @@ export const previewPathProblemsOf = memo(
 
 /** Why ships cannot reach a built quay (the sim's sea warnings), or null. */
 function seaProblemOf(s: GameState, structureId: number): string | null {
-  return s.seaWarnings.some((w) => w.quayId === structureId)
-    ? 'Kapal tidak bisa mencapai dermaga ini dari laut lepas: jalur airnya tertutup daratan atau terlalu sempit.'
-    : null;
+  const warning = s.seaWarnings.find((w) => w.quayId === structureId);
+  if (!warning) return null;
+  if (warning.narrow) {
+    const min = s.buildRules?.quayMinWidthM ?? 0;
+    return `Dermaga ini lebih sempit dari ${min} m (aturan lama): kapal baru tidak bisa sandar. Lebarkan dengan menarik sisi daratnya.`;
+  }
+  return 'Kapal tidak bisa mencapai dermaga ini dari laut lepas: jalur airnya tertutup daratan atau terlalu sempit.';
 }
 
 /** The path problem of one target after the plan, if any. */

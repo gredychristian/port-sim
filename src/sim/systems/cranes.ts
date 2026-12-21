@@ -80,7 +80,7 @@ import {
   holdOpen,
 } from '../hatches';
 import { addCraneTime, countMove } from '../kpi';
-import { QUAY_LANES, quayPoint } from '../quays';
+import { laneLayout, quayPoint, straightHalfM } from '../quays';
 import { earnStevedoring } from './economy';
 import { alongOf, freeUnit, moveToward, speedMs, stretchOf, takeUnit, type Stretch } from '../rail';
 import type { World } from '../world';
@@ -88,9 +88,6 @@ import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { cranesStopped } from './weather';
-
-/** Room kept between a truck and the ends of the quay, meters. */
-const TRUCK_GAP_M = 1;
 
 export function isCrane(u: Unit): boolean {
   return equipmentItem(u.equipmentId)?.kind === 'hmc';
@@ -215,11 +212,17 @@ export function truckSpotAt(
   at: Vec2 = crane.pos,
 ): Vec2 {
   const t = equipmentItem(truck.equipmentId)?.footprint ?? { lengthM: 0, widthM: 0 };
-  const roomA = Math.max(0, quay.lengthM / 2 - t.lengthM / 2 - TRUCK_GAP_M);
+  // On the straight part of the truck lane (sim/quayTraffic.ts), not in a turn.
+  const roomA = Math.max(0, straightHalfM(quay) - t.lengthM / 2);
   const along = Math.max(-roomA, Math.min(roomA, alongOf(quay, at)));
-  // An old quay narrower than its lanes: the truck still stands on it.
-  const lane = Math.min(QUAY_LANES.truckM, quay.widthM - t.widthM / 2 - TRUCK_GAP_M);
-  return quayPoint(w, quay, along, lane);
+  return quayPoint(w, quay, along, laneLayout(quay).truckM);
+}
+
+/** Where the truck of a discharge job stands at the quay: under the crane at the container's bay. */
+export function dischargeTruckSpot(w: World, quay: Quay, crane: Unit, truck: Unit, job: Job): Vec2 {
+  const c = w.containers.get(job.containerId);
+  const p = c?.loc.at === 'ship' ? bayPoint(w, c) : null;
+  return truckSpotAt(w, quay, crane, truck, p ? cranePoint(w, quay, crane, p) : crane.pos);
 }
 
 /** Where the truck of a load job stands at the quay: under the crane at its place on board. */
@@ -327,7 +330,10 @@ function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number
     return;
   }
   if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !truck || !quay) return;
-  const target = truckTarget(truck, truckSpotAt(w, quay, crane, truck), quay.rotation, c);
+  // Over the truck where it stands, or (still coming) where it will stand.
+  const target = job.truckParked
+    ? truckTarget(truck, truck.pos, truck.heading, c)
+    : truckTarget(truck, dischargeTruckSpot(w, quay, crane, truck, job), quay.rotation, c);
   placeHalf(w, crane, target, job.truckParked === true, opts(job, c.size));
 }
 

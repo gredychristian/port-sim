@@ -8,7 +8,7 @@ import { built } from '../src/shared/testing/built';
 
 const NORTH = Math.PI / 2;
 
-const quay = (x: number, z: number, lengthM = 200, widthM = 45): QuayShape => ({
+const quay = (x: number, z: number, lengthM = 200, widthM = 60): QuayShape => ({
   type: 'quay',
   center: { x, z },
   rotation: NORTH,
@@ -42,12 +42,14 @@ describe('quay and trestle rules', () => {
     expect(reasons([build(quay(2000, -1500))])).toEqual([]);
   });
 
-  it('rejects a quay narrower than its lanes: HMC, trucks, hatch covers, and the return road', () => {
+  it('rejects a quay narrower than the minimum (rules.json quay.minWidthM, at least its lanes)', () => {
     const min = BUILD_RULES.quayMinWidthM;
-    expect(min).toBe(40);
+    expect(min).toBe(rules.quay.minWidthM);
+    expect(min).toBe(60);
     expect(reasons([build(quay(2000, -1500, 200, min))])).toEqual([]);
+    expect(reasons([build(quay(2000, -1500, 200, min + 25))])).toEqual([]); // wider is fine
     expect(reasons([build(quay(2000, -1500, 200, min - 1))])).toEqual([
-      'Dermaga terlalu sempit: lebar paling sedikit 40 m (lajur HMC, lajur truk, baris tutup palka, dan jalan balik).',
+      'Dermaga terlalu sempit: lebar paling sedikit 60 m (lajur HMC, lajur truk dan lajur lewat, baris tutup palka, dan jalan balik).',
     ]);
   });
 

@@ -4,11 +4,18 @@
 // deliveries.ts), the cranes, and the sea routes (sim/sea.ts).
 //
 // Also the lanes of a quay (GDD 4.3, shared/quayLanes.ts): the HMCs stand
-// in the lane along the front, the trucks under them in the truck lane,
-// the hatch covers in the cover row behind (sim/hatches.ts).
+// in the lane along the front, the trucks under them in the truck lane
+// and drive in the passing lane and the return lane (sim/quayTraffic.ts),
+// the hatch covers lie in the cover row (sim/hatches.ts), away from the
+// turns at the quay's ends.
 import { quayFront } from '../shared/berth';
 import { angleToDir } from '../shared/geometry';
-import { quayLanes, type QuayLanes } from '../shared/quayLanes';
+import {
+  quayLaneLayout,
+  quayLanes,
+  type QuayLaneLayout,
+  type QuayLanes,
+} from '../shared/quayLanes';
 import type { GameMap, QuayShape, RulesData, ShipClass, Structure, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import { EQUIPMENT } from './equipment';
@@ -27,7 +34,35 @@ export const QUAY_LANES: QuayLanes = quayLanes(rules.quay, {
   truckWidthM: widestOf('terminalTruck'),
 });
 
+/** The widest terminal truck, meters across (the truck lanes are made for it). */
+export const TRUCK_WIDTH_M = widestOf('terminalTruck');
+
 export type Quay = Structure & QuayShape;
+
+/** The lanes of a quay (squeezed onto an old quay narrower than them). */
+export function laneLayout(quay: QuayShape): QuayLaneLayout {
+  return quayLaneLayout(QUAY_LANES, quay.widthM);
+}
+
+/** True when a quay is narrower than rules.json quay.minWidthM (an old one): no new ship berths there. */
+export function quayTooNarrow(quay: QuayShape): boolean {
+  return quay.widthM < QUAY_LANES.minWidthM - 1e-6;
+}
+
+/** Radius of the trucks' turns between the passing lane and the return lane, meters. */
+export function turnRadiusM(quay: QuayShape): number {
+  const l = laneLayout(quay);
+  return Math.max(0.5, Math.min(rules.quay.turnRadiusM, (l.returnM - l.passM) / 2));
+}
+
+/**
+ * Half the length of the straight part of the truck lanes, from the quay's
+ * middle: past it, at each end, the trucks turn, and no cover lies there.
+ */
+export function straightHalfM(quay: QuayShape): number {
+  const end = quay.lengthM / 2 - rules.quay.turnMarginM - TRUCK_WIDTH_M / 2;
+  return Math.max(0, end - turnRadiusM(quay));
+}
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(b.x - a.x, b.z - a.z);
 export const add = (p: Vec2, d: Vec2, k: number): Vec2 => ({ x: p.x + d.x * k, z: p.z + d.z * k });

@@ -66,7 +66,7 @@ const LAGOON_QUAY: QuayShape = {
   center: { x: 2000, z: -3000 },
   rotation: NORTH,
   lengthM: 300,
-  widthM: 45,
+  widthM: 60,
 };
 
 /** On the open east coast (x = 6000), its front facing east, out to sea. */

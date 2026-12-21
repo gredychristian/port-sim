@@ -57,7 +57,16 @@ import { newUnitName } from '../naming';
 import { earnBerthFee } from './economy';
 import { isDown, takesWork } from './maintenance';
 import type { World } from '../world';
-import { add, approachPoint, berthPoint, quayFrame, quayOf, type Quay } from '../quays';
+import {
+  add,
+  approachPoint,
+  berthPoint,
+  quayFrame,
+  quayOf,
+  quayTooNarrow,
+  QUAY_LANES,
+  type Quay,
+} from '../quays';
 import { berthReachable, seaOf, seaRoute, seaRouteOrStraight, tugBeamM } from '../sea';
 import { routeOut, sail, shipClassOf } from './ships';
 import { towsStopped, tugSpeedFactor } from './weather';
@@ -206,7 +215,13 @@ export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
   let best: (BerthChoice & { d: number }) | null = null;
   let fitsEmpty = false;
   let cutOff = false;
+  let narrow = false;
   for (const quay of quays) {
+    // An old quay narrower than the lanes need (GDD 4.3): widen it first.
+    if (quayTooNarrow(quay)) {
+      narrow = true;
+      continue;
+    }
     const front = quayFront(quay, w.map, rules.berth);
     const usable = berthPieces(front);
     const startOf = (taken: [number, number][]) =>
@@ -229,6 +244,9 @@ export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
   if (fitsEmpty) return 'Semua dermaga yang cocok sedang dipakai. Tunggu sampai ada yang kosong.';
   if (cutOff) {
     return 'Dermaga yang cocok tidak bisa dicapai kapal dari laut lepas: jalur airnya tertutup daratan atau terlalu sempit.';
+  }
+  if (narrow) {
+    return `Dermaga terlalu sempit untuk kapal baru: lebarkan sampai paling sedikit ${QUAY_LANES.minWidthM} m di mode desain.`;
   }
   const need = Math.ceil(needM(cls));
   return `Tidak ada dermaga yang cukup panjang untuk kapal ini (butuh sisi depan ${need} m yang menghadap air).`;

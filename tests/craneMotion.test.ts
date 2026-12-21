@@ -11,7 +11,7 @@ import {
   polarOf,
   poseAt,
 } from '../src/shared/craneMotion';
-import { quayLanes } from '../src/shared/quayLanes';
+import { quayLaneLayout, quayLanes } from '../src/shared/quayLanes';
 import type { CraneCycle, HmcModelSpec } from '../src/shared/types';
 
 const hmc = equipment.items.find((e) => e.id === 'hmc-lhm-420')!;
@@ -78,8 +78,34 @@ describe('crane motion', () => {
 });
 
 describe('quay lanes', () => {
-  it('lies HMC, truck, covers, return road from the front, with the gaps between', () => {
+  it('lies HMC, truck lane, passing lane, covers from the front, the return lane at the back', () => {
     const l = quayLanes(rules.quay, { craneWidthM: 14, truckWidthM: 2.6 });
-    expect(l).toEqual({ craneM: 8, truckM: 17.3, coverM: 26.6, returnM: 36.6, widthM: 39.6 });
+    expect(l.craneM).toBeCloseTo(8, 9);
+    expect(l.truckM).toBeCloseTo(17.3, 9);
+    expect(l.passM).toBeCloseTo(20.9, 9);
+    expect(l.coverM).toBeCloseTo(30.2, 9);
+    expect(l.returnFromBackM).toBe(3);
+    expect(l.lanesM).toBeCloseTo(43.2, 9);
+    // The rule (60 m) is wider than the lanes: the rest is a buffer behind the covers.
+    expect(l.minWidthM).toBe(60);
+    const wide = quayLaneLayout(l, 75);
+    expect(wide.returnM).toBe(72);
+    expect(wide.coverM).toBeCloseTo(30.2, 9);
+    expect(wide.squeeze).toBe(1);
+  });
+
+  it('squeezes the lanes onto an old quay narrower than them, all on it', () => {
+    const l = quayLanes(rules.quay, { craneWidthM: 14, truckWidthM: 2.6 });
+    const old = quayLaneLayout(l, 30);
+    expect(old.squeeze).toBeCloseTo(30 / 43.2, 9);
+    const order = [old.craneM, old.truckM, old.passM, old.coverM, old.returnM];
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(old.returnM).toBeLessThan(30);
+    expect(old.craneM).toBeGreaterThan(0);
+  });
+
+  it('never lets the minimum be narrower than the lanes', () => {
+    const l = quayLanes({ ...rules.quay, minWidthM: 10 }, { craneWidthM: 14, truckWidthM: 2.6 });
+    expect(l.minWidthM).toBe(44);
   });
 });

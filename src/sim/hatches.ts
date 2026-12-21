@@ -40,7 +40,7 @@ import { GROUND_M } from '../shared/terrain/heightmap';
 import type { ContainerSize, Hatch, RulesData, Ship, ShipClass, Unit, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import { hmcSpecOf, travelY } from './craneWork';
-import { QUAY_LANES, quayOf, quayPoint, type Quay } from './quays';
+import { laneLayout, quayOf, quayPoint, straightHalfM, type Quay } from './quays';
 import { shipClassOf } from './systems/ships';
 import { alongOf, halfLengthM, stretchClear, stretchOf } from './rail';
 import type { World } from './world';
@@ -205,9 +205,11 @@ const SAME_STACK_M = 0.5;
  * A place in the cover row of a ship's quay for the cover of 40 ft bay p,
  * which `crane` takes off standing level with the bay: on top of the
  * nearest stack of the same covers with room, else the nearest free place
- * in the row. Places are on a grid along the quay, one cover width and
- * rules.json quay.coverGapM apart; only those the crane reaches with its
- * hook at travel height. null = the row has no room it reaches.
+ * in the row. Places are on a grid along the straight part of the quay
+ * (not where the trucks turn at its ends, sim/quays.ts straightHalfM), one
+ * cover width and rules.json quay.coverGapM apart; only those the crane
+ * reaches with its hook at travel height. null = the row has no room it
+ * reaches.
  */
 export function quayCoverSpot(w: World, ship: Ship, p: number, crane: Unit): CoverSpot | null {
   const cls = shipClassOf(ship.classId);
@@ -218,18 +220,20 @@ export function quayCoverSpot(w: World, ship: Ship, p: number, crane: Unit): Cov
   if (cover.lengthM > rules.quay.coverRowM) return null; // the row is too narrow for it
   const gap = rules.quay.coverGapM;
   const pitch = cover.widthM + gap;
-  const count = Math.floor((quay.lengthM - gap) / pitch);
-  if (count < 1) return null;
+  const half = straightHalfM(quay);
+  if (2 * half < cover.widthM) return null;
+  const count = Math.floor((2 * half - cover.widthM) / pitch) + 1;
+  const lanes = laneLayout(quay);
   const covers = quayCovers(w, quay);
   // Where the crane stands to take the cover off, and how far its hook reaches.
   const from = alongOf(quay, craneAt(w, quay, crane, bayCenter(ship, cls, p)));
-  const across = QUAY_LANES.coverM - QUAY_LANES.craneM;
+  const across = lanes.coverM - lanes.craneM;
   const hookHeight = travelY(w, quay.id) - GROUND_M;
   const reach = maxHookRadiusM(hmc.spec, hmc.outreachM, hookHeight);
   const near = minHookRadiusM(hmc.spec, hmc.outreachM);
   let best: { along: number; level: number; d: number; stack: boolean } | null = null;
   for (let k = 0; k < count; k++) {
-    const along = -quay.lengthM / 2 + gap + cover.widthM / 2 + k * pitch;
+    const along = -half + cover.widthM / 2 + k * pitch;
     const d = Math.abs(along - from);
     const r = Math.hypot(d, across);
     if (r > reach || r < near) continue;
@@ -251,7 +255,7 @@ export function quayCoverSpot(w: World, ship: Ship, p: number, crane: Unit): Cov
   }
   if (!best) return null;
   return {
-    pos: quayPoint(w, quay, best.along, QUAY_LANES.coverM),
+    pos: quayPoint(w, quay, best.along, lanes.coverM),
     heading: quay.rotation + Math.PI / 2, // its length across the row
     level: best.level,
   };
@@ -284,7 +288,7 @@ export function craneAt(w: World, quay: Quay, crane: Unit, at: Vec2): Vec2 {
 
 /** The HMC lane of a quay, from its front (inside the quay, even an old narrow one). */
 export function craneLaneM(quay: Quay): number {
-  return Math.min(QUAY_LANES.craneM, quay.widthM / 2);
+  return laneLayout(quay).craneM;
 }
 
 /** The cover a crane is moving, if any, with its ship and bay. */

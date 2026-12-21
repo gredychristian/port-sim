@@ -40,7 +40,7 @@ import {
   vertexPos,
   type SeaGrid,
 } from './nav/seaGrid';
-import { approachPoint, type Quay } from './quays';
+import { approachPoint, quayTooNarrow, type Quay } from './quays';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -230,13 +230,17 @@ export function updateSeaWarnings(w: World, opts: { events: boolean }): void {
   if (w.map) {
     for (const s of w.structures) {
       if (s.type !== 'quay') continue;
-      if (berthReachable(w, s, s.lengthM / 2, WARN_CLASS)) continue;
-      warnings.push({ quayId: s.id, at: { ...s.center } });
+      if (!berthReachable(w, s, s.lengthM / 2, WARN_CLASS)) {
+        warnings.push({ quayId: s.id, at: { ...s.center } });
+      } else if (quayTooNarrow(s)) {
+        warnings.push({ quayId: s.id, at: { ...s.center }, narrow: true }); // an old quay
+      }
     }
   }
   if (opts.events) {
     const before = new Set(w.seaWarnings.map((x) => x.quayId));
     for (const x of warnings) {
+      if (x.narrow) continue;
       if (!before.has(x.quayId)) w.events.push({ type: 'berthUnreachable', quayId: x.quayId });
     }
   }
