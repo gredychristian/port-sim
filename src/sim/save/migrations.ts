@@ -185,6 +185,11 @@ export const migrations: Record<number, Migration> = {
   // the yard jobs (liftUntil) are gone. A lift under way starts again
   // from where the container is (on the truck, the stack, or the machine).
   22: (s) => ({ ...yardOldSave(s), version: 23 }),
+  // Version 24 (short roads): a unit driving off the road to its spot
+  // keeps the spot (units[].parkAt) and when it last moved on its way
+  // (units[].movedAt); a cargo owner's truck its spot (jobs[].truckTo).
+  // All are new and optional: an older save has none of them.
+  23: (s) => ({ ...s, version: 24 }),
 };
 
 /** Version 22 -> 23: yard jobs lose their lift timer. */

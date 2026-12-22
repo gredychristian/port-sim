@@ -54,6 +54,7 @@ export interface RoadLink {
 export interface RoadNode {
   pos: Vec2;
   entry: boolean; // touches a city road: outside trucks come in here
+  service: boolean; // a target's service point: vehicles turn off and onto the road here
 }
 
 /** One-way edge of the graph. A two-way road has an edge each way. */
@@ -139,6 +140,7 @@ interface Point {
   t: number; // fraction along the link, 0 = a, 1 = b
   pos: Vec2;
   entry: boolean;
+  service: boolean;
 }
 
 /** Builds the graph of these road pieces (see the top of this file). */
@@ -165,9 +167,9 @@ export function buildRoadGraph(
     const f = len > 0 ? Math.min(1, Math.max(0, (s - cum[i]!) / len)) : 0;
     return { x: p.x + (q.x - p.x) * f, z: p.z + (q.z - p.z) * f };
   };
-  const add = (link: number, t: number, entry = false): number => {
+  const add = (link: number, t: number, entry = false, service = false): number => {
     const pos = t <= 0 ? links[link]!.a : t >= 1 ? links[link]!.b : posAt(link, t);
-    points.push({ link, t, pos: { ...pos }, entry });
+    points.push({ link, t, pos: { ...pos }, entry, service });
     parent.push(parent.length);
     return parent.length - 1;
   };
@@ -227,7 +229,7 @@ export function buildRoadGraph(
   for (const target of targets) {
     links.forEach((link, i) => {
       if (!linkTouches(link, target.poly, tolM)) return;
-      add(i, closestOnPath(target.center, link.path).t);
+      add(i, closestOnPath(target.center, link.path).t, false, true);
     });
   }
 
@@ -252,13 +254,14 @@ export function buildRoadGraph(
     if (node === undefined) {
       node = nodes.length;
       nodeOf.set(root, node);
-      nodes.push({ pos: points[root]!.pos, entry: false });
+      nodes.push({ pos: points[root]!.pos, entry: false, service: false });
     }
     return node;
   };
   points.forEach((p, idx) => {
     const node = nodeAt(idx);
     if (p.entry) nodes[node]!.entry = true;
+    if (p.service) nodes[node]!.service = true;
   });
 
   const edges: RoadEdge[] = [];

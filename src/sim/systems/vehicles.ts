@@ -13,32 +13,47 @@
 // - never into a junction box without holding the node
 //   (nav/reservations.ts). It asks just before the stop line for every
 //   node up to the first edge with room for the whole vehicle, all at
-//   once; otherwise it waits at the stop line holding nothing. That keeps
-//   junctions clear and the traffic free of deadlocks;
-// - up to the stop line before its goal node, where it has arrived.
+//   once; otherwise it waits at the stop line holding nothing. So an edge
+//   of any length can be driven: a short one is reserved together with
+//   the edges after it. That keeps junctions clear and the traffic free of
+//   deadlocks;
+// - up to its goal: the stop line before the goal node, or, when the last
+//   edge has no room for its body between the boxes, into the goal node
+//   itself (reserved with the chain, held until the vehicle leaves the
+//   road there). A vehicle driving through its goal (`through`, a cargo
+//   owner's truck at the gate) stops instead at the end of the last edge
+//   with room for it, before the short ones: it waits there holding
+//   nothing, and drives the rest with its next route.
 // The positions it checks are those from the start of the step. Vehicles
 // only drive forward, so that is the safe side.
 //
-// A vehicle that has arrived may park (parkVehicle): it leaves the road
-// for its service spot (into a yard block's drive lane, under a crane,
-// through the gate), so it never blocks the lane while it is served. It
-// comes back on the road (unparkVehicle) only where there is room.
+// A vehicle comes onto the road from where it stands (`lead`): straight
+// from there to its lane at the start node, at its own speed. It waits
+// before the start node's box, holding nothing, until it can reserve the
+// node and the edges after it like any other junction. A vehicle with no
+// place to come from (a truck in from the city) appears with its front at
+// the start node, only when it can reserve it at once.
+//
+// A vehicle that has arrived may park (parkVehicle, the dev trucks): it
+// leaves the road for its service spot, so it never blocks the lane while
+// it is served. Land units (systems/units.ts, systems/jobs.ts) leave the
+// road instead by driving straight to their spot themselves.
 //
 // Routes come from A* (nav/astar.ts), through a cache. A vehicle held up
 // for rules.json traffic.rerouteAfterS looks for a new route with the
 // traffic of that moment. When the graph changes (roads built or
-// demolished), every vehicle is put on the nearest edge of the new graph
-// and finds its route again; one too far from any road is taken away.
+// demolished), every vehicle on the road is put on the nearest edge of the
+// new graph and finds its route again; one too far from any road, or not
+// on the road yet, is taken away.
 //
 // Never saved. The player's land equipment (systems/units.ts) drives as a
 // vehicle with the unit's id while it is on the road; the unit itself is
-// saved, and after load it finds the road again from where it was (the
-// whole vehicle state joins the save in Task 27). The dev debug trucks
-// are vehicles only.
+// saved, and after load it finds the road again from where it was. The
+// dev debug trucks are vehicles only.
 import { angleToDir } from '../../shared/geometry';
-import { closestOnPath, pointAlong } from '../../shared/road';
+import { closestOnPath, cumulative, pointAlong } from '../../shared/road';
 import { MOVER_STRIDE } from '../../shared/protocol';
-import type { RoadGraph } from '../../shared/roadGraph';
+import type { RoadEdge, RoadGraph } from '../../shared/roadGraph';
 import type { RectShape, RulesData, Vec2 } from '../../shared/types';
 import { kmhToMs } from '../../shared/units';
 import rulesJson from '../../data/rules.json';
@@ -55,6 +70,8 @@ const traffic = rules.traffic;
 const REMAP_REACH_M = 30;
 /** Small distances below this count as zero (float rounding). */
 const EPS = 1e-6;
+/** A lead shorter than this has no direction of its own: the vehicle comes in along its first edge. */
+const MIN_LEAD_M = 0.5;
 
 /**
  * driving: on its way; arrived: stopped at its goal; parked: off the road
@@ -63,16 +80,29 @@ const EPS = 1e-6;
  */
 export type VehicleState = 'driving' | 'arrived' | 'parked' | 'idle' | 'noRoute';
 
+/** The line a vehicle drives off the road before its first edge: points and distances (cumulative). */
+export interface Lead {
+  pts: Vec2[];
+  cum: number[];
+}
+
 export interface Vehicle {
   id: number;
   equipmentId: string; // item in equipment.json
   lengthM: number;
   topSpeedMs: number;
   edge: number; // index in the road graph's edges
-  s: number; // front of the vehicle, meters from the start of edge
+  s: number; // front of the vehicle, meters from the start of edge; below 0 = still on `lead`
   route: number[]; // edges still to drive after `edge`
   goal: number | null; // node it drives to
   goalPos: Vec2 | null; // where that node is (to find it again in a new graph)
+  through: boolean; // it drives on from its goal (stops before the short edges at the end)
+  endInNode: boolean; // its last edge is too short for it: it drives into the goal node
+  /** Coming onto the road: the line from where it stood to its lane at the start of `edge`. */
+  lead: Lead | null;
+  entering: boolean; // on `lead`, without the start node yet
+  leadStopM: number; // entering: its front waits this far before the end of the lead
+  enterWaitS: number; // entering: game seconds it has waited to come on (the longest goes first)
   state: VehicleState;
   parkNode: number | null; // parked: the node it comes back on the road at
   parkNodePos: Vec2 | null; // where that node is (to find it again in a new graph)
@@ -90,6 +120,7 @@ export interface TrafficState {
   graph: RoadGraph;
   boxM: number[]; // per node: vehicles without the node wait this far before it
   joint: boolean[]; // per node: exactly two neighbouring nodes
+  laneM: number[]; // per node: how far right of the center line vehicles drive there (lanePoint)
   reservations: Reservations;
   routes: RouteCache;
 }
@@ -97,7 +128,13 @@ export interface TrafficState {
 export function createTraffic(graph: RoadGraph): TrafficState {
   const boxM: number[] = [];
   const joint: boolean[] = [];
+  const laneM: number[] = [];
   graph.nodes.forEach((_, node) => {
+    let lane = Infinity;
+    for (const e of [...graph.out[node]!, ...graph.in[node]!]) {
+      lane = Math.min(lane, laneBase(graph.edges[e]!));
+    }
+    laneM.push(Number.isFinite(lane) ? lane : 0);
     let half = traffic.minJunctionM;
     const neighbours = new Set<number>();
     for (const e of graph.out[node]!) {
@@ -109,13 +146,16 @@ export function createTraffic(graph: RoadGraph): TrafficState {
       neighbours.add(graph.edges[e]!.from);
     }
     const isJoint = neighbours.size === 2;
-    boxM.push(isJoint ? half : half + traffic.junctionClearM);
+    // Vehicles turn off and onto the road at a service point: room for that too.
+    const turn = !isJoint || graph.nodes[node]!.service;
+    boxM.push(turn ? half + traffic.junctionClearM : half);
     joint.push(isJoint);
   });
   return {
     graph,
     boxM,
     joint,
+    laneM,
     reservations: new Reservations((node) => joint[node] ?? false),
     routes: new RouteCache(traffic.routeCacheS),
   };
@@ -179,118 +219,231 @@ function usableM(t: TrafficState, edge: number): number {
 }
 
 /**
- * Drops edges from the end of a route that are too short for the vehicle
- * between their junction boxes: it then stops before the last box that
- * fits, and never waits inside a junction.
+ * Sets the edges a vehicle drives after `edge`. A vehicle driving through
+ * its goal stops at the end of the last edge with room for it (the short
+ * edges after it are driven with its next route); with no such edge it
+ * drives into the goal node like the others.
  */
-function trimRoute(t: TrafficState, edges: number[], lengthM: number): number[] {
-  const out = [...edges];
-  while (out.length > 0 && usableM(t, out[out.length - 1]!) < lengthM) out.pop();
-  return out;
+function setRoute(t: TrafficState, v: Vehicle, edges: number[]): void {
+  let route = edges;
+  if (v.through) {
+    const path = [v.edge, ...edges];
+    let last = path.length - 1;
+    while (last >= 0 && usableM(t, path[last]!) < v.lengthM - EPS) last--;
+    if (last >= 0) route = path.slice(1, last + 1);
+  }
+  v.route = route;
+  const end = route.length > 0 ? route[route.length - 1]! : v.edge;
+  v.endInNode = usableM(t, end) < v.lengthM - EPS;
+}
+
+/** A point `arc` meters along a lead; before its start or past its end, on the line of its end piece. */
+function leadPoint(lead: Lead, arc: number): Vec2 {
+  const n = lead.pts.length;
+  const total = lead.cum[n - 1]!;
+  if (arc >= 0 && arc <= total) return pointAlong(lead.pts, lead.cum, arc).point;
+  const [a, b] = arc < 0 ? [lead.pts[0]!, lead.pts[1]!] : [lead.pts[n - 2]!, lead.pts[n - 1]!];
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const dir = len > 0 ? { x: (b.x - a.x) / len, z: (b.z - a.z) / len } : { x: 1, z: 0 };
+  const from = arc < 0 ? a : b;
+  const k = arc < 0 ? arc : arc - total;
+  return { x: from.x + dir.x * k, z: from.z + dir.z * k };
+}
+
+function makeLead(pts: Vec2[]): Lead {
+  return { pts, cum: cumulative(pts) };
+}
+
+const leadLength = (lead: Lead) => lead.cum[lead.cum.length - 1]!;
+
+/** Where the vehicle's front is (on its edge, or on its lead). */
+function frontPoint(t: TrafficState, v: Vehicle): Vec2 {
+  if (v.s >= 0 || !v.lead) return lanePoint(t, v.edge, Math.max(0, v.s));
+  return leadPoint(v.lead, leadLength(v.lead) + v.s);
 }
 
 /**
  * Sends a vehicle to a node. fresh = find the route again with the traffic
- * of now, instead of taking it from the cache.
+ * of now, instead of taking it from the cache. through = it will drive on
+ * from there (kept as it was when not given).
  */
-export function setVehicleGoal(w: World, v: Vehicle, goal: number, fresh = false): void {
-  const g = w.traffic.graph;
+export function setVehicleGoal(
+  w: World,
+  v: Vehicle,
+  goal: number,
+  fresh = false,
+  through?: boolean,
+): void {
+  const t = w.traffic;
+  const g = t.graph;
+  if (through !== undefined) v.through = through;
   v.goal = goal;
   v.goalPos = { ...g.nodes[goal]!.pos };
   v.waitS = 0;
-  const start = g.edges[v.edge]!.to;
-  const route =
-    start === goal ? { edges: [], cost: 0 } : findRouteFor(w, v.topSpeedMs, start, goal, fresh);
+  // A stop held in the old goal node stays until the vehicle drives on:
+  // clearAhead checks the way out like a new reservation.
+  const start = v.entering ? g.edges[v.edge]!.from : g.edges[v.edge]!.to;
+  if (start === goal) {
+    v.route = [];
+    if (v.entering) {
+      v.state = 'arrived'; // still off the road, where it should be
+      return;
+    }
+    setRoute(t, v, []);
+    v.state = 'driving';
+    return;
+  }
+  const route = findRouteFor(w, v.topSpeedMs, start, goal, fresh);
   if (!route) {
     v.route = [];
     v.state = 'noRoute';
+    // It may wait long: a stop held in its old goal node would block the junction.
+    v.holds = v.holds.filter((h) => {
+      if (h.releaseAt !== Infinity) return true;
+      t.reservations.release(v.id, h.node);
+      return false;
+    });
     return;
   }
-  v.route = trimRoute(w.traffic, route.edges, v.lengthM);
+  if (v.entering) {
+    // Not on the road yet: the lead now ends at the lane of the new first edge.
+    const first = route.edges[0]!;
+    if (first !== v.edge && v.lead) {
+      const front = frontPoint(t, v);
+      const arc = leadLength(v.lead) + v.s;
+      const kept = v.lead.pts.filter((_, i) => v.lead!.cum[i]! < arc - EPS);
+      const to = lanePoint(t, first, 0);
+      v.edge = first;
+      v.lead = makeLead([...kept, front, to]);
+      v.s = -Math.hypot(to.x - front.x, to.z - front.z);
+    }
+    setRoute(t, v, route.edges.slice(1));
+  } else {
+    setRoute(t, v, route.edges);
+  }
   v.state = 'driving';
 }
 
 // ---- Adding and removing ----
 
-/** Where a vehicle comes on the road at node start for a goal: its edge, front, and route. */
-interface Entry {
-  edge: number;
-  s: number;
-  route: number[];
+export interface SpawnOptions {
+  /** The unit it carries (systems/units.ts); none = a new id. */
+  id?: number;
+  /**
+   * Where its middle stands now, off the road: it drives from there onto
+   * its lane at the start node, and waits for room before the node's box.
+   * None = it appears with its front at the start node, only when it can
+   * reserve the node now.
+   */
+  from?: Vec2;
+  /** With `from`: the way it faces there (radians). */
+  heading?: number;
+  /** It drives on from its goal (see setRoute). */
+  through?: boolean;
 }
 
 /**
- * Where a vehicle can come on the road at node start, heading for goal:
- * on the first edge of its route with room for it, just past the junction
- * box. null when there is no route, or no room right now.
+ * Starts a vehicle onto the road at the first of `edges` (the route from
+ * its start node): on a lead from `from`, or with its front at the start
+ * node. False when it has no `from` and cannot reserve the node now.
  */
-function findEntry(
-  w: World,
-  spec: { lengthM: number; topSpeedMs: number },
-  start: number,
-  goal: number,
-): Entry | null {
+function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefined): boolean {
   const t = w.traffic;
-  const g = t.graph;
-  const route = start === goal ? null : findRouteFor(w, spec.topSpeedMs, start, goal, false);
-  if (!route) return null;
-  const i = route.edges.findIndex((e) => usableM(t, e) >= spec.lengthM);
-  if (i < 0) return null;
-  const edge = route.edges[i]!;
-  const from = g.edges[edge]!.from;
-  const s = t.boxM[from]! + spec.lengthM;
-  // Nobody in the box behind it, nobody where it comes on.
-  if (t.reservations.holdersOf(from).length > 0) return null;
-  const occ = occupancy(w).get(edge) ?? [];
-  if (occ.some((o) => o.b > s - spec.lengthM - traffic.safeGapM && o.a < s + traffic.safeGapM)) {
-    return null;
-  }
-  return { edge, s, route: trimRoute(t, route.edges.slice(i + 1), spec.lengthM) };
-}
-
-/** Puts the vehicle on the road at an entry, driving to goal. */
-function enterRoad(w: World, v: Vehicle, entry: Entry, goal: number): void {
-  v.edge = entry.edge;
-  v.s = entry.s;
-  v.route = entry.route;
-  v.goal = goal;
-  v.goalPos = { ...w.traffic.graph.nodes[goal]!.pos };
-  v.state = 'driving';
-  v.parkNode = null;
-  v.parkNodePos = null;
+  const first = edges[0]!;
+  const e = t.graph.edges[first]!;
+  const start = e.from;
+  const to = lanePoint(t, first, 0);
+  const ahead = lanePoint(t, first, Math.min(1, e.lengthM));
+  const len0 = Math.hypot(ahead.x - to.x, ahead.z - to.z);
+  const along = len0 > 0 ? { x: (ahead.x - to.x) / len0, z: (ahead.z - to.z) / len0 } : null;
+  v.edge = first;
   v.trail = [];
   v.holds = [];
   v.waitS = 0;
-  placeVehicle(w.traffic, v);
+  v.parkNode = null;
+  v.parkNodePos = null;
+  v.leadStopM = t.boxM[start]!;
+  v.enterWaitS = 0;
+  // Which side of the road it stands on (left > 0), and how far.
+  const dx = from ? from.x - to.x : 0;
+  const dz = from ? from.z - to.z : 0;
+  const side = along ? along.z * dx - along.x * dz : 0;
+  if (from) {
+    let pts: Vec2[] = [{ ...from }, to];
+    if (along && Math.abs(side) >= MIN_LEAD_M) {
+      // Like out of a driveway: to the road's edge level with its lane at
+      // the start node (where it waits, off the lanes), then straight
+      // across onto its lane.
+      const left = side > 0;
+      const n = left ? { x: along.z, z: -along.x } : { x: -along.z, z: along.x };
+      // From its lane to the road's edge on that side, and a meter more.
+      const offset = e.oneWay ? 0 : e.widthM / 4;
+      const edgeM = e.widthM / 2 + (left ? offset : -offset) + 1;
+      v.leadStopM = Math.max(t.boxM[start]!, edgeM);
+      const wait = { x: to.x + n.x * v.leadStopM, z: to.z + n.z * v.leadStopM };
+      if (Math.abs(side) > v.leadStopM + MIN_LEAD_M) pts = [{ ...from }, wait, to];
+    }
+    if (leadLength(makeLead(pts)) < v.lengthM / 2) {
+      // It stands (almost) at its lane already: the lead starts at its
+      // rear, the way it faces, so it turns onto the lane where it stands.
+      const h = angleToDir(v.heading);
+      const half = v.lengthM / 2;
+      pts = [{ x: from.x - h.x * half, z: from.z - h.z * half }, to];
+    }
+    // Its middle stays (about) where it stood: its front starts half its length on.
+    v.lead = makeLead(pts);
+    v.s = -Math.max(0, leadLength(v.lead) - v.lengthM / 2);
+  } else {
+    // Straight in along the first edge, its front at the start node.
+    const back = along ?? angleToDir(v.heading);
+    v.lead = makeLead([{ x: to.x - back.x * v.lengthM, z: to.z - back.z * v.lengthM }, to]);
+    v.s = 0;
+  }
+  v.entering = true;
+  setRoute(t, v, edges.slice(1));
+  v.state = 'driving';
+  if (!from) {
+    if (!reserveAhead(w, v, -1, 0, 0, occupancy(w))) return false;
+    v.entering = false;
+  }
+  placeVehicle(t, v);
+  return true;
 }
 
 /**
- * Puts a new vehicle on the road at node start, heading for node goal
- * (see findEntry). null when there is no route, or no room right now.
- * id: the unit it carries (systems/units.ts); none = a new id.
+ * Puts a new vehicle on its way from node start to node goal (see
+ * SpawnOptions.from). null when there is no route, or (without `from`)
+ * no room at the start node right now.
  */
 export function spawnVehicle(
   w: World,
   equipmentId: string,
   start: number,
   goal: number,
-  id?: number,
+  opts: SpawnOptions = {},
 ): Vehicle | null {
+  if (start === goal) return null;
   const spec = vehicleSpec(equipmentId);
-  const entry = findEntry(w, spec, start, goal);
-  if (!entry) return null;
+  const route = findRouteFor(w, spec.topSpeedMs, start, goal, false);
+  if (!route || route.edges.length === 0) return null;
   // A unit's upgrade (sim/upgrades.ts) makes it drive faster.
-  const unit = id !== undefined ? w.units.find((u) => u.id === id) : undefined;
+  const unit = opts.id !== undefined ? w.units.find((u) => u.id === opts.id) : undefined;
   const v: Vehicle = {
-    id: id ?? w.nextId++,
+    id: opts.id ?? w.nextId,
     equipmentId,
     ...spec,
     topSpeedMs: spec.topSpeedMs * (unit ? unitSpeedFactor(unit) : 1),
-    edge: entry.edge,
-    s: entry.s,
+    edge: route.edges[0]!,
+    s: 0,
     route: [],
     goal,
-    goalPos: null,
+    goalPos: { ...w.traffic.graph.nodes[goal]!.pos },
+    through: opts.through ?? false,
+    endInNode: false,
+    lead: null,
+    entering: false,
+    leadStopM: 0,
+    enterWaitS: 0,
     state: 'driving',
     parkNode: null,
     parkNodePos: null,
@@ -299,10 +452,11 @@ export function spawnVehicle(
     holds: [],
     trail: [],
     waitS: 0,
-    pos: { x: 0, z: 0 },
-    heading: 0,
+    pos: opts.from ? { ...opts.from } : { x: 0, z: 0 },
+    heading: opts.heading ?? unit?.heading ?? 0,
   };
-  enterRoad(w, v, entry, goal);
+  if (!beginEntry(w, v, route.edges, opts.from)) return null;
+  if (opts.id === undefined) w.nextId++;
   w.vehicles.push(v);
   return v;
 }
@@ -342,6 +496,8 @@ export function parkVehicle(w: World, v: Vehicle, spot: Vec2): void {
   v.holds = [];
   v.trail = [];
   v.route = [];
+  v.lead = null;
+  v.entering = false;
   v.state = 'parked';
   v.parkNode = node;
   v.parkNodePos = { ...w.traffic.graph.nodes[node]!.pos };
@@ -350,14 +506,17 @@ export function parkVehicle(w: World, v: Vehicle, spot: Vec2): void {
 }
 
 /**
- * A parked vehicle comes back on the road, heading for goal. False (and
- * still parked) when there is no route or no room right now.
+ * A parked vehicle sets off again, heading for goal: from its spot onto
+ * the road at the node it parked at, waiting there for room. False (and
+ * still parked) when there is no route.
  */
 export function unparkVehicle(w: World, v: Vehicle, goal: number): boolean {
-  if (v.state !== 'parked' || v.parkNode === null) return false;
-  const entry = findEntry(w, v, v.parkNode, goal);
-  if (!entry) return false;
-  enterRoad(w, v, entry, goal);
+  if (v.state !== 'parked' || v.parkNode === null || v.parkNode === goal) return false;
+  const route = findRouteFor(w, v.topSpeedMs, v.parkNode, goal, false);
+  if (!route || route.edges.length === 0) return false;
+  v.goal = goal;
+  v.goalPos = { ...w.traffic.graph.nodes[goal]!.pos };
+  beginEntry(w, v, route.edges, v.pos);
   return true;
 }
 
@@ -385,7 +544,7 @@ function occupancy(w: World): Map<number, Span[]> {
     else occ.set(edge, [span]);
   };
   for (const v of w.vehicles) {
-    if (v.state === 'parked') continue;
+    if (v.state === 'parked' || v.s <= 0) continue; // not on the road (yet)
     add(v.edge, { id: v.id, a: Math.max(0, v.s - v.lengthM), b: v.s });
     let left = v.lengthM - v.s;
     for (const e of v.trail) {
@@ -398,13 +557,38 @@ function occupancy(w: World): Map<number, Span[]> {
   return occ;
 }
 
+/** Meters right of the center line vehicles drive on an edge: its right-hand lane, or the middle of a one-way road. */
+function laneBase(e: RoadEdge): number {
+  return e.oneWay ? 0 : e.widthM / 4;
+}
+
+/** Over this many meters (at most half the edge) from a node, the lane moves over to the edge's own. */
+const LANE_RAMP_M = 15;
+
+/**
+ * Meters right of the center line at s along an edge: at a node, the
+ * narrowest lane there (TrafficState.laneM), moving over to the edge's own
+ * lane within LANE_RAMP_M. So a vehicle never jumps sideways where a
+ * narrow road joins a wide one or a gate.
+ */
+function laneOffset(t: TrafficState, edge: number, s: number): number {
+  const e = t.graph.edges[edge]!;
+  const base = laneBase(e);
+  const r = Math.min(LANE_RAMP_M, e.lengthM / 2);
+  if (r <= 0) return base;
+  const at = Math.min(e.lengthM, Math.max(0, s));
+  if (at < r) return t.laneM[e.from]! + ((base - t.laneM[e.from]!) * at) / r;
+  if (at > e.lengthM - r) return t.laneM[e.to]! + ((base - t.laneM[e.to]!) * (e.lengthM - at)) / r;
+  return base;
+}
+
 /**
  * A point s meters along an edge, in its right-hand lane when the road is
- * two-way. Along a curve (edge.path) it follows the curve's points.
+ * two-way (laneOffset). Along a curve (edge.path) it follows the curve's points.
  */
 function lanePoint(t: TrafficState, edge: number, s: number): Vec2 {
   const e = t.graph.edges[edge]!;
-  const offset = e.oneWay ? 0 : e.widthM / 4;
+  const offset = laneOffset(t, edge, s);
   if (e.path && e.cum) {
     const { point, dir } = pointAlong(e.path, e.cum, s);
     // Right of a direction (x, z) seen from above (north = -z) is (-z, x).
@@ -422,11 +606,12 @@ function lanePoint(t: TrafficState, edge: number, s: number): Vec2 {
 
 /**
  * Position and heading for drawing: the middle of the line from the rear
- * to the front, both on the path the vehicle drives. So a vehicle in a
- * turn is drawn turning across the corner, not sticking straight out.
+ * to the front, both on the path the vehicle drives (its lead too). So a
+ * vehicle in a turn is drawn turning across the corner, not sticking
+ * straight out.
  */
 function placeVehicle(t: TrafficState, v: Vehicle): void {
-  const front = lanePoint(t, v.edge, v.s);
+  const front = frontPoint(t, v);
   let edge = v.edge;
   let s = v.s - v.lengthM;
   for (const back of v.trail) {
@@ -434,7 +619,7 @@ function placeVehicle(t: TrafficState, v: Vehicle): void {
     edge = back;
     s += t.graph.edges[back]!.lengthM;
   }
-  const rear = lanePoint(t, edge, s);
+  const rear = s < 0 && v.lead ? leadPoint(v.lead, leadLength(v.lead) + s) : lanePoint(t, edge, s);
   v.pos = { x: (front.x + rear.x) / 2, z: (front.z + rear.z) / 2 };
   if (Math.hypot(front.x - rear.x, front.z - rear.z) > EPS) {
     v.heading = Math.atan2(rear.z - front.z, front.x - rear.x);
@@ -448,6 +633,7 @@ export function vehicles(w: World, dt: number): void {
   if (w.traffic.graph !== w.roadGraph) remapVehicles(w);
   if (w.vehicles.length === 0) return;
   const occ = occupancy(w);
+  const turns = enterTurns(w);
   for (const v of w.vehicles) {
     if (v.state !== 'driving') {
       v.speedMs = 0;
@@ -458,10 +644,11 @@ export function vehicles(w: World, dt: number): void {
       if (v.state !== 'driving') continue;
     }
     const want = v.topSpeedMs * dt;
-    const d = clearAhead(w, v, want, occ);
-    drive(w.traffic, v, d);
+    const ahead = clearAhead(w, v, want, occ, turns);
+    if (v.entering && ahead < want / 2) v.enterWaitS += dt;
+    const d = drive(w.traffic, v, ahead, want);
     v.speedMs = d / dt;
-    if (v.route.length === 0 && v.s >= stopLine(w.traffic, v.edge) - EPS) {
+    if (v.route.length === 0 && !v.entering && v.s >= endOf(w.traffic, v) - EPS) {
       v.state = 'arrived';
       v.waitS = 0;
     } else if (d < want / 2) {
@@ -472,10 +659,34 @@ export function vehicles(w: World, dt: number): void {
   }
 }
 
+/**
+ * Per start node, the vehicle coming onto the road there whose turn it is:
+ * the one that has waited longest (ties: the lower id). Only it may try to
+ * reserve the node, so none waits for ever behind the others.
+ */
+function enterTurns(w: World): Map<number, number> {
+  const g = w.traffic.graph;
+  const best = new Map<number, Vehicle>();
+  for (const v of w.vehicles) {
+    if (!v.entering || v.state !== 'driving') continue;
+    const node = g.edges[v.edge]!.from;
+    const o = best.get(node);
+    if (!o || v.enterWaitS > o.enterWaitS || (v.enterWaitS === o.enterWaitS && v.id < o.id)) {
+      best.set(node, v);
+    }
+  }
+  return new Map([...best].map(([node, v]) => [node, v.id]));
+}
+
 /** Where a vehicle without the edge's end node stops: before its junction box. */
 function stopLine(t: TrafficState, edge: number): number {
   const e = t.graph.edges[edge]!;
   return e.lengthM - t.boxM[e.to]!;
+}
+
+/** Where a vehicle on its last edge stops: the stop line, or the goal node itself (endInNode). */
+function endOf(t: TrafficState, v: Vehicle): number {
+  return v.endInNode ? t.graph.edges[v.edge]!.lengthM : stopLine(t, v.edge);
 }
 
 /**
@@ -483,13 +694,30 @@ function stopLine(t: TrafficState, edge: number): number {
  * vehicle in front (minus the safe gap), a stop line it cannot pass, or
  * its goal. Reserves the junctions it reaches on the way, when it can.
  */
-function clearAhead(w: World, v: Vehicle, want: number, occ: Map<number, Span[]>): number {
+function clearAhead(
+  w: World,
+  v: Vehicle,
+  want: number,
+  occ: Map<number, Span[]>,
+  turns: ReadonlyMap<number, number>,
+): number {
   const t = w.traffic;
   const g = t.graph;
+  const clamp = (limit: number, to: number) => Math.max(0, Math.min(limit, to));
   let limit = want;
+  if (v.entering) {
+    // Off the road: it waits before the start node's box until it holds it.
+    const toNode = Math.max(0, -v.s);
+    const toStop = toNode - v.leadStopM;
+    if (toStop >= limit) return limit;
+    const yours = turns.get(g.edges[v.edge]!.from) === v.id;
+    if (!yours || !reserveAhead(w, v, -1, 0, toNode, occ)) return clamp(limit, toStop);
+    v.entering = false;
+  }
+  let base = Math.max(0, -v.s); // meters from the vehicle's front to `from`
+  let from = Math.max(0, v.s); // the point on `edge` the scan starts from
+  if (base >= limit) return limit;
   let edge = v.edge;
-  let from = v.s; // the point on `edge` the scan starts from
-  let base = 0; // meters from the vehicle's front to `from`
   for (let k = 0; ; k++) {
     const e = g.edges[edge]!;
     for (const o of occ.get(edge) ?? []) {
@@ -498,13 +726,18 @@ function clearAhead(w: World, v: Vehicle, want: number, occ: Map<number, Span[]>
     }
     const toStop = base + stopLine(t, edge) - from;
     const next = v.route[k];
-    if (next === undefined) return Math.max(0, Math.min(limit, toStop)); // the goal
-    if (!t.reservations.holds(v.id, e.to)) {
+    const last = next === undefined;
+    if (last && !v.endInNode) return clamp(limit, toStop); // the goal, before its box
+    // A stop held in its old goal node: checked again like a new reservation.
+    const stop = last
+      ? undefined
+      : v.holds.find((h) => h.node === e.to && h.releaseAt === Infinity);
+    if (!t.reservations.holds(v.id, e.to) || stop) {
       if (toStop >= limit) return limit; // does not reach the stop line this step
-      if (!reserveAhead(w, v, k, base + e.lengthM - from, occ)) {
-        return Math.max(0, Math.min(limit, toStop));
-      }
+      if (!reserveAhead(w, v, k, from, base + e.lengthM - from, occ)) return clamp(limit, toStop);
+      if (stop) v.holds = v.holds.filter((h) => h !== stop);
     }
+    if (last) return clamp(limit, base + e.lengthM - from); // into the goal node
     base += e.lengthM - from;
     if (base >= limit) return limit;
     from = 0;
@@ -514,14 +747,18 @@ function clearAhead(w: World, v: Vehicle, want: number, occ: Map<number, Span[]>
 
 /**
  * Tries to reserve the node at the end of path edge k (0 = the current
- * edge, then the route), and the nodes after it up to the first edge with
- * room for the whole vehicle behind the traffic there: all or nothing.
- * distM = meters from the vehicle's front to that node.
+ * edge, then the route; -1 = the start node, for a vehicle coming onto the
+ * road), and the nodes after it up to the first edge with room for the
+ * whole vehicle behind the traffic there: all or nothing. When the chain
+ * reaches the last edge of a vehicle that ends in its goal node, the goal
+ * node comes too, and the last edge must be empty. fromS = where the scan
+ * is on edge k; distM = meters from the vehicle's front to that node.
  */
 function reserveAhead(
   w: World,
   v: Vehicle,
   k: number,
+  fromS: number,
   distM: number,
   occ: Map<number, Span[]>,
 ): boolean {
@@ -530,17 +767,32 @@ function reserveAhead(
   const path = [v.edge, ...v.route];
   const moves: Movement[] = [];
   const holds: { node: number; releaseAt: number }[] = [];
+  const othersOn = (edge: number) => (occ.get(edge) ?? []).filter((o) => o.id !== v.id);
   let d = distM;
   for (let j = k; ; j++) {
-    const inEdge = g.edges[path[j]!]!;
+    if (j === path.length - 1) {
+      // Into the goal node, where it stops: alone, until it leaves the road.
+      const inEdge = g.edges[path[j]!]!;
+      if (j === k && othersOn(path[j]!).some((o) => o.b > fromS + EPS)) return false;
+      moves.push({ node: inEdge.to, from: inEdge.from, to: inEdge.from });
+      holds.push({ node: inEdge.to, releaseAt: Infinity });
+      break;
+    }
     const outIndex = path[j + 1]!;
     const outEdge = g.edges[outIndex]!;
-    const node = inEdge.to;
-    moves.push({ node, from: inEdge.from, to: outEdge.to });
+    const node = outEdge.from;
+    // Coming onto the road counts as a U-turn: alone in the box.
+    const back = j < 0 ? outEdge.to : g.edges[path[j]!]!.from;
+    moves.push({ node, from: back, to: outEdge.to });
     // Let go once the rear is out of the box on the other side.
     holds.push({ node, releaseAt: v.odoM + d + t.boxM[node]! + v.lengthM });
-    const others = (occ.get(outIndex) ?? []).filter((o) => o.id !== v.id);
+    const others = othersOn(outIndex);
     const last = j + 1 === path.length - 1;
+    if (last && v.endInNode) {
+      if (others.length > 0) return false;
+      d += outEdge.lengthM;
+      continue;
+    }
     if (last || usableM(t, outIndex) >= v.lengthM + traffic.safeGapM) {
       const need = t.boxM[node]! + v.lengthM + traffic.safeGapM;
       if (others.some((o) => o.a < need)) return false;
@@ -555,23 +807,67 @@ function reserveAhead(
   return true;
 }
 
-/** Moves the vehicle d meters along its path and lets go of the boxes it left. */
-function drive(t: TrafficState, v: Vehicle, d: number): void {
+/** Halvings to find the longest step under the top speed, when the full one is too long. */
+const STEP_TRIES = 12;
+
+/**
+ * Moves the vehicle up to d meters along its path and lets go of the boxes
+ * it left. Where its lane shifts sideways (a wider road, a gate) or its
+ * body swings through a turn, its middle may move more than its path: then
+ * it moves less, so it is never drawn faster than maxStepM in a step.
+ * Returns the meters it moved along its path.
+ */
+function drive(t: TrafficState, v: Vehicle, d: number, maxStepM: number): number {
+  const from = { ...v.pos };
+  const before = {
+    s: v.s,
+    edge: v.edge,
+    route: v.route,
+    trail: v.trail,
+    lead: v.lead,
+    heading: v.heading,
+  };
+  const tryStep = (m: number): boolean => {
+    Object.assign(v, before, { pos: { ...from } });
+    advance(t, v, m);
+    return Math.hypot(v.pos.x - from.x, v.pos.z - from.z) <= maxStepM + EPS;
+  };
+  let step = d;
+  if (!tryStep(step)) {
+    let lo = 0;
+    let hi = step;
+    for (let i = 0; i < STEP_TRIES; i++) {
+      const mid = (lo + hi) / 2;
+      if (tryStep(mid)) lo = mid;
+      else hi = mid;
+    }
+    // Even the smallest step is too long (a corner it cannot round more
+    // smoothly): it takes the whole step rather than stand still.
+    if (lo > 0) step = lo;
+    tryStep(step);
+  }
+  v.odoM += step;
+  v.holds = v.holds.filter((h) => {
+    if (v.odoM < h.releaseAt - EPS) return true;
+    t.reservations.release(v.id, h.node);
+    return false;
+  });
+  return step;
+}
+
+/** Moves the front d meters along the path, and drops the edges (and the lead) the rear left. */
+function advance(t: TrafficState, v: Vehicle, d: number): void {
   const g = t.graph;
-  v.odoM += d;
   v.s += d;
+  v.route = [...v.route];
+  v.trail = [...v.trail];
   while (v.route.length > 0 && v.s > g.edges[v.edge]!.lengthM + EPS) {
     v.s -= g.edges[v.edge]!.lengthM;
     v.trail.unshift(v.edge);
     v.edge = v.route.shift()!;
   }
   v.s = Math.min(v.s, g.edges[v.edge]!.lengthM);
-  v.holds = v.holds.filter((h) => {
-    if (v.odoM < h.releaseAt - EPS) return true;
-    t.reservations.release(v.id, h.node);
-    return false;
-  });
-  // Keep only the edges the rear still covers.
+  // Keep only the edges (and the lead) the rear still covers.
   let back = v.s;
   const trail: number[] = [];
   for (const e of v.trail) {
@@ -580,14 +876,17 @@ function drive(t: TrafficState, v: Vehicle, d: number): void {
     back += g.edges[e]!.lengthM;
   }
   v.trail = trail;
+  if (v.lead && back >= v.lengthM - EPS) v.lead = null;
   placeVehicle(t, v);
 }
 
 // ---- A new road graph ----
 
 /**
- * The roads changed: new traffic state, every vehicle on the nearest edge
- * (going its way if there is one), and its route found again.
+ * The roads changed: new traffic state, every vehicle on the road on the
+ * nearest edge (going its way if there is one), and its route found
+ * again. A vehicle still coming onto the road is taken away: a unit sets
+ * off again from where it stands.
  */
 function remapVehicles(w: World): void {
   const t = createTraffic(w.roadGraph);
@@ -603,6 +902,7 @@ function remapVehicles(w: World): void {
       }
       continue;
     }
+    if (v.entering || v.s < 0) continue;
     const dir = angleToDir(v.heading);
     let best: { edge: number; s: number; score: number } | null = null;
     for (let i = 0; i < g.edges.length; i++) {
@@ -619,6 +919,7 @@ function remapVehicles(w: World): void {
     v.route = [];
     v.holds = [];
     v.trail = [];
+    v.lead = null;
     v.waitS = 0;
     placeVehicle(t, v);
     kept.push(v);

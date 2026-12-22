@@ -370,6 +370,13 @@ export interface Unit {
   motion?: CraneMotion;
   /** RTG or reach stacker: what its spreader does now, or did last (systems/yard.ts). None = parked. */
   yardMotion?: YardMotion;
+  /**
+   * Off the road, driving straight to this spot at its own speed (sim/offRoad.ts):
+   * into the place it was posted to, or (a terminal truck) its spot in a block's drive lane.
+   */
+  parkAt?: Vec2;
+  /** traveling or delivering: gameTime it last moved (systems/units.ts travelHeld). */
+  movedAt?: number;
 }
 
 /**
@@ -515,6 +522,8 @@ export interface Job {
   truckPos?: Vec2;
   truckHeading?: number;
   passedGate?: boolean; // pickup, receive: the cargo owner's truck went through the gate this way
+  /** pickup, receive: off the road, the cargo owner's truck drives straight to this spot in the block. */
+  truckTo?: Vec2;
   yardUnitId?: number; // the RTG or reach stacker
   to?: YardStack; // discharge, receive: the stack it goes to, kept for it
   rehandleTo?: YardStack; // pickup, load: a container on top of it is moved here first
@@ -1030,6 +1039,8 @@ export interface TrafficRules {
   rerouteAfterS: number;
   /** A cached route is found again after this long (game seconds), for fresh congestion. */
   routeCacheS: number;
+  /** A unit on its way that has not moved this long (game seconds) says why in its panel. */
+  stuckAfterS: number;
 }
 
 /** Build prices in rupiah per m² of area (prices.json buildCost). */
@@ -1169,6 +1180,8 @@ export interface RoadRules {
   joinToleranceM: number;
   /** Smallest radius of a curved road's center line, meters (a terminal truck's turning circle). */
   minCurveRadiusM: number;
+  /** Shortest road that may be built, meters along its center line. Older saves keep shorter ones. */
+  minLengthM: number;
 }
 
 /** The gate (rules.json gate): one fixed size, trucks drive through it along lengthM. */

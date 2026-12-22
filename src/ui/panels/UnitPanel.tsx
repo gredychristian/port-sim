@@ -72,7 +72,11 @@ export function UnitPanel() {
         <dt>Model</dt>
         <dd>{item.model}</dd>
         <dt>Status</dt>
-        <dd className={unit.state === 'broken' ? 'text-danger' : undefined}>
+        <dd
+          className={
+            unit.state === 'broken' ? 'text-danger' : unit.travelHeld ? 'text-warning' : undefined
+          }
+        >
           {unitStatus(unit, kind)}
           {note && <div className="muted">{note}</div>}
         </dd>

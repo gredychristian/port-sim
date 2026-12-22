@@ -62,7 +62,14 @@ export function unitStatus(u: UnitView, kind: EquipmentKind | undefined): string
     case 'delivering':
       return kind === 'tug' ? 'Berlayar ke pangkalan' : 'Dalam pengiriman dari dealer';
     case 'traveling':
-      return kind === 'tug' ? 'Kembali ke pangkalan' : 'Menuju tempat tugas';
+      if (kind === 'tug') return 'Kembali ke pangkalan';
+      if (u.travelHeld === 'noRoute') {
+        return 'Menuju tempat tugas, tertahan: tidak ada rute jalan dari tempat alat ini.';
+      }
+      if (u.travelHeld === 'traffic') {
+        return 'Menuju tempat tugas, tertahan: menunggu lalu lintas di jalan.';
+      }
+      return 'Menuju tempat tugas';
     case 'working':
       return 'Bekerja';
     case 'idle':

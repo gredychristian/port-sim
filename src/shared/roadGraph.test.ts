@@ -24,6 +24,7 @@ const ROAD_RULES: RoadRules = {
   minWidthM: 4,
   maxWidthM: 30,
   joinToleranceM: 1,
+  minLengthM: 10,
   minCurveRadiusM: 12,
 };
 const TOL = ROAD_RULES.joinToleranceM;

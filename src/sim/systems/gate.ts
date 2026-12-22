@@ -256,7 +256,8 @@ function spawnTruck(w: World, job: Job, entry: DealerEntry): boolean {
     job.passedGate = true;
     return true;
   }
-  const v = spawnVehicle(w, EXTERNAL_TRUCK_ID, entry.start, entry.goal);
+  // It drives on through the gate (systems/jobs.ts driveOwnerTruck).
+  const v = spawnVehicle(w, EXTERNAL_TRUCK_ID, entry.start, entry.goal, { through: true });
   if (!v) return false; // no room on the road yet
   job.truckId = v.id;
   job.truckPos = { ...v.pos };

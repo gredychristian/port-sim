@@ -14,7 +14,7 @@ import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
 import { licenseRevokeAt } from './systems/reputation';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
-import { unitMovers } from './systems/units';
+import { travelHeld, unitMovers } from './systems/units';
 import { vehicleMovers } from './systems/vehicles';
 import { weatherView } from './systems/weather';
 import { terminalUpgradeViews, unitUpgradeCost } from './upgrades';
@@ -46,6 +46,7 @@ export function fleetView(w: World): FleetView {
       serviceCost: serviceCost(u, w.gameTime, u.state === 'broken' ? 'repair' : 'service'),
       speedLevel: u.speedLevel ?? 0,
       upgradeCost: unitUpgradeCost(u),
+      travelHeld: travelHeld(w, u),
     })),
     incidents: w.incidents.slice(-INCIDENTS_SHOWN).reverse(),
     orders: w.orders.flatMap((o) => {

@@ -353,30 +353,70 @@ function step(w: World, quay: Quay, truck: Unit, t: QuayTrip, dt: number): void 
     const d = aheadM(loop, t.tau, o.tau);
     if (d > 0 && d < loop.total / 2) want = Math.min(want, Math.max(0, d - gap));
   }
-  t.tau = wrap(loop, t.tau + want);
-  if (onStraight(loop, t.tau)) {
-    if (t.stop !== null && t.wantTruckLane) {
-      t.shift = Math.max(t.shift, Math.min(1, 1 - aheadM(loop, t.tau, t.stop) / LANE_CHANGE_M));
+  const tau0 = t.tau;
+  const shift0 = t.shift;
+  const from = { ...truck.pos };
+  const move = (m: number) => {
+    t.tau = wrap(loop, tau0 + m);
+    t.shift = shift0;
+    if (onStraight(loop, t.tau)) {
+      if (t.stop !== null && t.wantTruckLane) {
+        t.shift = Math.max(t.shift, Math.min(1, 1 - aheadM(loop, t.tau, t.stop) / LANE_CHANGE_M));
+      } else {
+        t.shift = Math.max(0, t.shift - m / PULL_OUT_M);
+      }
     } else {
-      t.shift = Math.max(0, t.shift - want / PULL_OUT_M);
+      t.shift = 0;
     }
-  } else {
-    t.shift = 0;
+    placeTruck(w, quay, loop, truck, t);
+  };
+  // Moving over to the other lane adds a sideways part: it drives slower
+  // then, so it is never faster than its top speed.
+  const fits = (m: number) => {
+    move(m);
+    return Math.hypot(truck.pos.x - from.x, truck.pos.z - from.z) <= speedMs * dt + EPS;
+  };
+  if (!fits(want)) {
+    let lo = 0;
+    let hi = want;
+    for (let i = 0; i < 12; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    if (lo > 0) want = lo; // else the whole step, rather than stand still
+    move(want);
   }
   if (t.stop !== null && aheadM(loop, t.tau, t.stop) < EPS) {
     t.tau = t.stop;
     t.shift = t.wantTruckLane ? 1 : 0;
     t.parked = true;
   } else if (t.stop === null && aheadM(loop, t.tau, t.exitTau) < EPS) {
-    // Level with the road node: off the loop, straight to it.
+    // Level with the road node: off the loop, straight on. A truck with
+    // work stops with its front at the node (systems/vehicles.ts takes it
+    // onto the road from there); a free one goes on off the quay, where it
+    // waits for its next job.
     placeTruck(w, quay, loop, truck, t);
     t.leg = 'leave';
     t.from = { ...truck.pos };
-    t.to = { ...t.exitAt };
+    t.to = truck.truckJobs ? leaveEnd(t.from, t.exitAt, lengthM) : { ...t.exitAt };
     t.legS = 0;
     return;
   }
   placeTruck(w, quay, loop, truck, t);
+}
+
+/** Where a truck's middle stops on its way from `from` to the road node: its front at the node. */
+function leaveEnd(from: Vec2, node: Vec2, lengthM: number): Vec2 {
+  const d = Math.hypot(node.x - from.x, node.z - from.z);
+  const k = d > lengthM / 2 ? (d - lengthM / 2) / d : 0;
+  return { x: from.x + (node.x - from.x) * k, z: from.z + (node.z - from.z) * k };
+}
+
+/** True when a truck stands where it leaves a quay: its front (about) at the road node. */
+function atExit(w: World, quay: Quay, truck: Unit): boolean {
+  const at = exitPoint(w, quay);
+  return Math.hypot(at.x - truck.pos.x, at.z - truck.pos.z) < truckSpec(truck).lengthM / 2 + 1;
 }
 
 /**
@@ -437,8 +477,7 @@ export function leaveQuay(w: World, truck: Unit, dt: number): boolean {
   }
   if (!t) {
     // Already at the road node (a node a little inside the quay's edge): off.
-    const at = exitPoint(w, quay);
-    if (Math.hypot(at.x - truck.pos.x, at.z - truck.pos.z) < 1) return true;
+    if (atExit(w, quay, truck)) return true;
     t = startTrip(w, truck, quay, quayLoop(quay));
     w.quayTrips.set(truck.id, t);
   }
@@ -454,7 +493,7 @@ export function leaveQuay(w: World, truck: Unit, dt: number): boolean {
   const done =
     t.leg === 'leave' && t.legS >= Math.hypot(t.to.x - t.from.x, t.to.z - t.from.z) - EPS;
   if (done) {
-    truck.pos = { ...t.exitAt };
+    truck.pos = { ...t.to };
     w.quayTrips.delete(truck.id);
   }
   return done;

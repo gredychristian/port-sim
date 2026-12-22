@@ -16,7 +16,9 @@
 // numbers. Later tasks add more (raise SAVE_VERSION and add a migration
 // when they do). Vehicles are not saved: a land unit on its way,
 // or a cargo owner's truck (its job keeps where it is), finds the road
-// again after load (systems/units.ts, systems/jobs.ts). The sea grid and
+// again after load (systems/units.ts, systems/jobs.ts). One driving off
+// the road to its spot keeps the spot (units[].parkAt, jobs[].truckTo,
+// since version 24) and goes on from where it is. The sea grid and
 // the places at sea are made again from the terrain (sim/sea.ts). The dev perf test
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
 import type { Speed } from '../../shared/protocol';
@@ -81,7 +83,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -115,10 +117,10 @@ export interface SaveData {
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17; kind and name since 19
   ships: Ship[]; // since version 5; kind since 19; hatches since 20 (cover stacks on the quay since 21)
-  units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19
+  units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19; parkAt and movedAt since 24
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8
-  jobs: Job[]; // since version 8; toShip.deck since 20
+  jobs: Job[]; // since version 8; toShip.deck since 20; truckTo since 24
   visits: ShipVisit[]; // since version 9
   contracts: ContractsState; // since version 11; shipName only on accepted ones since 19
   incidents: Incident[]; // since version 12
@@ -728,6 +730,10 @@ function checkJob(v: unknown, field: string): Job {
   }
   if (v.truckHeading !== undefined) job.truckHeading = num(v.truckHeading, '.truckHeading');
   if (v.passedGate !== undefined) job.passedGate = flag(v.passedGate, '.passedGate');
+  if (v.truckTo !== undefined) {
+    const p = isObject(v.truckTo) ? v.truckTo : bad('.truckTo');
+    job.truckTo = { x: num(p.x, '.truckTo.x'), z: num(p.z, '.truckTo.z') };
+  }
   if (v.yardUnitId !== undefined) job.yardUnitId = whole(v.yardUnitId, '.yardUnitId', 1);
   if (v.to !== undefined) job.to = stack(v.to, '.to');
   if (v.rehandleTo !== undefined) job.rehandleTo = stack(v.rehandleTo, '.rehandleTo');
@@ -1008,6 +1014,8 @@ function checkUnit(v: unknown, field: string): Unit {
   if (v.yardMotion !== undefined) {
     unit.yardMotion = checkYardMotion(v.yardMotion, bad, num, whole, point);
   }
+  if (v.parkAt !== undefined) unit.parkAt = point(v.parkAt, '.parkAt');
+  if (v.movedAt !== undefined) unit.movedAt = whole(v.movedAt, '.movedAt', 0);
   return unit;
 }
 

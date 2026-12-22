@@ -71,7 +71,8 @@ function body(v: Vehicle) {
 
 function overlapCount(w: World): number {
   let n = 0;
-  const vs = w.vehicles.filter((v) => v.state !== 'parked'); // parked trucks are off the road
+  // Parked trucks, and those waiting at their spot to come back on, are off the road.
+  const vs = w.vehicles.filter((v) => v.state !== 'parked' && !v.entering);
   for (let i = 0; i < vs.length; i++) {
     for (let j = i + 1; j < vs.length; j++) {
       const a = vs[i]!;

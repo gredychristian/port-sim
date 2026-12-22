@@ -110,6 +110,7 @@ import {
 } from '../hatches';
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
+import { moveToward, unitSpeedMs } from '../offRoad';
 import { driveToQuayStop, leaveQuay } from '../quayTraffic';
 import {
   alongOf,
@@ -141,11 +142,14 @@ import type { ShipWork } from './ships';
 import { shipClassOf } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { startNode } from './units';
-import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
+import { removeVehicle, setVehicleGoal, spawnVehicle, vehicleSpec, type Vehicle } from './vehicles';
 import { cranesStopped } from './weather';
 import { blockWorks, blocksFor, chooseStack, laneSpot, stackIn, yardShapeOf } from './yard';
 
 const rules: RulesData = rulesJson;
+
+/** A cargo owner's truck: its length and top speed (rules.json gateTrucks). */
+const ownerTruckSpec = vehicleSpec(EXTERNAL_TRUCK_ID);
 
 /** Free cranes look for a new container this often (game seconds): finding a stack is not cheap. */
 export const DISPATCH_EVERY_S = 5;
@@ -197,9 +201,10 @@ interface Driver {
 }
 
 /**
- * Drives toward a road node. Starts on the road from where it stands when
- * it has no vehicle (later, when there is no room yet). True once it has
- * arrived; then its vehicle leaves the road, unless keep (it drives on).
+ * Drives toward a road node. Sets off onto the road from where it stands
+ * when it has no vehicle (the vehicle's lead: it waits there for room).
+ * True once it has arrived; then its vehicle leaves the road, unless keep
+ * (it drives on through that node).
  */
 function driveTo(
   w: World,
@@ -213,7 +218,12 @@ function driveTo(
     const start = startNode(w, d.pos);
     if (start === null) return false;
     if (start === goal) return true;
-    const nv = spawnVehicle(w, d.equipmentId, start, goal, d.id);
+    const nv = spawnVehicle(w, d.equipmentId, start, goal, {
+      id: d.id,
+      from: d.pos,
+      heading: d.heading,
+      through: keep,
+    });
     if (nv) {
       vehicles.set(nv.id, nv);
       d.pos = { ...nv.pos };
@@ -230,11 +240,38 @@ function driveTo(
     }
     return true;
   }
-  if (v.goal !== goal) setVehicleGoal(w, v, goal);
+  if (v.goal !== goal) setVehicleGoal(w, v, goal, false, keep);
   else if ((v.state === 'noRoute' || v.state === 'idle') && w.gameTime % rules.jobs.retryS === 0) {
-    setVehicleGoal(w, v, goal, true);
+    setVehicleGoal(w, v, goal, true, keep);
   }
   return false;
+}
+
+/**
+ * A terminal truck that came by road to a block drives off the road to its
+ * spot in the drive lane, straight and at its own speed (Unit.parkAt). True
+ * once it stands there, facing along the block.
+ */
+function laneArrive(
+  w: World,
+  vehicles: Map<number, Vehicle>,
+  truck: Unit,
+  node: number,
+  spot: Vec2,
+  heading: number,
+): boolean {
+  // Still on its way off the road to this very spot (a spot left over from
+  // another job is dropped: it goes by road first).
+  const off = truck.parkAt !== undefined && dist(truck.parkAt, spot) < 0.01;
+  if (!off) {
+    delete truck.parkAt;
+    if (!driveTo(w, vehicles, truck, node)) return false;
+  }
+  truck.parkAt = spot;
+  if (!moveToward(truck, spot, unitSpeedMs(truck) * SIM_DT)) return false;
+  delete truck.parkAt;
+  truck.heading = heading;
+  return true;
 }
 
 function nodeOf(w: World, s: Structure | undefined): number | null {
@@ -852,10 +889,9 @@ function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, truck: Unit, l
     const block = yardShapeOf(w, c.loc.blockId);
     const node = nodeOf(w, block);
     if (!block || node === null || !offQuay(w, vehicles, truck)) return;
-    if (driveTo(w, vehicles, truck, node)) {
-      const stack: YardStack = { blockId: block.id, bay: c.loc.bay, row: c.loc.row };
-      truck.pos = laneSpot(w, stack, c.size) ?? truck.pos;
-      truck.heading = block.rotation;
+    const stack: YardStack = { blockId: block.id, bay: c.loc.bay, row: c.loc.row };
+    const spot = laneSpot(w, stack, c.size) ?? truck.parkAt ?? truck.pos;
+    if (laneArrive(w, vehicles, truck, node, spot, block.rotation)) {
       for (const j of toBlock) {
         j.truckParked = true;
         j.stage = 'yard';
@@ -926,10 +962,8 @@ function driveDischargeTruck(
   const to = lead.to;
   const node = to ? nodeOf(w, yardShapeOf(w, to.blockId)) : null;
   if (!c || !to || node === null || !offQuay(w, vehicles, truck)) return;
-  if (driveTo(w, vehicles, truck, node)) {
-    const spot = laneSpot(w, to, c.size);
-    if (spot) truck.pos = spot;
-    truck.heading = yardShapeOf(w, to.blockId)!.rotation;
+  const spot = laneSpot(w, to, c.size) ?? truck.parkAt ?? truck.pos;
+  if (laneArrive(w, vehicles, truck, node, spot, yardShapeOf(w, to.blockId)!.rotation)) {
     for (const j of going) {
       j.truckParked = true;
       j.stage = 'yard';
@@ -996,11 +1030,17 @@ function driveOwnerTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): bo
     const block = yardShapeOf(w, stack.blockId);
     const node = nodeOf(w, block);
     if (!block || node === null) return false;
-    const at = driveTo(w, vehicles, d, node);
+    // By road to the block, then off the road straight to its spot in the drive lane.
+    if (job.truckTo === undefined || vehicles.has(d.id)) {
+      const at = driveTo(w, vehicles, d, node);
+      save();
+      if (!at) return false;
+    }
+    job.truckTo = laneSpot(w, stack, c.size) ?? job.truckTo ?? { ...d.pos };
+    const there = moveToward(d, job.truckTo, ownerTruckSpec.topSpeedMs * SIM_DT);
     save();
-    if (!at) return false;
-    const spot = laneSpot(w, stack, c.size);
-    job.truckPos = spot ?? d.pos;
+    if (!there) return false;
+    delete job.truckTo;
     job.truckHeading = block.rotation;
     job.truckParked = true;
     job.stage = 'yard';

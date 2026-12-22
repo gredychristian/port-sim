@@ -20,7 +20,9 @@
 // - yard block: wholly on land, big enough for one row and one slot lane
 //   after the drive lane (shared/yard.ts). Its use (import or export) can
 //   be changed later by a setYardUse item, for free;
-// - road: wholly on land, width within rules road.minWidthM..maxWidthM.
+// - road: wholly on land, width within rules road.minWidthM..maxWidthM,
+//   at least road.minLengthM long along its center line (only new roads:
+//   shorter ones from older saves stay, and vehicles drive them too).
 //   A curved road (shared/road.ts) turns no sharper than
 //   road.minCurveRadiusM. Roads may overlap roads (crossroads), gates and
 //   trestles (where they join them);
@@ -476,9 +478,12 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
     }
     case 'road': {
       if (typeof shape.oneWay !== 'boolean') return 'Arah jalan tidak dikenal.';
-      const { minWidthM, maxWidthM } = ctx.rules.road;
+      const { minWidthM, maxWidthM, minLengthM } = ctx.rules.road;
       if (shape.widthM < minWidthM || shape.widthM > maxWidthM) {
         return `Lebar jalan harus ${minWidthM} sampai ${maxWidthM} m.`;
+      }
+      if (roadLengthM(shape) < minLengthM - 1e-6) {
+        return `Jalan terlalu pendek: paling pendek ${formatNumber(minLengthM)} m.`;
       }
       // The inner edge of a curve must not fold over itself, and trucks must make the turn.
       const minRadius = Math.max(ctx.rules.road.minCurveRadiusM, shape.widthM / 2 + 1);

@@ -5,7 +5,9 @@
 // somewhere. Then it drives on the road graph as a vehicle with the
 // unit's own id (systems/vehicles.ts). When it arrives it leaves the road
 // and parks inside the place it drove to, clear of the units already
-// there. Where it goes:
+// there: off the road it drives straight to its spot at its own speed
+// (sim/offRoad.ts, Unit.parkAt, saved), and it comes onto the road the
+// same way, from where it stands (the vehicle's lead). Where it goes:
 // - delivering: a unit from the dealer (systems/gate.ts) drives to the
 //   nearest gate trucks can use. Parked there, it has been delivered.
 // - traveling: to its post (UnitPost), chosen by the player with
@@ -14,9 +16,10 @@
 //   the job queue sends it out (systems/jobs.ts).
 // A unit at work (state working) belongs to the job queue, the cranes,
 // and the yard system: it is not moved here, and cannot be posted.
-// A unit that cannot start yet (no room on the road, no route) tries
-// again later. The vehicle is never saved: after load, a unit on its way
-// starts again from the road node nearest to where it was.
+// A unit that cannot start yet (no route) tries again later; one that has
+// not moved for rules.json traffic.stuckAfterS says why (travelHeld). The
+// vehicle is never saved: after load, a unit on its way sets off again
+// from where it was, to the road node nearest to it.
 //
 // Runs where the jobs system will (docs/architecture.md section 6): before
 // the vehicles drive. No random numbers here.
@@ -34,11 +37,13 @@ import type {
 } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
 import { equipmentItem, isLandKind, moverKindOf } from '../equipment';
+import { moveToward, unitSpeedMs } from '../offRoad';
 import { craneLaneM } from '../hatches';
 import { goodGates } from '../nav/roadGraph';
 import { quayPoint } from '../quays';
 import { machineAcross } from '../yardWork';
 import { areaPoint } from '../../shared/yardMachines';
+import { SIM_DT } from '../../shared/time';
 import type { World } from '../world';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
 
@@ -109,9 +114,10 @@ export function freeSpot(w: World, u: Unit, area: RectShape, from: Vec2): Vec2 {
   // Units standing in the area, or beside it (where the overflow parks).
   const reachA = area.lengthM / 2 + lengthM;
   const reachC = area.widthM / 2 + (PARK_TRIES + 1) * (widthM + PARK_GAP_M);
+  // A unit driving to its spot already counts as standing there.
   const others = w.units
-    .filter((o) => o !== u && !isMoving(o) && isLandUnit(o))
-    .map((o) => ({ ...local(o.pos), ...footprintOf(o) }))
+    .filter((o) => o !== u && (!isMoving(o) || o.parkAt) && isLandUnit(o))
+    .map((o) => ({ ...local(o.parkAt ?? o.pos), ...footprintOf(o) }))
     .filter((o) => Math.abs(o.a) <= reachA && Math.abs(o.c) <= reachC);
   const free = (a: number, c: number) =>
     others.every(
@@ -214,11 +220,23 @@ function parkArea(w: World, u: Unit, area: Structure): RectShape {
   };
 }
 
-/** The unit has arrived: it stands in the area, clear of the others. */
-function park(w: World, u: Unit, dest: Destination, from: Vec2): void {
-  u.pos = freeSpot(w, u, parkArea(w, u, dest.area), from);
+/**
+ * The unit drives off the road to its spot in the area (chosen once, when
+ * it leaves the road: clear of the others), one step at a time. When it is
+ * there it stands facing along the area: it has arrived.
+ */
+function park(w: World, u: Unit, dest: Destination): void {
+  u.parkAt ??= freeSpot(w, u, parkArea(w, u, dest.area), u.pos);
+  if (!moveToward(u, u.parkAt, unitSpeedMs(u) * SIM_DT)) return;
   u.heading = dest.area.rotation;
   if (u.state === 'delivering') w.events.push({ type: 'equipmentDelivered', unitId: u.id });
+  stopTrip(u);
+}
+
+/** The trip is over: the unit stands where it is. */
+function stopTrip(u: Unit): void {
+  delete u.parkAt;
+  delete u.movedAt;
   u.state = 'idle';
 }
 
@@ -281,10 +299,10 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
   const place = post.at === 'quay' ? 'dermaga' : 'container yard';
   if (!area) return no(`${post.at === 'quay' ? 'Dermaga' : 'Container yard'} tidak ditemukan.`);
   const v = w.vehicles.find((x) => x.id === u.id);
-  if (!v && inside(area, u.pos)) {
+  if (!v && !u.parkAt && inside(area, u.pos)) {
     // Already there.
     u.post = copyPost(post);
-    u.state = 'idle';
+    stopTrip(u);
     return { ok: true };
   }
   const goal = targetNode(w.roadGraph, area, rules.road.joinToleranceM);
@@ -294,7 +312,9 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
     return no(`Tidak ada jalan dari tempat alat ini ke ${place} itu.`);
   }
   u.post = copyPost(post);
+  if (u.state !== 'traveling') u.movedAt = w.gameTime;
   u.state = 'traveling';
+  delete u.parkAt; // somewhere else now: by road again
   return { ok: true };
 }
 
@@ -309,48 +329,78 @@ export function units(w: World): void {
   for (const u of w.units) {
     if (!isMoving(u) || !isLandUnit(u)) continue;
     vehicles ??= new Map(w.vehicles.map((v) => [v.id, v]));
-    const v = vehicles.get(u.id);
-    const dest = destination(w, u);
-    if (!dest) {
-      if (u.state === 'traveling') {
-        // Its post is gone (or no road leads there now): it stops where it is.
-        if (v) {
-          u.pos = { ...v.pos };
-          u.heading = v.heading;
-          removeVehicle(w, v.id);
-        }
-        delete u.post;
-        u.state = 'idle';
-      }
-      continue; // a unit from the dealer waits for a gate it can use
-    }
-    if (!v) {
-      const start = startNode(w, u.pos);
-      if (start === null) continue;
-      if (start === dest.node) {
-        park(w, u, dest, u.pos);
-        continue;
-      }
-      const nv = spawnVehicle(w, u.equipmentId, start, dest.node, u.id);
-      if (nv) {
-        u.pos = { ...nv.pos };
-        u.heading = nv.heading;
-      }
-      continue;
-    }
-    if (v.state === 'arrived' && v.goal === dest.node) {
-      park(w, u, dest, v.pos);
-      removeVehicle(w, v.id);
-      continue;
-    }
-    if (v.goal !== dest.node) {
-      setVehicleGoal(w, v, dest.node); // posted somewhere else on the way
-    } else if ((v.state === 'noRoute' || v.state === 'idle') && w.gameTime % RETRY_S === 0) {
-      setVehicleGoal(w, v, dest.node, true);
-    }
-    u.pos = { ...v.pos };
-    u.heading = v.heading;
+    const before = u.pos;
+    tripStep(w, u, vehicles.get(u.id));
+    if (!isMoving(u)) continue;
+    if (dist(before, u.pos) > 1e-6 || u.movedAt === undefined) u.movedAt = w.gameTime;
   }
+}
+
+/** One step of a unit's trip (see units). */
+function tripStep(w: World, u: Unit, v: Vehicle | undefined): void {
+  const dest = destination(w, u);
+  if (!dest) {
+    if (u.state === 'traveling') {
+      // Its post is gone (or no road leads there now): it stops where it is.
+      if (v) {
+        u.pos = { ...v.pos };
+        u.heading = v.heading;
+        removeVehicle(w, v.id);
+      }
+      delete u.post;
+      stopTrip(u);
+    }
+    return; // a unit from the dealer waits for a gate it can use
+  }
+  if (u.parkAt) {
+    park(w, u, dest); // off the road, on its way to its spot
+    return;
+  }
+  if (!v) {
+    const start = startNode(w, u.pos);
+    if (start === null) return;
+    if (start === dest.node) {
+      park(w, u, dest); // the road there is where it stands: straight to its spot
+      return;
+    }
+    const nv = spawnVehicle(w, u.equipmentId, start, dest.node, {
+      id: u.id,
+      from: u.pos,
+      heading: u.heading,
+    });
+    if (nv) {
+      u.pos = { ...nv.pos };
+      u.heading = nv.heading;
+    }
+    return;
+  }
+  u.pos = { ...v.pos };
+  u.heading = v.heading;
+  if (v.state === 'arrived' && v.goal === dest.node) {
+    removeVehicle(w, v.id);
+    park(w, u, dest);
+    return;
+  }
+  if (v.goal !== dest.node) {
+    setVehicleGoal(w, v, dest.node); // posted somewhere else on the way
+  } else if ((v.state === 'noRoute' || v.state === 'idle') && w.gameTime % RETRY_S === 0) {
+    setVehicleGoal(w, v, dest.node, true);
+  }
+}
+
+/** Why a unit on its way to its post went nowhere for a while (UnitView.travelHeld). */
+export type TravelHeld = 'noRoute' | 'traffic';
+
+/**
+ * A unit traveling to its post that has not moved for rules.json
+ * traffic.stuckAfterS: no route to its post (from where it stands), or
+ * held up in traffic. null when it moves, or is not traveling.
+ */
+export function travelHeld(w: World, u: Unit): TravelHeld | null {
+  if (u.state !== 'traveling' || u.movedAt === undefined) return null;
+  if (w.gameTime - u.movedAt < rules.traffic.stuckAfterS) return null;
+  const v = w.vehicles.find((x) => x.id === u.id);
+  return !v || v.state === 'noRoute' || v.state === 'idle' ? 'noRoute' : 'traffic';
 }
 
 /**

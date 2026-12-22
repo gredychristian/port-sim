@@ -262,6 +262,11 @@ export interface UnitView {
   serviceCost: number;
   speedLevel: number; // level of its unit upgrade, 0 = none (Task 25)
   upgradeCost: number | null; // price of its next upgrade level; null = none left, or it fits none
+  /**
+   * traveling, but it has not moved for rules.json traffic.stuckAfterS: no
+   * route to its post, or held up in traffic (systems/units.ts travelHeld).
+   */
+  travelHeld: 'noRoute' | 'traffic' | null;
 }
 
 /** A terminal upgrade for the container yard panel (sim/upgrades.ts). */

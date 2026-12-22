@@ -1350,3 +1350,55 @@ describe('version 23: the spreader of a yard machine', () => {
     expect(() => loadWorld(JSON.stringify(data))).toThrow('yardMotion.keys');
   });
 });
+
+describe('version 24: driving off the road to a spot', () => {
+  it('save -> load -> save gives the same JSON with trucks driving off the road', () => {
+    const { w, trucks } = equippedTerminal(1);
+    berthedShip(w, 1);
+    const [c] = [...w.containers.values()];
+    // The terminal truck drives off the road into the block's drive lane.
+    runUntil(w, () => trucks[0]!.parkAt !== undefined, 200_000);
+    let json = saveWorld(w, SAVED_AT);
+    expect(JSON.parse(json).units.some((u: Unit) => u.parkAt)).toBe(true);
+    let loaded = loadWorld(json);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+    runUntil(loaded, () => loaded.containers.get(c!.id)!.loc.at === 'yard', 100_000);
+    // A cargo owner's truck drives off the road to its spot in the drive lane.
+    const pickup = loaded.jobs.find((j) => j.kind === 'pickup')!;
+    pickup.startAt = loaded.gameTime;
+    runUntil(loaded, () => pickup.truckTo !== undefined, 100_000);
+    json = saveWorld(loaded, SAVED_AT);
+    loaded = loadWorld(json);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+    expect(loaded.jobs.find((j) => j.id === pickup.id)!.truckTo).toEqual(pickup.truckTo);
+    runUntil(loaded, () => !loaded.containers.has(c!.id), 100_000);
+  });
+
+  it('loads a version 23 save: a unit with no spot drives on from where it stands', () => {
+    const { w, trucks } = equippedTerminal(1);
+    berthedShip(w, 1);
+    const [c] = [...w.containers.values()];
+    runUntil(w, () => trucks[0]!.parkAt !== undefined, 200_000);
+    const v23 = JSON.parse(saveWorld(w, SAVED_AT));
+    v23.version = 23;
+    for (const u of v23.units) {
+      delete u.parkAt;
+      delete u.movedAt;
+    }
+    for (const j of v23.jobs) delete j.truckTo;
+    const loaded = loadWorld(JSON.stringify(v23));
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+    runUntil(loaded, () => loaded.containers.get(c!.id)!.loc.at === 'yard', 100_000);
+  });
+
+  it('refuses a bad spot', () => {
+    const { w, trucks } = equippedTerminal(1);
+    berthedShip(w, 1);
+    runUntil(w, () => trucks[0]!.parkAt !== undefined, 200_000);
+    const data = JSON.parse(saveWorld(w, SAVED_AT));
+    data.units.find((u: Unit) => u.parkAt).parkAt = { x: 'a', z: 0 };
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('parkAt.x');
+  });
+});

@@ -82,7 +82,9 @@ describe('vehicles', () => {
     const v = spawnVehicle(w, TRUCK, node(w, 0, 0), node(w, 1000, 0))!;
     expect(v).not.toBeNull();
     const box = w.traffic.boxM[node(w, 1000, 0)]!;
-    expect(v.s).toBeCloseTo(w.traffic.boxM[node(w, 0, 0)]! + L);
+    // In from the city side: its front at the start node, which it holds.
+    expect(v.s).toBe(0);
+    expect(w.traffic.reservations.holds(v.id, node(w, 0, 0))).toBe(true);
     run(w, 1);
     expect(v.speedMs).toBeCloseTo(TOP);
     run(w, 200);
@@ -169,11 +171,12 @@ describe('vehicles', () => {
     expect(second.state).toBe('arrived'); // drove up into the freed room
     // A truck setting off west from b takes the lane the first comes back on.
     const third = spawnVehicle(w, TRUCK, b, a)!;
-    expect(unparkVehicle(w, first, a)).toBe(false);
-    expect(first.state).toBe('parked');
-    run(w, 10);
-    expect(third.s).toBeGreaterThan(2 * L);
+    // It sets off from its spot, but waits off the road before the node's box.
     expect(unparkVehicle(w, first, a)).toBe(true);
+    expect(first.state).toBe('driving');
+    run(w, 3);
+    expect(first.s).toBeLessThan(0);
+    expect(w.traffic.reservations.holds(first.id, b)).toBe(false);
     run(w, 200, () => expect(overlaps(w)).toEqual([]));
     // Third reached a; first queues behind it, at the safe gap.
     expect(third.state).toBe('arrived');
