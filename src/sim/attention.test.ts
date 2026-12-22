@@ -14,7 +14,7 @@ describe('back to the default speed (GDD 3.2)', () => {
     expect(world().speed).toBe(DEFAULT_SPEED);
   });
 
-  it.each([1, 300, 600] as const)('goes from %ix to the default on a contract offer', (speed) => {
+  it.each([1, 300, 1200] as const)('goes from %ix to the default on a contract offer', (speed) => {
     const w = world();
     w.speed = speed;
     w.events.push({ type: 'contractOffer', offerId: 1 });
@@ -28,18 +28,18 @@ describe('back to the default speed (GDD 3.2)', () => {
     w.events.push({ type: 'shipArrivedAnchorage', shipId: 1 });
     slowDownForEvents(w, 0);
     expect(w.speed).toBe(0);
-    w.speed = 600;
+    w.speed = 1200;
     w.events.push({ type: 'craneMove', unitId: 2 });
     slowDownForEvents(w, 1); // the ship came before: only the crane move is new
-    expect(w.speed).toBe(600);
+    expect(w.speed).toBe(1200);
   });
 
   it('slows down in the step whose event needs the player', () => {
     const w = world();
-    w.speed = 600;
+    w.speed = 1200;
     w.events.push({ type: 'breakdown', unitId: 3 }); // between steps: not this step's
     stepWorld(w);
-    expect(w.speed).toBe(600);
+    expect(w.speed).toBe(1200);
     devStormSoon(w); // the storm warning comes in the next step
     stepWorld(w);
     expect(w.events.some((e) => e.type === 'weatherWarning')).toBe(true);

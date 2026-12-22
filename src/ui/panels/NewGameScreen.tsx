@@ -54,7 +54,7 @@ function HowToPlay() {
         </li>
         <li>
           <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> sampai <kbd>4</kbd> kecepatan
-          1x (waktu nyata), 60x (bawaan), 300x, 600x. Kecepatan kembali ke 60x saat ada kapal
+          1x (waktu nyata), 60x (bawaan), 300x, 1200x. Kecepatan kembali ke 60x saat ada kapal
           datang, kontrak baru, atau alat rusak.
         </li>
       </ol>

@@ -48,12 +48,12 @@ import type { GameStartDate } from './time';
 
 /**
  * How many game seconds pass per real second (GDD 3.2): 0 = pause, 1 = real
- * time, 60 = the default (1 real second = 1 game minute), 300, and 600.
+ * time, 60 = the default (1 real second = 1 game minute), 300, and 1200.
  */
-export type Speed = 0 | 1 | 60 | 300 | 600;
+export type Speed = 0 | 1 | 60 | 300 | 1200;
 
 /** Every speed, slowest first. */
-export const SPEEDS: readonly Speed[] = [0, 1, 60, 300, 600];
+export const SPEEDS: readonly Speed[] = [0, 1, 60, 300, 1200];
 
 /** The speed a game starts at, and the one the sim falls back to when something needs the player (GDD 3.2). */
 export const DEFAULT_SPEED = 60;

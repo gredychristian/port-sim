@@ -54,7 +54,7 @@ const SITES: Site[] = [
 ];
 
 const SAVED_AT = '2027-01-12T09:00:00.000Z';
-const SNAPSHOT_EVERY = 30; // steps; about one worker tick at 600x
+const SNAPSHOT_EVERY = 30; // steps; about half a worker tick at 1200x
 const HOUR = 3600;
 
 const at = (a: Vec2, d: Vec2, k: number): Vec2 => ({ x: a.x + d.x * k, z: a.z + d.z * k });

@@ -215,18 +215,18 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     expect(at.y).toBeCloseTo(q.y - CONTAINER_HEIGHT_M, 6);
   });
 
-  it('at 600x waits at the latch until the snapshot shows the container changed hands', () => {
+  it('at 1200x waits at the latch until the snapshot shows the container changed hands', () => {
     const { w, rtg } = atWork();
     const view = yardMachineView(w, rtg);
     const latchAt = view.motion.latchAt!;
     const l = layerFor(w, rtg.id);
-    l.pushCranes([], latchAt - 2, 600, 0); // 600 game s per real s
+    l.pushCranes([], latchAt - 2, 1200, 0); // 1200 game s per real s
     l.pushYardMachines([view]);
     l.update(40); // well past the latch, but the sim has not latched yet
     const down = view.motion.keys[view.motion.keys.length - 2]!.y;
     expect(spreader(l, rtg.id).y).toBeCloseTo(down, 6);
     // The next snapshot: latched (latchAt null), the clock runs on and the spreader rises.
-    l.pushCranes([], latchAt + 1, 600, 50);
+    l.pushCranes([], latchAt + 1, 1200, 50);
     l.pushYardMachines([{ ...view, motion: { ...view.motion, latchAt: null } }]);
     l.update(5000);
     expect(spreader(l, rtg.id).y).toBeCloseTo(view.motion.keys.at(-1)!.y, 6);

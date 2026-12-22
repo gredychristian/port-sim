@@ -26,7 +26,7 @@ describe('SimLoop', () => {
     [1, 1],
     [60, 60],
     [300, 300],
-    [600, 600],
+    [1200, 1200],
   ] as const)('at %ix, 1 real second runs %i steps', (speed, expected) => {
     expect(runFor(1000, speed)).toBe(expected);
   });
@@ -37,7 +37,7 @@ describe('SimLoop', () => {
   });
 
   it('stops the steps of a tick when the sim slows down in it', () => {
-    let speed: Speed = 600;
+    let speed: Speed = 1200;
     let steps = 0;
     let now = 0;
     const loop = new SimLoop({
@@ -49,7 +49,7 @@ describe('SimLoop', () => {
       },
       afterTick: () => {},
     });
-    now += TICK_MS; // 30 steps owed at 600x
+    now += TICK_MS; // 60 steps owed at 1200x
     expect(loop.tick()).toBe(3);
     now += TICK_MS; // 3 steps owed at 60x
     expect(loop.tick()).toBe(3);
@@ -75,13 +75,13 @@ describe('SimLoop', () => {
 describe('Clock', () => {
   it('never runs more than MAX_STEPS_PER_TICK in one tick', () => {
     const clock = new Clock();
-    expect(clock.stepsFor(1000, 600)).toBe(MAX_STEPS_PER_TICK);
+    expect(clock.stepsFor(1000, 1200)).toBe(MAX_STEPS_PER_TICK);
   });
 
   it('drops the debt when far behind instead of piling it up', () => {
     const clock = new Clock();
-    clock.stepsFor(1000, 600); // 600 owed, 200 run, 400 left -> dropped
-    expect(clock.stepsFor(0, 600)).toBe(0);
+    clock.stepsFor(1000, 1200); // 1200 owed, 200 run, 1000 left -> dropped
+    expect(clock.stepsFor(0, 1200)).toBe(0);
   });
 
   it('keeps a small debt for the next tick', () => {

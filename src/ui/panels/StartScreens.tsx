@@ -3,7 +3,9 @@
 // (site and mode, NewGameScreen.tsx). Store field startStage. The video is
 // assets/video/intro.mp4 (served at video/intro.mp4); without the file, or
 // when it cannot play, the title screen comes at once. A click, Escape,
-// Enter, or Space skips the video.
+// Enter, or Space skips the video. Browsers do not play sound before the
+// first click: the video then plays muted, with a button to turn the
+// sound on.
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../icons';
 import { useGameStore } from '../store';
@@ -19,6 +21,7 @@ function toTitle(): void {
 function IntroVideo() {
   const video = useRef<HTMLVideoElement>(null);
   const [shown, setShown] = useState(false);
+  const [muted, setMuted] = useState(false);
 
   useEffect(() => {
     const v = video.current;
@@ -26,6 +29,7 @@ function IntroVideo() {
     // With sound if the browser allows it before a click; else muted.
     v.play().catch(() => {
       v.muted = true;
+      setMuted(true);
       v.play().catch(toTitle);
     });
     const onKey = (e: KeyboardEvent) => {
@@ -49,9 +53,25 @@ function IntroVideo() {
         onEnded={toTitle}
         onError={toTitle}
       />
-      <button type="button" className="intro-skip" onClick={toTitle}>
-        Lewati
-      </button>
+      <div className="intro-buttons">
+        {muted && (
+          <button
+            type="button"
+            className="intro-skip"
+            onClick={(e) => {
+              e.stopPropagation(); // not a skip
+              if (video.current) video.current.muted = false;
+              setMuted(false);
+            }}
+          >
+            <Icon name="sound" />
+            Nyalakan suara
+          </button>
+        )}
+        <button type="button" className="intro-skip" onClick={toTitle}>
+          Lewati
+        </button>
+      </div>
     </div>
   );
 }

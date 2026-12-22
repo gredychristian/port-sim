@@ -100,9 +100,9 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 ### 3.2 Waktu dan kecepatan
 
-1. Pilihan kecepatan: pause, 1x, 60x, 300x, dan 600x. Angkanya adalah kelipatan waktu nyata yang sebenarnya. Game dimulai di 60x (kecepatan bawaan).
-2. Skala waktu: 1x = waktu nyata (1 detik nyata = 1 detik game), untuk pemain yang ingin menikmati gerak alat dan kapal dengan kecepatan aslinya. 60x = 1 detik nyata = 1 menit game (1 hari game = 24 menit nyata). 300x = 1 detik nyata = 5 menit game, 600x = 1 detik nyata = 10 menit game.
-3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 60x, 2 sampai 5 menit di 300x, dan 1 sampai 2,5 menit di 600x.
+1. Pilihan kecepatan: pause, 1x, 60x, 300x, dan 1200x. Angkanya adalah kelipatan waktu nyata yang sebenarnya. Game dimulai di 60x (kecepatan bawaan).
+2. Skala waktu: 1x = waktu nyata (1 detik nyata = 1 detik game), untuk pemain yang ingin menikmati gerak alat dan kapal dengan kecepatan aslinya. 60x = 1 detik nyata = 1 menit game (1 hari game = 24 menit nyata). 300x = 1 detik nyata = 5 menit game, 1200x = 1 detik nyata = 20 menit game (1 hari game = 72 detik nyata).
+3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 60x, 2 sampai 5 menit di 300x, dan 36 detik sampai 1,2 menit di 1200x.
 4. Kecepatan alat dan kendaraan tetap memakai angka nyata (meter per detik, moves per jam). Yang dipadatkan hanya jam game.
 5. Siklus visual siang dan malam (setelah MVP) mengikuti jam game, jadi satu hari game = 24 menit nyata di 60x.
 6. Opsi "siang terus": tampilan selalu siang, tetapi mekanisme malam tetap berjalan.
@@ -362,7 +362,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 
 1. Kamera dan kontrol seperti Google Earth: zoom dari skala kota sampai skala satu container, putar, dan miringkan.
 2. Mouse (sementara, dievaluasi saat playtest): klik kiri lalu seret untuk geser peta, klik kiri tanpa bergerak untuk memilih objek di bawah kursor, klik tengah lalu seret untuk memutar dan memiringkan kamera, scroll untuk zoom ke arah kursor, klik kanan untuk membatalkan pilihan.
-3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3, 4 untuk kecepatan 1x, 60x, 300x, 600x.
+3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3, 4 untuk kecepatan 1x, 60x, 300x, 1200x.
 4. Kamera awal: game baru mulai di titik mulai milik peta (disimpan di data peta), yaitu daratan dekat pantai dengan laut, garis pantai, dan jalan kota terlihat, sehingga mode desain langsung menampilkan tempat membangun dermaga. Setelah load, kamera langsung ke terminal pemain (tengah semua bangunan).
 
 ### 7.3 UI dan HUD

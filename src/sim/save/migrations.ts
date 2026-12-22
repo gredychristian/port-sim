@@ -209,6 +209,8 @@ export const migrations: Record<number, Migration> = {
   // (1x is real time now). The old 1x, 5x, and 10x were 60, 300, and 600
   // times real time.
   28: (s) => ({ ...s, speed: OLD_SPEEDS[Number(s.speed)] ?? s.speed, version: 29 }),
+  // Version 30: the fastest speed is 1200x instead of 600x.
+  29: (s) => ({ ...s, speed: Number(s.speed) === 600 ? 1200 : s.speed, version: 30 }),
 };
 
 /** Version 28 -> 29: the old speed numbers (multiples of 60x) as game seconds per real second. */

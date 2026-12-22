@@ -528,7 +528,7 @@ Sesuai GDD 3.2: angka kecepatan adalah kelipatan waktu nyata (`Speed` di `shared
 | 1x (waktu nyata) | 1 detik game | 1 |
 | 60x (default) | 60 detik game | 60 |
 | 300x | 300 detik game | 300 |
-| 600x | 600 detik game | 600 |
+| 1200x | 1200 detik game | 1200 (60 per tick, di bawah `MAX_STEPS_PER_TICK`) |
 
 Kecepatan alat tetap angka nyata dalam satuan game. Contoh: truk 8 m/s waktu game bergerak 8 meter per langkah sim. Di 60x, truk itu tampak menempuh 480 meter per detik nyata. Ini memang konsekuensi jam game yang dipadatkan. Di 1x pemain melihat gerak alat dan kapal dengan kecepatan aslinya.
 
@@ -1617,6 +1617,12 @@ Aturannya di GDD 3.5.4.2.
 4. **Layar awal** (GDD 7.3.9). Store `startStage` (`'intro' | 'title' | 'setup'`), `ui/panels/StartScreens.tsx`: video `assets/video/intro.mp4` (URL dari `import.meta.env.BASE_URL`; tanpa file atau gagal diputar, langsung ke menu utama; klik, Escape, Enter, atau Spasi melewati), menu utama dengan wordmark Portizen dan tombol Play, lalu `NewGameScreen` (tombol kembali ke menu utama). Setelah kalah, "Game baru" langsung ke pilihan lokasi.
 5. **Panel dev** bisa diciutkan (`DevPanel.tsx`, tertutup di awal, diingat di `localStorage` `port-sim.devPanelOpen`); panel uji performa juga.
 6. **Test.** `sim/attention.test.ts`, `sim/clock.test.ts` (langkah per kecepatan, berhenti saat melambat), `sim/save/serialize.test.ts` (migrasi 28 ke 29), `render/surface.test.ts`, `ui/equipment.test.ts`, `tests/containerLayer.test.ts`, `sim/yardWork.test.ts` (tinggi CY).
+
+#### Kecepatan 1200x (22 Des 2026, save versi 30)
+
+1. `Speed` = `0 | 1 | 60 | 300 | 1200`: 600x diganti 1200x (tombol 4, 1 detik nyata = 20 menit game). Di 1200x satu tick (50 ms) menjalankan 60 langkah; komputer yang tidak sanggup tertahan oleh `MAX_STEPS_PER_TICK` dan utang langkahnya dilepas, jadi game hanya berjalan lebih lambat dari 1200x.
+2. Save versi 30: migrasi 29 ke 30 mengubah kecepatan 600 menjadi 1200 (save versi 28 dengan 10x lewat 600 lalu 1200).
+3. Video intro sudah ada: `assets/video/intro.mp4` (H.264 dan AAC, 1280 x 720, 24 detik).
 
 ### Aturan baru GDD yang belum ada di kode (22 Des 2026)
 

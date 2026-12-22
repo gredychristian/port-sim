@@ -1429,16 +1429,31 @@ describe('version 24: driving off the road to a spot', () => {
 });
 
 describe('version 29: the speed in game seconds per real second', () => {
-  it('loads a version 28 save: the old 1x, 5x, and 10x become 60x, 300x, and 600x', () => {
+  it('loads a version 28 save: the old 1x, 5x, and 10x become 60x, 300x, and (600x, then) 1200x', () => {
     const json = saveWorld(playedWorld(), SAVED_AT);
     for (const [old, now] of [
       [0, 0],
       [1, 60],
       [5, 300],
-      [10, 600],
+      [10, 1200],
     ] as const) {
       const v28 = { ...JSON.parse(json), version: 28, speed: old };
       expect(loadWorld(JSON.stringify(v28)).speed).toBe(now);
+    }
+  });
+});
+
+describe('version 30: 1200x instead of 600x', () => {
+  it('loads a version 29 save at 600x at 1200x, and other speeds as they were', () => {
+    const json = saveWorld(playedWorld(), SAVED_AT);
+    for (const [old, now] of [
+      [600, 1200],
+      [300, 300],
+      [1, 1],
+      [0, 0],
+    ] as const) {
+      const v29 = { ...JSON.parse(json), version: 29, speed: old };
+      expect(loadWorld(JSON.stringify(v29)).speed).toBe(now);
     }
   });
 });
