@@ -71,7 +71,7 @@ Aturan ini membuat game mudah dites (sim bisa dijalankan tanpa browser), mudah d
 | Build tool | Vite | Dev server cepat, dukungan worker bawaan (`new Worker(new URL(...), { type: 'module' })`). |
 | Render 3D | Three.js | `InstancedMesh` untuk ribuan container dan kendaraan. |
 | Kamera | `MapControls` dari `three/examples` | Dasar kamera gaya Google Earth, lalu diatur ulang. |
-| Model 3D | glTF biner (`.glb`) | Dimuat dengan `GLTFLoader`. |
+| Model 3D | Prosedural di kode Three.js (`src/render/models/`) | Gabungan bentuk dasar yang di-merge, dua LOD, tanpa file model dari luar. Lihat "Model 3D prosedural" di bagian 4. |
 | UI | React di atas canvas | Hanya untuk HUD dan panel, bukan untuk dunia 3D. |
 | State UI | Zustand | Store kecil yang menghubungkan data dari worker ke React. |
 | Worker | Web Worker + Comlink | Sejak hari pertama. |
@@ -91,7 +91,7 @@ port-sim/
 ├─ docs/
 │  └─ architecture.md        ← dokumen ini
 ├─ assets/                    ← aset game (CC BY-NC), disajikan apa adanya oleh Vite
-│  ├─ models/                 ← .glb: hmc.glb, reach-stacker.glb, feeder.glb, ...
+│  ├─ models/                 ← kosong: model 3D dibuat prosedural di src/render/models/
 │  ├─ audio/                  ← kosong di MVP, diisi nanti
 │  └─ LICENSE                 ← teks CC BY-NC 4.0
 ├─ tools/                     ← skrip Node yang dijalankan manual, bukan bagian game
@@ -175,7 +175,7 @@ port-sim/
 │  ├─ render/                 ← Three.js. Hanya menggambar.
 │  │  ├─ renderer.ts          ← scene, kamera, lampu, loop requestAnimationFrame
 │  │  ├─ camera.ts            ← kontrol mouse/keyboard
-│  │  ├─ assets.ts            ← muat .glb dari assets/models
+│  │  ├─ assets.ts            ← placeholder kosong, belum dipakai (model dibuat di models/)
 │  │  ├─ edgeFog.ts           ← kabut di tepi peta: peta memudar ke warna langit (shader fog diganti)
 │  │  ├─ weather.ts           ← langit lebih gelap dan hujan sederhana saat cuaca buruk
 │  │  ├─ palette.ts           ← semua warna netral (terrain, laut, jalan, objek, tanda, lampu, galeri)
@@ -184,7 +184,17 @@ port-sim/
 │  │  ├─ models/              ← model low-poly prosedural (lihat "Model 3D prosedural")
 │  │  │  ├─ build.ts          ← pembantu: Surface (kotak, quad), silinder, bevelBox, merge, triangleCount
 │  │  │  ├─ container.ts      ← container 20 ft dan 40 ft, LOD0 dan LOD1
+│  │  │  ├─ feederShip.ts     ← kapal feeder: lambung, rumah geladak, palka, tutup palka
+│  │  │  ├─ hmc.ts            ← HMC: undercarriage, outrigger, tower, boom, spreader
 │  │  │  ├─ truck.ts          ← tractor dan chassis 40 ft (internal dan eksternal), roda terpisah
+│  │  │  ├─ tugboat.ts        ← tugboat
+│  │  │  ├─ rtg.ts            ← RTG selebar bloknya, trolley dan spreader
+│  │  │  ├─ reachStacker.ts   ← reach stacker: boom teleskopik dan spreader
+│  │  │  ├─ spreader.ts       ← spreader teleskopik 20/40 ft (dipakai RTG dan reach stacker)
+│  │  │  ├─ quay.ts           ← dermaga dan trestle
+│  │  │  ├─ yardBlock.ts, road.ts, gate.ts
+│  │  │  ├─ structureDetails.ts ← fender, bollard, tiang lampu, tiang pancang (instancing)
+│  │  │  ├─ structureLevels.ts  ← ketinggian permukaan struktur
 │  │  │  └─ index.ts          ← daftar model untuk galeri
 │  │  └─ layers/              ← satu file per jenis objek yang digambar
 │  │     ├─ terrain.ts        ← mesh terrain dari heightmap, laut, jalan akses, kontur mode desain
@@ -218,7 +228,7 @@ port-sim/
 
 Test unit diletakkan di sebelah file yang dites, contoh `src/sim/clock.test.ts`.
 
-Supaya file di `assets/` bisa diakses game, `vite.config.ts` memakai `publicDir: 'assets'`. Hasilnya `assets/models/hmc.glb` disajikan sebagai `/models/hmc.glb`.
+Supaya file di `assets/` bisa diakses game, `vite.config.ts` memakai `publicDir: 'assets'`. Hasilnya file `assets/audio/<nama>` disajikan di `audio/<nama>` (buat URL dengan `import.meta.env.BASE_URL`, karena `base` di produksi adalah `/port-sim/`). Model 3D tidak memakai folder ini: semuanya dibuat prosedural di `src/render/models/`.
 
 ---
 
@@ -280,7 +290,7 @@ Letak kodenya:
 Semua pembangunan lewat mode desain (GDD 4.5).
 
 1. **Rencana ada di thread utama.** Objek yang digambar pemain disimpan sebagai `Plan` di store UI (`src/ui/`). Sim belum tahu apa-apa sampai pemain menekan Setujui.
-2. **Preview instan.** Validasi (tumpang tindih, area bangun, kedalaman) dan hitung biaya ada di `src/shared/` sebagai fungsi murni, dipakai UI untuk preview dan dipakai sim untuk keputusan akhir.
+2. **Preview instan.** Validasi (tumpang tindih, area bangun) dan hitung biaya ada di `src/shared/` sebagai fungsi murni, dipakai UI untuk preview dan dipakai sim untuk keputusan akhir.
 3. **Setujui = satu Command.** UI mengirim `{ type: 'applyPlan', plan }`. Sim memvalidasi ulang semuanya, lalu menerapkan seluruh rencana sekaligus atau menolak seluruhnya (atomik). Bila diterima: uang dipotong, struktur dibuat, graph jalan dibangun ulang. Bila ditolak: hasilnya daftar kesalahan per objek, dan rencana tetap ada di UI untuk diperbaiki.
 4. **Tampilan 2D** memakai renderer Three.js yang sama dengan kamera ortografis dari atas dan material datar. Tidak ada canvas kedua.
 5. Durasi pembangunan (setelah MVP) cukup ditambah di sim: struktur dibuat dengan status `underConstruction` sampai waktunya habis. Alur rencana dan Setujui tidak berubah.
@@ -365,48 +375,65 @@ Ada tiga jenis pesan:
 
 ### Protokol (isi `src/shared/protocol.ts`)
 
+Ringkasan tipe utama. Tipe pendukung (`ShipView`, `CraneView`, `YardMachineView`, `UnitView`, `TerminalUpgradeView`, `ContractsView`, `FleetView`, `FinanceView`, `WeatherView`, `FullState`, dan lainnya) ada di file yang sama.
+
 ```ts
 export type Speed = 0 | 1 | 5 | 10;   // 0 = pause
 
 // Perintah dari pemain. Satu tipe per aksi (discriminated union).
 export type Command =
   | { type: 'setSpeed'; speed: Speed }
+  // Mode desain (GDD 4.5): bangun dan bongkar seluruh rencana sekaligus, atau tidak sama sekali.
   | { type: 'applyPlan'; plan: Plan }
-  // Bentuk objek rencana. Dari UI hanya dikirim lewat applyPlan
-  // (setYardUse juga dikirim dari panel container yard di 3D, lalu dijalankan sebagai rencana satu objek).
+  // Panel container yard di 3D: impor atau ekspor, gratis (dijalankan sebagai rencana satu objek).
+  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
+  // Bentuk objek rencana dari sebelum mode desain. Dari UI hanya applyPlan dan setYardUse yang dikirim.
   | { type: 'buildQuay'; polygon: Vec2[]; trestle?: Vec2[] }
   | { type: 'buildYardBlock'; polygon: Vec2[]; use: 'import' | 'export' }
-  | { type: 'setYardUse'; blockId: number; use: 'import' | 'export' }
   | { type: 'buildRoad'; from: Vec2; to: Vec2; width: number; oneWay: boolean }
   | { type: 'buildGate'; position: Vec2; rotation: number }
   | { type: 'demolish'; objectId: number }
+  // Alat (GDD 3.5): beli (dikirim setelah waktu tunggu), lalu tugaskan unit yang sudah datang.
   | { type: 'buyEquipment'; equipmentId: string; count: number }
   | { type: 'assignUnit'; unitId: number; post: UnitPost }   // HMC ke dermaga, RTG/reach stacker ke yard, truk ke pool
   | { type: 'dispatchTug'; shipId: number }
+  // Kontrak (GDD 5.3)
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
+  // Perawatan (GDD 3.5): servis saat alat bebas, atau langsung diperbaiki bila rusak.
   | { type: 'scheduleService'; unitId: number }
-  | { type: 'renameEntity'; id: string; name: string }
+  // Upgrade (Tugas 25): tingkat berikutnya untuk satu unit, atau untuk upgrade terminal.
+  | { type: 'upgradeUnit'; unitId: number }
+  | { type: 'upgradeTerminal'; upgradeId: string }
+  // Nama (GDD 7.3.6): unit, kapal, atau struktur mendapat nama yang diketik pemain.
+  | { type: 'renameEntity'; id: number; name: string }
   // Alat dev. devSpawnTrucks ditolak di build produksi.
   | { type: 'devShuffleContainers'; enabled: boolean }   // uji performa (?perf=1)
   | { type: 'devSpawnTrucks'; count: number }           // 1..100 truk debug
   | { type: 'devClearTrucks' }
-  | { type: 'devOfferContract' }                        // 1 tawaran kontrak, kapalnya datang 1 jam lagi
+  | { type: 'devOfferContract' }                        // 1 tawaran kontrak, kapalnya datang sebentar lagi
   | { type: 'devAddTug' }                               // 1 tugboat gratis di pangkalan
-  | { type: 'devWearUnits' }                            // kondisi semua alat turun 50 poin (Tugas 22)
+  | { type: 'devWearUnits' }                            // kondisi semua alat turun separuhnya (Tugas 22)
   | { type: 'devStormSoon' };                           // badai mulai 1 jam game lagi, selama 4 jam (Tugas 24)
 
 // applyPlan yang ditolak juga mengisi issues: kesalahan per objek rencana (key) atau untuk seluruh rencana (key null).
 export type CommandResult =
   | { ok: true; id?: number }
-  | { ok: false; reason: string; issues?: { key: number | null; reason: string }[] };
+  | { ok: false; reason: string; issues?: PlanIssue[] };
+
+export interface SimInitOptions {
+  mapId: string;
+  mode: GameMode;             // 'sandbox' | 'career'
+  seed: number;
+  perf?: boolean;             // uji performa: 20.000 container dan 200 truk
+}
 
 export interface SimApi {
-  init(opts: { mapId: string; mode: 'sandbox' | 'career'; seed: number }): Promise<void>;
+  init(opts: SimInitOptions): Promise<void>;
   subscribe(onSnapshot: (s: Snapshot) => void): void;   // dibungkus Comlink.proxy
   command(cmd: Command): Promise<CommandResult>;
   getFullState(): Promise<FullState>;                   // sekali saat mulai/load
-  inspect(objectId: number): Promise<InspectInfo>;      // detail untuk panel kanan
+  inspect(objectId: number): Promise<InspectInfo>;      // BELUM DIBUAT, lihat catatan di bawah
   save(): Promise<string>;                              // JSON save (bagian 10)
   load(json: string): Promise<void>;
 }
@@ -418,19 +445,24 @@ export interface Snapshot {
   money: number;              // di Sandbox tidak pernah berubah (uang tak terbatas)
   reputation: number;         // 0..100
   licenseRevokeAt: number | null;       // Career: gameTime izin dicabut bila reputasi tetap rendah
-  gameOver: 'bankrupt' | 'reputation' | null;  // Career: kalah, sim tetap pause
+  gameOver: GameOverReason | null;      // Career: kalah, sim tetap pause
   weather: WeatherView;       // cuaca sekarang, apa yang berhenti, dan prakiraan (kecil, selalu dikirim)
+  terminalUpgrades: TerminalUpgradeView[];  // sedikit, selalu dikirim
   // Objek bergerak dalam satu Float32Array agar cepat dikirim (transferable).
-  // Per objek 6 angka: [id, kind, x, z, heading, extra]
+  // Per objek MOVER_STRIDE = 6 angka: [id, kind, x, z, heading, extra]
   movers: Float32Array;
-  ships: ShipView[];          // sedikit (≤ 20), cukup objek biasa
+  cranes: CraneView[];                  // gerakan kait tiap HMC (≤ 40), selalu dikirim
+  yardMachines: YardMachineView[];      // gerakan spreader tiap RTG dan reach stacker yang ditugaskan, selalu dikirim
+  ships: ShipView[];                    // sedikit (≤ 20), cukup objek biasa
   containerChanges: ContainerChange[];  // hanya container yang berubah sejak snapshot lalu
   structures: Structure[] | null;       // semua struktur, hanya bila berubah; null = tidak berubah
+  yardBlocks: YardBlock[] | null;       // grid slot blok yard, dikirim bersama structures
   pathWarnings: PathWarning[] | null;   // tempat tanpa jalan ({ targetId, at, reason }), hanya bila berubah
-  seaWarnings: SeaWarning[] | null;     // dermaga yang tidak bisa dicapai kapal ({ quayId, at }), hanya bila berubah
+  seaWarnings: SeaWarning[] | null;     // dermaga yang tidak bisa dicapai kapal ({ quayId, at, narrow? }), hanya bila berubah
   terrain: Heightmap | null;            // heightmap setelah diratakan, hanya bila berubah
-  fleet: FleetView | null;              // alat milik pemain dan pesanan alat, hanya bila berubah
+  fleet: FleetView | null;              // alat milik pemain, pesanan alat, dan insiden, hanya bila berubah
   finance: FinanceView | null;          // buku besar diringkas (layar keuangan), hanya bila berubah
+  contracts: ContractsView | null;      // tawaran, kontrak aktif, dan riwayat (layar kontrak), hanya bila berubah
   events: SimEvent[];
 }
 
@@ -443,14 +475,16 @@ export type SimEvent =
   | { type: 'accident'; unitId: number }
   | { type: 'contractOffer'; offerId: number }
   | { type: 'reputationWarning'; value: number; monthsLow: number }  // 0 = baru turun, n = pengingat bulan ke-n
-  | { type: 'weatherChanged'; state: 'calm' | 'rain' | 'windy' | 'storm' }
+  | { type: 'weatherChanged'; state: WeatherState }
   | { type: 'weatherWarning'; state: WeatherState; windMs: number; at: number }  // warnAheadH sebelum cuaca yang menghentikan crane
   | { type: 'pathInvalid'; targetId: number; at: Vec2 }
   | { type: 'craneMove'; unitId: number }      // untuk suara
   | { type: 'terrainChanged'; area: Rect }    // tanah di bawah bangunan baru diratakan (tanpa notifikasi)
   | { type: 'berthUnreachable'; quayId: number }  // dermaga baru yang tidak bisa dicapai kapal
-  | { type: 'gameOver'; reason: 'bankrupt' | 'reputation' };
+  | { type: 'gameOver'; reason: GameOverReason };
 ```
+
+`inspect()` belum dibuat: `sim/api.ts` masih melempar error "inspect() belum dibuat.". Panel info di kanan (`ShipPanel`, `UnitPanel`, `YardPanel`, `StructurePanel`) membaca data dari snapshot dan `FullState` di store UI.
 
 ### Kenapa container dikirim sebagai "perubahan" saja?
 
@@ -892,40 +926,52 @@ interface Ship {
 
 ### 9.2 `src/data/equipment.json`
 
-Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` mencatat model asli yang dijadikan acuan bentuk dan spesifikasi (hanya untuk tim, tidak tampil di game). Angka di bawah adalah contoh dan perlu dicek ulang sebelum dipakai.
+Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` mencatat model asli yang dijadikan acuan bentuk dan spesifikasi (hanya untuk tim, tidak tampil di game).
 
 ```jsonc
+// Disamakan dengan src/data/equipment.json (version 9). Blok ukuran model 3D yang panjang
+// (modelSpec, rtgModel, reachStackerModel, truckModel, tugModel) diringkas jadi { ... }.
 {
-  "version": 1,
+  "version": 9,
   "items": [
     {
-      "id": "hmc-lhm-s",
+      "id": "hmc-lhm-420",
       "kind": "hmc",                     // hmc | rtg | reachStacker | terminalTruck | tug
       "brand": "Liebhurr",
-      "model": "LHM 420",
+      "model": "LHM 420",                // nama model yang tampil di game, bukan file
       "refModel": "Liebherr LHM 420",
       "lifeYears": 25,
-      "delivery": { "by": "sea", "leadDays": 30, "batch": 1 },
-      "specs": {
-        "movesPerHour": 25,
-        "outreachM": 48,
-        "maxLiftT": 124,
-        "travelSpeedKmh": 5
-      },
-      "footprint": { "lengthM": 18, "widthM": 18 },
-      "model": "models/hmc.glb"
+      "delivery": { "by": "sea", "leadDays": 2, "batch": 1 },
+      "specs": { "movesPerHour": 25, "outreachM": 48, "maxLiftT": 124, "maxSpeedKmh": 5 },
+      "footprint": { "lengthM": 18, "widthM": 14 },
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "modelSpec": { ... }               // HmcModelSpec
+    },
+    {
+      "id": "rtg-6-1",
+      "kind": "rtg",
+      "brand": "Konekrane",
+      "model": "RTG 6+1",
+      "refModel": "Konecranes RTG (6+1 rows, 1-over-5)",
+      "lifeYears": 20,
+      "delivery": { "by": "sea", "leadDays": 2, "batch": 2 },
+      "specs": { "movesPerHour": 22, "maxLiftT": 40, "stackTiers": 5, "spanRows": 6, "maxSpeedKmh": 7.8 },
+      "footprint": { "lengthM": 12, "widthM": 26 },
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "rtgModel": { ... }                // RtgModelSpec
     },
     {
       "id": "reach-stacker-45",
       "kind": "reachStacker",
       "brand": "Kalmor",
       "model": "DRG 450",
-      "refModel": "Kalmar DRG450",
+      "refModel": "Kalmar DRG450-65S5",
       "lifeYears": 12,
-      "delivery": { "by": "road", "leadDays": 7, "batch": 2 },
-      "specs": { "maxLiftT": 45, "stackTiers": 5, "travelSpeedKmh": 25, "cycleSec": 120 },
+      "delivery": { "by": "road", "leadDays": 1, "batch": 2 },
+      "specs": { "movesPerHour": 20, "maxLiftT": 45, "stackTiers": 5, "maxSpeedKmh": 25 },
       "footprint": { "lengthM": 11, "widthM": 4.2 },
-      "model": "models/reach-stacker.glb"
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "reachStackerModel": { ... }       // ReachStackerModelSpec
     },
     {
       "id": "terminal-truck",
@@ -934,10 +980,10 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "model": "TT-1",
       "refModel": "Terberg YT223",
       "lifeYears": 10,
-      "delivery": { "by": "road", "leadDays": 5, "batch": 4 },
-      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30 },
+      "delivery": { "by": "road", "leadDays": 0.5, "batch": 4 },
+      "specs": { "teuCapacity": 2, "maxSpeedKmh": 30, "deckHeightM": 1.5 },
       "footprint": { "lengthM": 18, "widthM": 2.6 },
-      "model": "models/terminal-truck.glb"
+      "truckModel": { ... }              // TruckModelSpec
     },
     {
       "id": "tug-asd-28",
@@ -946,10 +992,10 @@ Katalog alat yang bisa dibeli. Merek memakai nama plesetan. Field `refModel` men
       "model": "ASD 2810",
       "refModel": "Damen ASD Tug 2810",
       "lifeYears": 30,
-      "delivery": { "by": "self", "leadDays": 14, "batch": 1 },
+      "delivery": { "by": "self", "leadDays": 1, "batch": 1 },
       "specs": { "bollardPullT": 60, "speedKn": 13 },
       "footprint": { "lengthM": 28, "widthM": 10 },
-      "model": "models/tug.glb"
+      "tugModel": { ... }                // TugModelSpec
     }
   ]
 }
@@ -1014,7 +1060,7 @@ Aturan tumpukan:
 
 - `containers.json` (version 1): ukuran luar ISO (`lengthM` per ukuran, `widthM`, `heightM`, `highCubeHeightM`, harus sama dengan konstanta di `shared/geometry.ts`) dan ukuran detail model container (`detail`: corner casting, rail, corrugation dinding samping dan depan, pintu dan batang kunci; `lod1.bevelM`). Dikirim ke render lewat `FullState.containerSpec`.
 - `shipping-lines.json` (version 2): `id`, `name` (fiktif), `color` (untuk warna container, kusam: merah bata, biru tua keabuan, krem, hijau tua, cokelat, abu-abu), `kodePrefix` (3 huruf untuk `code`), `importTeu` dan `exportTeu` (rentang TEU bongkar dan muat per kunjungan di tawarannya, Tugas 21).
-- `prices.json` (version 4, Tugas 20 sampai 25): semua harga dan tarif dalam Rupiah: `startingMoney`, `buildCost` (per m²), `equipment` (per id alat: `price`, `opCostPerHour`, `servicePrice`, `repairPrice`), `tariffs` (`stevedoringPerBox` per ukuran, `storagePerTeuDay`, `storageFreeDays`, `berthPerMeterHour`), `contracts` (`rateFactor`: rentang pengali tarif bongkar muat per tawaran, `latePenaltyPerHour`: denda per jam lewat SLA, `missPenaltyPerTeu`: denda per TEU bila kapal pergi), `maintenance` (`costAgeFactor`: servis dan perbaikan makin mahal seiring umur, `accidentFine`: denda pemerintah per kecelakaan kerja), `upgrades` (version 4, Tugas 25: `unitSpeedPriceShare`: harga tiap tingkat upgrade alat sebagai bagian dari harga alat, `terminal`: harga per tingkat upgrade terminal). Lihat bagian 8, Ekonomi, Kontrak, Perawatan, dan Upgrade.
+- `prices.json` (version 5, Tugas 20 sampai 25): semua harga dan tarif dalam Rupiah: `startingMoney`, `buildCost` (per m²), `equipment` (per id alat: `price`, `opCostPerHour`, `servicePrice`, `repairPrice`), `tariffs` (`stevedoringPerBox` per ukuran, `storagePerTeuDay`, `storageFreeDays`, `berthPerMeterHour`), `contracts` (`rateFactor`: rentang pengali tarif bongkar muat per tawaran, `latePenaltyPerHour`: denda per jam lewat SLA, `missPenaltyPerTeu`: denda per TEU bila kapal pergi), `maintenance` (`costAgeFactor`: servis dan perbaikan makin mahal seiring umur, `accidentFine`: denda pemerintah per kecelakaan kerja), `upgrades` (version 4, Tugas 25: `unitSpeedPriceShare`: harga tiap tingkat upgrade alat sebagai bagian dari harga alat, `terminal`: harga per tingkat upgrade terminal). Lihat bagian 8, Ekonomi, Kontrak, Perawatan, dan Upgrade.
 - `structure-models.json` (version 1, Tugas 38, tipe `StructureModelsData`): ukuran detail struktur di tampilan 3D: `quay` (coping, garis tepi, pita basah, `fender` dan `bollard` dengan jarak antar), `trestle` (jarak baris tiang, diameter dan jarak tiang, balok kepala, kerb, garis tepi), `yard` (lebar garis grid dan garis jalur, pita peruntukan, tiang `lamp`), `road` (lebar marka, putus-putus, garis tepi, panah), `gate` (lebar lajur, kanopi, dinding, pulau, pos jaga, palang, garis henti). Ukuran struktur sendiri tetap yang digambar pemain. Dikirim ke render lewat `FullState.structureModels`.
 - `upgrades.json` (version 2, Tugas 25): `unit` (upgrade alat: `kinds`, `levels` dengan `speedFactor`) dan `terminal` (upgrade terminal: `levels` dengan `extraYardTiers`). Tanpa harga. Lihat bagian 8, Upgrade.
 - `rules.json`: angka aturan seperti jarak aman dermaga, batas angin crane, batas tunggu kapal (`maxAnchorWaitH: 24`), batas reputasi kalah, tanggal awal game, dan campuran ukuran container (`containerMix.teuShare40ft`: bagian TEU dari container 40 ft, sekitar 2/3, GDD 3.3). Untuk mode desain: `build.trestleMaxLengthM`, `berth` (aturan sandar: `safetyLengthM`, `waterSampleOffsetM`: jarak titik cek air di depan dermaga), `sea` (grid laut: `marginM`: jarak aman lambung ke darat, `linkMaxM`: paling jauh keluar dari grid di ujung jalur, `anchorageRadiusM`, `tugBaseOffsetM`), `yard` (`equipmentLaneM`: lebar jalur alat, `capacityTiers`: tinggi tumpukan untuk kapasitas yang ditampilkan, `truckLineM` dan `truckSideM`: tengah dan sisi luar truk yang dilayani dari tepi row pertama, version 26, Tugas 37), `road` (`minWidthM`, `maxWidthM`, `joinToleranceM`, `minCurveRadiusM`: jari-jari terkecil jalan lengkung), `gate` (`lengthM`, `widthM`: ukuran tetap gate), `traffic` (`safeGapM`: jarak aman antar kendaraan, `minJunctionM` dan `junctionClearM`: ukuran kotak persimpangan, `congestionPenaltyS`: penalti A\* per kendaraan di edge, `rerouteAfterS`, `routeCacheS`), `ships` (`maxAnchorWaitH`: batas tunggu di anchorage, `anchorSpacingM`: jarak antar titik labuh, `berthGapM`: celah air antara kapal sandar dan dermaga, `approachOffsetM`: jarak titik belok di depan dermaga), `quay` (Tugas 35: lajur dermaga dari sisi air, `frontGapM`, `laneGapM`, `coverRowM`: lebar baris tutup palka, `coverGapM`: jarak antar tumpukan tutup, `coverStackMax`: tinggi tumpukan tutup, `returnLaneM`: jalan balik truk, `minWidthM`: lebar dermaga paling sempit, `turnRadiusM`: jari-jari putar balik truk, `turnMarginM`: jarak tikungan dari ujung dermaga), `tugs` (`baseSpacingM`: jarak antar tugboat di pangkalan, `towGapM`: celah air antara tugboat dan kapal), dan `deliveries` (`maxPerOrder`: unit paling banyak per pesanan, `batchGapH`: jeda antar batch satu pesanan, `unloadPerUnitH`: lama bongkar satu unit dari kapal angkut), `imports` (`highCubeShare`, `weight20T` dan `weight40T`: rentang berat, `dwellH`: rentang lama container impor di yard sebelum diambil), `contracts` (Tugas 21: `shipClassId`, `firstOfferH`, `offerGapH`, `offerGapJitter`, `maxOpenOffers`, `offerValidH`, `arriveAfterH`, `devArriveAfterH`, `exportsBeforeH`, `slaWaitH`, `slaBerthBaseH`, `slaBerthPerTeuH`, lihat bagian 8, Kontrak), `jobs` (`unitGapM`: jarak antar crane atau alat yard di satu tempat, `retryS`: jeda mencari rute lagi, `loadsPerCrane`: job muat paling banyak per crane sekaligus, `hookClearanceM`: jarak bebas di bawah muatan HMC, RTG, dan reach stacker saat berpindah, `pairAlongM`: jarak memanjang terjauh antara dua 20 ft yang digabung di satu truk, version 25, Tugas 39), `gateTrucks` (`lengthM`, `maxSpeedKmh`: truk pemilik barang; `deckHeightM` dan `truckModel`: tinggi dek dan ukuran model 3D-nya, version 24, Tugas 36), `maintenance` (Tugas 22: `wearPerHour`, `agingPerDay`, `ageWearFactor`, `serviceAgeLoss`, `serviceH`, `repairH`, `accidentRepairH`, `breakdownPerHour` dan `accidentPerHour` (`new`, `worn`), `ageRiskFactor`, lihat bagian 8, Perawatan), `reputation` (Tugas 23: `start`, `contractMet`, `contractLate`, `contractMissed`, `breakdown`, `accident`, `warnBelow`, `loseAfterMonths`, lihat bagian 8, Reputasi dan mode), dan `weather` (Tugas 24: `wetMonths`, `calmStartH`, `windMs` per keadaan, `wet` dan `dry` masing-masing berisi `durationH` per keadaan dan bobot `next`, `warnAheadH`, `craneMaxWindMs`, `tugSlowWindMs`, `tugSlowFactor`, `tugMaxWindMs`, lihat bagian 8, Cuaca). Detail diisi saat sistemnya dibuat.
@@ -1172,11 +1218,11 @@ Sumber setiap file audio (nanti) dicatat di `CREDITS.md`.
 
 Aturan model 3D:
 
-- Format `.glb`, 1 unit = 1 meter, sumbu Y ke atas, titik pivot di tengah bawah (menyentuh tanah).
-- Low-poly, tanpa tekstur. Warna dari material polos.
-- Nama mesh mengikuti bagian yang bisa bergerak (contoh `boom`, `spreader`, `body`), agar render bisa menggerakkannya.
-- Container **tidak** memakai `.glb`. Container adalah kotak sederhana di `InstancedMesh`, warnanya dari shipping line.
-- Ukuran mengikuti GDD 3.1.
+- Model dibuat prosedural di kode, di `src/render/models/` (lihat "Model 3D prosedural" di bagian 4), bukan file model. 1 unit = 1 meter, sumbu Y ke atas, titik pivot di tengah bawah (menyentuh tanah). Dua LOD per model.
+- Low-poly, tanpa tekstur. Warna dari `render/palette.ts` (vertex color, material polos).
+- Bagian yang bisa bergerak diberi nama di `parts` (contoh `boom`, `spreader`, `body`), agar render bisa menggerakkannya.
+- Container juga model prosedural (`models/container.ts`: corrugation, pintu, corner casting; dua LOD), digambar dengan `InstancedMesh` per ukuran dan LOD. Warnanya dari shipping line.
+- Ukuran dari `src/data/` (GDD 3.1), tidak ditulis langsung di file model.
 
 ---
 
@@ -1193,7 +1239,7 @@ Aturan model 3D:
 ### Alur git (sesuai kebiasaan proyek)
 
 1. Claude Code tidak pernah commit, push, atau membuat branch.
-2. Gredy commit sendiri lewat GitHub Desktop, langsung ke `main`.
+2. Gredy commit sendiri lewat GitHub Desktop. Kerja harian di branch `dev`; `main` hanya untuk versi stabil yang di-deploy ke GitHub Pages.
 3. Setelah tiap tugas, jalankan `npm run lint`, `npm test`, dan `npm run build`, lalu sarankan pesan commit (Conventional Commits, contoh `feat(sim): add game clock with speeds`).
 
 ---
@@ -1202,7 +1248,7 @@ Aturan model 3D:
 
 Target minggu 1 menurut GDD (15 sampai 21 Desember): setup repo, Web Worker dan Comlink, peta Surabaya, kamera, uji performa 20.000 container.
 
-Kerjakan **berurutan**. Tiap tugas = satu branch = satu Pull Request. Teks di blok kutipan bisa langsung disalin sebagai prompt ke Claude Code di VS Code. Bagian "Selesai bila" dipakai untuk mengecek hasilnya.
+Kerjakan **berurutan**. Kerja harian di branch `dev`; `main` hanya untuk versi stabil yang di-deploy. Teks di blok kutipan bisa langsung disalin sebagai prompt ke Claude Code di VS Code. Bagian "Selesai bila" dipakai untuk mengecek hasilnya.
 
 ### Tugas 1: Scaffold proyek
 
@@ -1267,7 +1313,7 @@ Selesai bila: peta Surabaya tampil di game dengan garis pantai yang dikenali, la
 
 Keduanya kecil dan membuat fondasi lengkap sebelum minggu 2 (membangun dermaga, yard, jalan, dan gate).
 
-Kerjakan berurutan. Satu tugas = satu commit (atau beberapa commit kecil) langsung ke `main` lewat GitHub Desktop. Blok kutipan bisa disalin sebagai prompt ke Claude Code. "Selesai bila" dipakai untuk mengecek hasil.
+Kerjakan berurutan. Satu tugas = satu commit (atau beberapa commit kecil) ke `dev` lewat GitHub Desktop; `main` hanya untuk versi stabil yang di-deploy. Blok kutipan bisa disalin sebagai prompt ke Claude Code. "Selesai bila" dipakai untuk mengecek hasil.
 
 ### Minggu 2 (22 sampai 28 Des): mode desain dan membangun
 
@@ -1506,3 +1552,13 @@ Aturannya di GDD 7.3.4.3. Hanya di thread utama, seperti langkah awal (Tugas 29)
 1. **Cek** (`ui/flowCheck.ts`, `flowWarnings`). Membaca `structures`, `pathWarnings`, dan `fleet` dari store. Urutan peringatan: tempat yang belum ada (dermaga, CY impor, CY ekspor, gate, jalan), tempat dengan peringatan path (nama objek dan `pathProblemText`, yang pindah ke file ini dari `ui/design.ts`), dermaga tanpa HMC yang ditugaskan, blok yard tanpa RTG atau reach stacker yang ditugaskan, dan belum ada truk terminal. Kosong bila belum ada struktur. Tiap peringatan punya `key` tetap dan `targetId` bila menunjuk satu objek.
 2. **Tampilan** (`ui/hud/Notifications.tsx`, `FlowCard`). Kartu kuning paling atas di tumpukan notifikasi kanan bawah, dengan jumlah peringatan, bisa diciutkan. Klik baris yang punya `targetId` memilih objek itu (`setSelectedId`).
 3. **Test.** `src/ui/flowCheck.test.ts`.
+
+### Aturan baru GDD yang belum ada di kode (22 Des 2026)
+
+Aturan ini sudah ada di GDD, tetapi kodenya belum diubah. Penjelasan kode di atas (contoh `dispatchTug` di Tugboat dan berth, Tugas 16) masih menggambarkan kode yang sekarang.
+
+- **Tugboat otomatis** (GDD 1.3, 2.1, 3.4, 3.5.1, 3.7.2, 10.2.6): pemain hanya menyetujui kontrak; tugboat berangkat sendiri begitu ada tugboat bebas dan dermaga yang cocok, kapal yang paling lama menunggu didahulukan. Kode: `sim/systems/tugs.ts`, `sim/commands.ts` dan `shared/protocol.ts` (Command `dispatchTug`), `ui/panels/ShipPanel.tsx` (tombol Kirim tugboat), `ui/guide.ts` dan `ui/panels/NewGameScreen.tsx` (teks panduan).
+- **Kapal pengirim alat** (GDD 3.5.4): satu kapal membawa beberapa alat sejenis (RTG 5 sampai 7, HMC atau STS 4 sampai 5), alat terlihat dengan model aslinya di atas kapal, lalu diturunkan satu per satu. Kode: `sim/systems/deliveries.ts`, `rules.json deliveries`, `render/layers/ships.ts` (kapal angkut masih bentuk pengganti dengan blok muatan).
+- **Panjang jalan minimum** (GDD 4.3.4): panjang dan lebar minimum yang realistis di data aturan, mode desain menolak jalan di bawah batas, semua alat bisa lewat. Kode: `shared/plan.ts` (`checkPlan`, sekarang hanya cek lebar), `rules.json road`, `ui/drawRoad.ts`.
+- **Tinggi container** (GDD 3.1): high cube hanya untuk 40 ft. Kode: `sim/cargo.ts` (`highCube` diundi untuk semua ukuran dari `rules.json imports.highCubeShare`), `sim/save/migrations.ts` bila save lama berisi 20 ft high cube.
+- **Durasi sandar** (GDD 7.3.6): label "Durasi sandar" di panel kapal. Kode: `ui/panels/ShipPanel.tsx` (sekarang berlabel "Berth time").

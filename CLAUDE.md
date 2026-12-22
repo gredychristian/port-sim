@@ -69,12 +69,12 @@ Urutan pemanggilan sistem di `step()` sim sudah tetap dan tercatat di `architect
 - Angka game (spesifikasi, tarif, batas aturan) ditaruh di `src/data/*.json`, tidak ditulis langsung di kode. Tiap file JSON punya field `"version"`, satuan di nama field (`lengthM`, `speedKn`), dan tipe yang cocok di `shared/types.ts`.
 - Tiap sistem baru di `sim/systems/` butuh minimal satu test Vitest.
 - Format save: setiap perubahan bentuk save menaikkan `version` dan menambah migrasi di `sim/save/migrations.ts` (`migrations[n]` mengubah versi n menjadi n+1). Save hanya menyimpan data. Graph jalan, cache rute, dan mesh dibangun ulang saat load. Test wajib: save, load, lalu save lagi harus menghasilkan JSON yang sama.
-- URL aset: `assets/` adalah `publicDir` Vite (`assets/models/hmc.glb` disajikan di `models/hmc.glb`). `base` di produksi adalah `/port-sim/`, jadi buat URL dengan `import.meta.env.BASE_URL`, bukan diawali `/`.
-- Model 3D dibuat prosedural di `src/render/models/` (lihat `architecture.md` subbagian "Model 3D prosedural"): 1 unit = 1 m, sumbu Y ke atas, pivot di tengah bawah, dua LOD, warna dari `render/palette.ts`, ukuran dari `src/data/`. Container memakai `InstancedMesh` per ukuran dan LOD. Bagian yang bergerak diberi nama (`boom`, `spreader`, `body`). Galeri aset: `http://localhost:5173/?gallery` (hanya `npm run dev`).
+- URL aset: `assets/` adalah `publicDir` Vite (`assets/audio/<nama>` disajikan di `audio/<nama>`). `base` di produksi adalah `/port-sim/`, jadi buat URL dengan `import.meta.env.BASE_URL`, bukan diawali `/`.
+- Model 3D dibuat prosedural di `src/render/models/`, bukan file model (lihat `architecture.md` subbagian "Model 3D prosedural"): 1 unit = 1 m, sumbu Y ke atas, pivot di tengah bawah, dua LOD, warna dari `render/palette.ts`, ukuran dari `src/data/`. Container memakai `InstancedMesh` per ukuran dan LOD. Bagian yang bergerak diberi nama (`boom`, `spreader`, `body`). Galeri aset: `http://localhost:5173/?gallery` (hanya `npm run dev`).
 
 ## Alur git
 
-- Jangan pernah commit, push, atau membuat branch. User melakukan version control sendiri lewat GitHub Desktop, langsung ke main.
+- Jangan pernah commit, push, atau membuat branch. User melakukan version control sendiri lewat GitHub Desktop. Kerja harian di branch `dev`; `main` hanya untuk versi stabil yang di-deploy.
 - Setelah selesai tugas: jalankan npm run lint, npm test, npm run build, lalu sarankan pesan commit (Conventional Commits).
 
 ## Lisensi

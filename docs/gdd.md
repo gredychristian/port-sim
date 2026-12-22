@@ -1,6 +1,6 @@
 # GDD Container Terminal
 
-> Sumber utama GDD ada di project claude.ai (Claude Doc). File ini salinan ekspor per 17 Des 2026.
+> File ini adalah sumber utama GDD. Claude Doc di claude.ai adalah salinan lama.
 
 ## 1. Ringkasan
 
@@ -18,12 +18,12 @@
 1. **Simulasi realistis, tanpa detail yang merepotkan**: skala, ukuran, dan kecepatan alat mengikuti dunia nyata, sementara jam game dipadatkan (lihat 3.2).
    1. Aset dan dunia berukuran asli (meter, knot, TEU).
    2. Grafis sederhana: low-poly, tanpa tekstur, rendering ringan.
-   3. Hal yang terlalu teknis berjalan otomatis, misalnya pemilihan dermaga (berth allocation) dan gerakan crane saat bongkar muat. Pemain tidak mengendalikannya secara manual.
+   3. Hal yang terlalu teknis berjalan otomatis, misalnya pengiriman tugboat, pemilihan dermaga (berth allocation), dan gerakan crane saat bongkar muat. Pemain tidak mengendalikannya secara manual.
 2. **Empat keputusan inti pemain**:
    1. Upgrade fasilitas dan peralatan.
    2. Manajemen perawatan alat (alat yang tidak dirawat bisa rusak sampai breakdown).
    3. Mengambil kontrak dari shipping line.
-   4. Alokasi lapangan (yard): blok mana untuk container apa. Ditambah satu perintah operasional: mengirim tugboat untuk menjemput kapal yang mengantre.
+   4. Alokasi lapangan (yard): blok mana untuk container apa.
 3. **Ekonomi yang nyata**: pemasukan, biaya, dan reputasi terasa nyata.
 4. **Kecepatan bongkar muat adalah segalanya**: pemain selalu berpacu dengan kapal yang mengantre di laut atau selat. Hindari antrean kapal, antrean truk, dan yard yang penuh (overload storage).
 5. **Bangun, lalu biarkan berjalan otomatis**: pemain merancang dan mengambil keputusan, operasi berjalan sendiri, diganggu event yang masuk akal (lihat 5.5).
@@ -56,7 +56,7 @@
 1. **Mulai**: pilih site (awal: Surabaya atau Batam), lalu mulai dengan lahan kosong dan modal awal Rp 1.000.000.000.000 (1 triliun).
 2. **Bangun dasar**: dermaga pertama, blok yard, jalan, gate, truk, dan alat bongkar muat pertama.
 3. **Ambil kontrak**: terima tawaran kontrak dari shipping line sesuai kapasitas terminal.
-4. **Layani kapal**: kapal tiba di anchorage, pemain mengirim tugboat untuk menjemput, lalu sandar dan bongkar muat berjalan otomatis. Pemain mengatur alokasi yard dan merawat alat.
+4. **Layani kapal**: kapal tiba di anchorage, tugboat berangkat sendiri menjemputnya begitu ada tugboat bebas dan dermaga yang cocok, lalu sandar dan bongkar muat berjalan otomatis. Pemain mengatur alokasi yard dan merawat alat.
 5. **Kembangkan**: uang dipakai untuk upgrade peralatan dan kapasitas, sehingga kapal yang lebih besar mau datang (sistem level, unlock item baru).
 6. **Setelah MVP**: muncul 2 sampai 3 terminal pesaing di sekitar pemain, dan persaingan ekonomi makin ketat.
 
@@ -90,8 +90,8 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 1. Satuan dasar: meter (jarak), knot (kecepatan kapal), km/jam (kendaraan darat), ton (berat), TEU (volume container).
 2. 1 unit di engine 3D = 1 meter.
 3. Dimensi acuan:
-   1. Container 20 ft: 6,06 x 2,44 x 2,59 m (1 TEU).
-   2. Container 40 ft: 12,19 x 2,44 x 2,59 m (2 TEU). High cube: tinggi 2,90 m.
+   1. Container 20 ft: 6,06 x 2,44 x 2,59 m (1 TEU). Tingginya selalu 2,59 m.
+   2. Container 40 ft: 12,19 x 2,44 x 2,59 m (2 TEU), atau tinggi 2,90 m bila high cube. High cube hanya untuk 40 ft, jadi 20 ft tidak pernah lebih tinggi dari 40 ft.
    3. Kapal feeder: panjang sekitar 150 m, 1.000 sampai 3.000 TEU, draft sekitar 9 m.
    4. Kapal Panamax: sekitar 290 m, 4.000 sampai 5.000 TEU, draft sekitar 12 m.
    5. Kapal Neo-Panamax: sekitar 366 m, 12.000 sampai 15.000 TEU, draft sekitar 15 m.
@@ -122,10 +122,10 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 2. Cara datang:
    1. Kapal dari kontrak yang sudah diambil pemain, tiba di area labuh (anchorage) sesuai jadwal.
    2. Kapal tidak terjadwal (ad hoc) sebagai pemasukan tambahan (setelah MVP).
-3. Kapal menunggu di anchorage sampai pemain mengirim tugboat untuk menjemputnya. Tanpa perintah tugboat, kapal terkatung-katung di laut.
+3. Kapal menunggu di anchorage sampai dijemput tugboat. Pemain hanya menyetujui kontrak: setelah kapal tiba di anchorage, tugboat berangkat sendiri begitu ada tugboat bebas dan dermaga yang cocok. Bila beberapa kapal menunggu, kapal yang paling lama menunggu didahulukan.
 4. Pemain harus membeli tugboat, dan jumlahnya membatasi berapa kapal yang bisa dijemput bersamaan (mirip builder hut di Clash of Clans). Satu tugboat hanya bisa menjemput satu kapal dalam satu waktu. Tugboat juga mengantar kapal keluar dari dermaga, dan selama itu tidak bisa menjemput kapal lain.
-5. Saat tugboat dikirim, dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang, dan kedalaman setelah MVP) dan paling cepat kosong. Bila tidak ada dermaga kosong, tugboat tidak bisa dikirim. Bila beberapa dermaga sama-sama kosong, dipilih yang paling dekat ke kapal. Dermaga yang panjang bisa dipakai beberapa kapal sekaligus.
-6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun. Kapal yang sudah dikirimi tugboat tidak pergi lagi.
+5. Dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang, dan kedalaman setelah MVP) dan paling cepat kosong. Bila tidak ada dermaga kosong, kapal tetap menunggu di anchorage sampai ada. Bila beberapa dermaga sama-sama kosong, dipilih yang paling dekat ke kapal. Dermaga yang panjang bisa dipakai beberapa kapal sekaligus.
+6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun. Kapal yang sudah dijemput tugboat tidak pergi lagi.
 7. Aturan sandar: panjang dermaga minimal sepanjang kapal plus jarak aman, dan sisi depannya menghadap air. Di MVP kedalaman air tidak diperiksa: asal sisi depan dermaga menghadap air, kapal bisa sandar. Setelah MVP (9.1), kedalaman air minimal sebesar draft kapal plus margin.
 
 ### 3.5 Peralatan
@@ -143,12 +143,12 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
       5. Truk eksternal pemilik barang tetap membawa 1 container per truk.
    6. Straddle carrier: angkut sekaligus menyusun container, tanpa truk.
    7. Forklift: untuk CFS.
-   8. Tugboat: dikirim pemain untuk menjemput kapal dari anchorage ke dermaga.
+   8. Tugboat: menjemput kapal dari anchorage ke dermaga secara otomatis (lihat 3.4).
 2. Atribut tiap alat: merek, harga, kecepatan, kapasitas, biaya operasi per jam, umur pakai (life span), kondisi (kesehatan alat).
 3. Merek memakai nama plesetan yang lucu, tetapi tiap alat merujuk ke model asli sebagai acuan bentuk dan spesifikasi.
 4. Pengadaan alat: alat yang dibeli tidak langsung muncul, tetapi dikirim dengan waktu tunggu.
    1. Alat kecil (truk, reach stacker, forklift): datang lewat darat dari dealer, beberapa unit sekaligus, masuk lewat gate.
-   2. Alat besar (HMC, RTG, STS): datang lewat laut dengan kapal pengangkut, sandar di dermaga, lalu dibongkar. Butuh dermaga kosong.
+   2. Alat besar (HMC, RTG, STS): datang lewat laut dengan kapal pengangkut, sandar di dermaga, lalu dibongkar. Butuh dermaga kosong. Satu kapal membawa beberapa alat sejenis sekaligus: RTG 5 sampai 7 unit, HMC atau STS 4 sampai 5 unit. Pesanan yang lebih kecil tetap dikirim. Alat terlihat dengan bentuk aslinya di atas kapal, bukan kotak abu-abu, lalu diturunkan satu per satu ke dermaga.
    3. Tugboat: datang lewat laut dengan tenaga sendiri.
 
 ### 3.6 Lalu lintas dan pathfinding
@@ -170,7 +170,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
    4. Kondisi alat (keausan, kebutuhan perawatan).
    5. Uang masuk dan keluar per transaksi.
 2. **Otomatis** (berjalan sendiri, pemain tidak mengendalikan manual):
-   1. Pemilihan dermaga (berth allocation) dan manuver sandar, setelah pemain mengirim tugboat.
+   1. Pengiriman tugboat, pemilihan dermaga (berth allocation), dan manuver sandar.
    2. Gerakan crane dan kendaraan saat bongkar muat.
    3. Rencana susunan container di kapal (stowage plan).
 3. **Disederhanakan**:
@@ -209,7 +209,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 1. Semua objek memakai ukuran nyata dalam meter, tanpa grid kotak-kotak.
 2. Dermaga: pemain menggambar panjang dan lebarnya dalam meter di garis pantai atau di ujung trestle. Dermaga dibagi menjadi lajur, dari sisi air: rel HMC (atau QCC), tempat truk antar dan terima container di bawah crane, lajur lewat untuk truk lain, baris tutup palka, buffer, lalu jalan balik truk di sisi belakang. Tutup palka ditumpuk ke atas (paling tinggi 3), dan bila tumpukannya penuh diletakkan di sampingnya. Karena itu dermaga paling sempit 60 m, supaya selalu muat crane terbesar, lajur truk, tutup palka terbesar, dan jalan truk. Dermaga boleh lebih lebar; sisanya menjadi buffer. Truk yang datang ke dermaga masuk lewat jalan balik, berjalan lurus di lajur lewat lalu berhenti di bawah crane, lalu lurus lagi, putar balik di ujung dermaga, dan keluar lewat jalan balik. Dermaga lama yang lebih sempit dari batas ini tetap menyelesaikan kapal yang sedang sandar, tetapi kapal baru tidak mau sandar sampai dermaganya dilebarkan. Lebar lajur dan batas lebar diatur di data aturan.
 3. Blok yard: pemain menggambar luasnya dalam meter. Game membagi blok menjadi grid slot tetap, lalu menghitung otomatis berapa slot dan row yang muat setelah dikurangi jalur alat. Istilah: **row** adalah garis memanjang blok, searah panjang container. **Lajur slot** adalah satu garis melintang blok, yaitu slot di posisi memanjang yang sama di semua row. Setiap lajur slot hanya berisi satu ukuran: lajur 20 ft atau lajur 40 ft. Ukuran tidak boleh dicampur dalam satu lajur, jadi bila satu slot di lajur itu berisi 20 ft, slot lain di lajur yang sama juga 20 ft, di semua row dan semua tier. Lajur yang bersebelahan boleh beda ukuran. Grid slot tetap dan sama untuk semua lajur: panjang slot = 2 x 20 ft + celah 40 cm, jarak antar slot 40 cm (pitch sekitar 12,92 m memanjang), jarak antar row 2,84 m. Slot di lajur 20 ft berisi dua container 20 ft; slot di lajur 40 ft berisi satu container 40 ft yang diletakkan di tengah slot. Posisi tumpukan tidak pernah bergeser karena beda panjang container. Jalur alat (untuk truk dan alat yard) selebar 15 m ada di sepanjang satu sisi panjang blok, yaitu sisi yang digambar pertama; slot hanya diisi di sisa lahannya. Kapasitas blok yang ditampilkan dihitung dengan tumpukan 5 tier: setiap slot berisi 2 TEU per tier (dua container 20 ft atau satu container 40 ft). Lebar jalur alat dan tinggi tumpukan ini diatur di data aturan. Truk terminal yang membawa dua 20 ft ke blok yang sama berhenti sekali di jalur alat, lalu kedua container diturunkan satu per satu ke tumpukannya masing-masing (lihat 3.5.1.5). Truk yang dilayani berhenti di jalur alat dekat row pertama, sejajar blok. Reach stacker bekerja dari jalur alat di samping truk, menghadap row, dan mengangkat container melewati truk. Kaki RTG berdiri di luar truk dan di luar row terakhir, jadi lebar RTG mengikuti jumlah row bloknya.
-4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain, badan jalan lain (jalan otomatis bercabang di situ menjadi pertigaan atau perempatan), ujung gate, tepi blok yard dan dermaga, trestle, dan jalan kota. Jalan bisa lurus (dua klik: titik awal dan titik akhir) atau melengkung (tiga klik: titik awal, titik sudut tikungan, titik akhir). Tikungan tidak boleh lebih tajam dari jari-jari minimum di data aturan. Marka jalan berhenti di bidang persimpangan.
+4. Jalan: digambar dalam meter dengan snapping ke ujung jalan lain, badan jalan lain (jalan otomatis bercabang di situ menjadi pertigaan atau perempatan), ujung gate, tepi blok yard dan dermaga, trestle, dan jalan kota. Jalan bisa lurus (dua klik: titik awal dan titik akhir) atau melengkung (tiga klik: titik awal, titik sudut tikungan, titik akhir). Tikungan tidak boleh lebih tajam dari jari-jari minimum di data aturan. Jalan punya panjang dan lebar minimum yang realistis, angkanya di data aturan. Mode desain menolak jalan di bawah batas itu, dan semua alat harus bisa melewati jalan yang memenuhi batas itu. Marka jalan berhenti di bidang persimpangan.
 5. Gedung: ukuran tetap dalam meter, bisa diputar. Gate: truk lewat di sepanjang gate, kedua ujungnya terbuka dan kedua sisinya tertutup. Jalan hanya boleh menyambung ke ujung gate yang terbuka, lurus segaris dengan gate.
 6. Snapping agar mudah merapikan: titik, panjang, dan lebar selalu dibulatkan ke meter. Untuk arah sisi, pemain memilih snap per 15 derajat (bawaan), mengetik sudutnya sendiri (0 derajat = timur, 90 derajat = utara), atau bebas tanpa snap sudut. Jalan yang dimulai dari ujung jalan atau gate juga bisa snap lurus melanjutkannya. Jalan yang menempel ke blok yard, dermaga, trestle, atau jalan kota tetap lurus mengikuti sudutnya, kecuali mode bebas.
 7. Batasan:
@@ -219,10 +219,10 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 ### 4.4 Alat bantu dan tampilan info
 
-1. Overlay informasi: kepadatan yard, kemacetan, utilisasi alat, kondisi alat, elevasi daratan.
-2. Panel statistik: grafik pemasukan, biaya, TEU, dan KPI (lihat 5.4).
+1. Overlay informasi (setelah MVP): kepadatan yard, kemacetan, utilisasi alat, kondisi alat, elevasi daratan.
+2. Panel statistik (setelah MVP): grafik pemasukan, biaya, TEU, dan KPI (lihat 5.4).
 3. UI builder yang bersih dan mudah dinavigasi.
-4. Klik objek apa pun untuk melihat detailnya (kapal, container, alat, blok).
+4. Klik objek untuk melihat detailnya: kapal, alat, dan blok. Panel detail saat container diklik (setelah MVP).
 
 ### 4.5 Mode desain (masterplan 2D)
 
@@ -257,7 +257,7 @@ Mata uang game adalah Rupiah (Rp). Harga dan tarif dibuat mirip harga asli di In
 2. Biaya beli alat.
 3. Biaya operasional: BBM dan listrik alat, gaji (melekat ke alat, lihat 9.1).
 4. Biaya perawatan: naik seiring umur alat. Alat yang tidak dirawat lebih cepat rusak.
-5. Biaya tetap bulanan: sewa lahan atau konsesi ke pemerintah, pajak, asuransi.
+5. Biaya tetap bulanan (setelah MVP): sewa lahan atau konsesi ke pemerintah, pajak, asuransi.
 6. Denda: dari pemerintah (kecelakaan kerja) dan dari shipping line (keterlambatan).
 7. Sementara tanpa pinjaman.
 
@@ -275,10 +275,10 @@ Mata uang game adalah Rupiah (Rp). Harga dan tarif dibuat mirip harga asli di In
 1. Moves per hour, per crane dan per kapal.
 2. Berth time: lama kapal di dermaga.
 3. Waiting time: lama kapal antre di anchorage.
-4. Dwell time: lama container menginap di yard.
-5. Yard occupancy: persen yard terisi (ideal di bawah 70 sampai 80 persen).
-6. Truck turnaround time: lama truk eksternal dari masuk gate sampai keluar.
-7. Throughput TEU per bulan dan per tahun.
+4. Dwell time (setelah MVP): lama container menginap di yard.
+5. Yard occupancy (setelah MVP): persen yard terisi (ideal di bawah 70 sampai 80 persen).
+6. Truck turnaround time (setelah MVP): lama truk eksternal dari masuk gate sampai keluar.
+7. Throughput TEU per bulan dan per tahun (setelah MVP).
 8. Kepuasan pelanggan dan reputasi.
 
 ### 5.5 Event dan gangguan
@@ -368,8 +368,8 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    2. Notifikasi ringkas di pojok (kapal tiba, alat rusak, peringatan reputasi).
    3. Peringatan alur terminal di kanan bawah, di atas notifikasi: tetap tampil selama alur container (kapal, dermaga, CY, gate) belum lengkap, dan hilang sendiri setelah diperbaiki. Isinya: dermaga, CY impor, CY ekspor, gate, atau jalan yang belum ada; tempat yang belum tersambung jalan (beserta alasannya); dermaga tanpa HMC; CY tanpa RTG atau reach stacker; dan belum ada truk terminal. Klik satu baris untuk memilih objeknya. Kartu ini bisa diciutkan, dan tidak tampil sebelum pemain membangun apa pun (panduan langkah awal yang memandu).
 5. Menu bangun: bilah bawah dengan kategori (laut, yard, jalan, gedung, alat).
-6. Panel kanan: detail objek yang diklik (inspector). Setiap objek (alat, kendaraan, kapal, dermaga, blok yard, gate, gedung) punya nama default berupa jenis objek diikuti nomor urut, bukan merek, misalnya HMC 1, Truk 3, Dermaga 1, Blok Yard 2. Panel menampilkan berurutan: Nama, Jenis objek, lalu Merek. Pemain bisa mengganti nama (rename), dan nama baru tersimpan di save.
-7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik.
+6. Panel kanan: detail objek yang diklik (inspector). Setiap objek (alat, kendaraan, kapal, dermaga, blok yard, gate, gedung) punya nama default berupa jenis objek diikuti nomor urut, bukan merek, misalnya HMC 1, Truk 3, Dermaga 1, Blok Yard 2. Panel menampilkan berurutan: Nama, Jenis objek, lalu Merek. Pemain bisa mengganti nama (rename), dan nama baru tersimpan di save. Panel kapal menampilkan lama sandar dengan label "Durasi sandar".
+7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik (setelah MVP).
 
 ### 7.4 Audio
 
@@ -432,8 +432,10 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
    2. Transshipment, CFS, reefer, dan pemasukan tambahan di 5.1.
    3. Manajemen pekerja: shift kerja, penggajian, dan jumlah pekerja. Sebelum fitur ini ada, membeli alat otomatis menyertakan pekerjanya.
    4. Lonjakan volume dan event yang lebih sulit.
+   5. Biaya tetap bulanan: sewa lahan atau konsesi, pajak, asuransi (5.2).
 3. **Dunia dan bangunan**: pilih titik bebas di peta Indonesia dengan validasi lokasi, aturan kedalaman air di depan dermaga (3.4.7), reklamasi, pengerukan dan kolam dermaga baru (mengubah heightmap), durasi pembangunan (lihat 4.5).
 4. **Sistem**: laporan keuangan bulanan, autosave, cloud save, leaderboard, dark mode.
+5. **Info dan statistik**: overlay informasi (4.4), panel dan layar statistik (4.4, 7.3), KPI dwell time, yard occupancy, truck turnaround time, dan throughput (5.4), panel detail saat container diklik (4.4).
 
 ### 9.2 Ide yang ditunda
 
@@ -461,7 +463,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 3. **Bangun** (ukuran nyata dalam meter): lewat mode desain 2D (lihat 4.5), pemain menggambar dermaga (termasuk trestle), blok yard, jalan (lurus atau melengkung), dan gate sebagai rencana, melihat total biaya, lalu menyetujuinya. Uang langsung dipotong dan bangunan langsung jadi.
 4. **Alokasi yard**: pemain menentukan peruntukan tiap blok (impor atau ekspor).
 5. **Peralatan**: HMC (harbour mobile crane), RTG atau reach stacker, truk internal, tugboat. Alat dikirim setelah dibeli: alat kecil lewat gate, alat besar dan tugboat lewat laut.
-6. **Kapal**: 1 ukuran (feeder). Kapal mengantre di anchorage sampai pemain mengirim tugboat, dan pergi bila menunggu lebih dari 24 jam game. Pemilihan dermaga dan sandar otomatis.
+6. **Kapal**: 1 ukuran (feeder). Kapal mengantre di anchorage sampai ada tugboat bebas dan dermaga yang cocok, lalu dijemput otomatis (yang paling lama menunggu didahulukan), dan pergi bila menunggu lebih dari 24 jam game. Pemilihan dermaga dan sandar otomatis.
 7. **Alur container**: impor dan ekspor container berisi muatan, bongkar muat otomatis.
 8. **Lalu lintas**: kendaraan mencari rute sendiri, bisa macet, dan ada peringatan bila path tidak valid.
 9. **Kontrak**: terima atau tolak tawaran kontrak sekali sandar dari shipping line.
@@ -490,6 +492,10 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 11. Autosave, cloud save, leaderboard.
 12. File audio (musik dan efek suara).
 13. Grafis HD, dark mode, dan mode operator.
+14. Biaya tetap bulanan.
+15. Overlay informasi, panel statistik, dan layar statistik.
+16. KPI dwell time, yard occupancy, truck turnaround time, dan throughput.
+17. Panel detail saat container diklik.
 
 ### 10.4 Target
 
