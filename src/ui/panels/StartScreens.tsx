@@ -82,12 +82,7 @@ function IntroVideo() {
         onError={toTitle}
       />
       {waiting ? (
-        <div className="intro-start">
-          <span className="intro-start-icon">
-            <Icon name="play" />
-          </span>
-          Klik untuk mulai
-        </div>
+        <div className="intro-start">CLICK TO START</div>
       ) : (
         <div className="intro-buttons">
           <button
