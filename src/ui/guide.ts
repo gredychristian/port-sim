@@ -46,19 +46,19 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     {
       id: 'build',
       title: 'Bangun dermaga dan container yard',
-      hint: 'Tekan B untuk mode desain. Gambar dermaga di garis pantai, sisi depan menghadap laut (panel desain menulis kapal terbesar yang bisa sandar). Lalu dua container yard di darat: impor dan ekspor. Tekan Setujui.',
+      hint: 'Tekan B untuk mode desain. Gambar dermaga di garis pantai, sisi depan menghadap laut (panel desain menulis kapal terbesar yang bisa sandar). Lalu dua container yard di darat: impor dan ekspor. Tekan Setujui. Contoh ukuran yang pasti cukup: dermaga 340 x 60 m (muat satu feeder dan satu kapal pengirim alat sekaligus) dan container yard 200 x 40 m.',
       done: built('quay') && yardUse('import') && yardUse('export'),
     },
     {
       id: 'roads',
       title: 'Sambungkan jalan dan gate',
-      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate dan dari gate ke dermaga. Tiap container yard butuh jalan satu arah: satu masuk ke CY dan satu keluar (atau satu jalan satu arah di sepanjang sisinya). Tempat yang belum tersambung diberi tanda segitiga.',
+      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate dan dari gate ke dermaga. Jalan lebar 10 m sudah cukup. Tiap container yard butuh jalan satu arah: satu masuk ke CY dan satu keluar (atau satu jalan satu arah di sepanjang sisinya). Tempat yang belum tersambung diberi tanda segitiga.',
       done: built('gate') && built('road') && s.pathWarnings.length === 0,
     },
     {
       id: 'buy',
       title: 'Beli alat',
-      hint: 'Buka layar Alat. Beli 1 HMC, 1 alat yard per container yard (reach stacker atau RTG), beberapa truk internal, dan 1 tugboat. Alat dikirim dulu, dan HMC yang paling lama datang. Sambil menunggu, pakai kecepatan 10x (tombol 3).',
+      hint: 'Buka layar Alat. Contoh yang cukup untuk kapal pertama: 1 HMC, 2 alat yard (reach stacker atau RTG, satu per container yard), 4 truk internal, dan 1 tugboat. Alat dikirim dulu, dan HMC yang paling lama datang. Sambil menunggu, pakai kecepatan 10x (tombol 3).',
       done: owned(['hmc']) && owned(YARD_KINDS) && owned(['terminalTruck']) && owned(['tug']),
     },
     {

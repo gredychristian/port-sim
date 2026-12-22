@@ -14,6 +14,7 @@ export function gameMapOf(preset: MapPreset): GameMap {
     sizeM: preset.sizeM,
     terrain: decodeHeights(preset.terrain.heightsDm, preset.terrain.size, preset.sizeM),
     roads: [{ points: preset.accessRoad.points, width: preset.accessRoad.widthM }],
+    startView: { x: preset.startView[0], z: preset.startView[1] },
     attribution: preset.attribution,
   };
 }

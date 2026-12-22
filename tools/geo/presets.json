@@ -1,7 +1,21 @@
 {
-  "version": 1,
+  "version": 2,
   "presets": [
-    { "id": "surabaya", "name": "Surabaya", "lat": -7.19, "lon": 112.72, "seed": 2027 },
-    { "id": "batam", "name": "Batam", "lat": 1.175, "lon": 104.01, "seed": 1103 }
+    {
+      "id": "surabaya",
+      "name": "Surabaya",
+      "lat": -7.19,
+      "lon": 112.72,
+      "seed": 2027,
+      "startView": [7100, -4800]
+    },
+    {
+      "id": "batam",
+      "name": "Batam",
+      "lat": 1.175,
+      "lon": 104.01,
+      "seed": 1103,
+      "startView": [7800, -8600]
+    }
   ]
 }

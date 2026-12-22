@@ -31,6 +31,7 @@ import { createShipLayer } from './layers/ships';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
 import { LIGHT, SKY } from './palette';
+import { startView } from './startView';
 import { createWeatherEffect } from './weather';
 
 /** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
@@ -233,6 +234,15 @@ export function createRenderer(container: HTMLElement): Renderer {
   setDesign(isDesignMode());
   const stopDesignMode = onDesignMode(setDesign);
 
+  // A new world (GDD 7.2.4): a new game starts at its map's start view by
+  // the coast, a loaded game at the player's terminal (startView.ts). The
+  // design view, when on, moves there too.
+  const stopStartView = onFullState((full) => {
+    const view = startView(full.map, full.structures);
+    controls.setView(view.target, view.distanceM);
+    if (designOn) design.enter(view.target, view.distanceM * VIEW_HEIGHT_PER_DISTANCE);
+  });
+
   // Match the canvas to the container size.
   const resize = () => {
     const w = container.clientWidth;
@@ -278,6 +288,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       stopFocus();
       stopPlan();
       stopDesignMode();
+      stopStartView();
       observer.disconnect();
       design.dispose();
       controls.dispose();

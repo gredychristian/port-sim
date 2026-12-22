@@ -9,11 +9,15 @@
 // - right: the full screens (contracts with the offers waiting, equipment,
 //   maintenance with the broken units, finance), the first steps card
 //   (? button, ./GuidePanel.tsx), Save and Load (a file on
-//   the player's computer, ../saveLoad.ts), and the switch between the 3D
-//   view and the design mode.
+//   the player's computer, ../saveLoad.ts), the bug report for testers
+//   (../report.ts), and the switch between the 3D view and the design mode.
+// The bar keeps to one line, also at 1366 x 768 (GDD 7.3.4.1): below 1500 px
+// the menu labels hide (theme.css, .hud-label) and the buttons show their
+// icon, with the label as tooltip. Its height is measured and set as the
+// CSS --top, so every panel and screen starts below it.
 // Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
 // B = design mode (handled in ../design.ts), Escape closes a screen.
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import type { Speed } from '../../shared/protocol';
@@ -23,7 +27,8 @@ import { anchorageQueue, queueUrgent } from '../anchorage';
 import { toggleDesignMode } from '../design';
 import { loadFromFileWithNotice, saveToFile } from '../saveLoad';
 import { Icon, WEATHER_ICON_NAME, type IconName } from '../icons';
-import { toggleScreen, useGameStore, type Screen } from '../store';
+import { copyReport } from '../report';
+import { pushNotice, toggleScreen, useGameStore, type Screen } from '../store';
 import { WEATHER_LABEL, stoppedText } from '../weather';
 
 const SPEEDS: { speed: Speed; label: ReactNode; title: string }[] = [
@@ -51,6 +56,38 @@ const SCREENS: { screen: Screen; label: string; icon: IconName; title: string }[
   },
   { screen: 'finance', label: 'Keuangan', icon: 'chart', title: 'Pemasukan dan biaya' },
 ];
+
+/** Room between the bar and what sits below it, px. */
+const BELOW_BAR_PX = 8;
+
+/** Sets the CSS --top (theme.css) to just below the bar, and keeps it there as the bar resizes. */
+function useBarBottom(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const set = () => {
+      root.style.setProperty(
+        '--top',
+        `${Math.ceil(el.getBoundingClientRect().bottom) + BELOW_BAR_PX}px`,
+      );
+    };
+    set();
+    const observer = new ResizeObserver(set);
+    observer.observe(el);
+    window.addEventListener('resize', set);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', set);
+      root.style.removeProperty('--top'); // back to the theme's value
+    };
+  }, [ref]);
+}
+
+async function report(): Promise<void> {
+  const r = await copyReport();
+  pushNotice({ tone: r.ok ? 'info' : 'warning', title: 'Laporkan masalah', text: r.text });
+}
 
 function setSpeed(speed: Speed): void {
   void sendCommand({ type: 'setSpeed', speed });
@@ -139,7 +176,8 @@ function Weather() {
       tone={stops ? 'warning' : undefined}
       title={title}
     >
-      {WEATHER_LABEL[weather.state]} · {weather.windMs} m/s
+      {/* The icon tells the weather (its name is in the tooltip): room for one line. */}
+      {weather.windMs} m/s
     </Stat>
   );
 }
@@ -187,7 +225,9 @@ export function TopBar() {
   const offers = useGameStore((s) => s.contracts.offers.length);
   const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
   const guideOpen = useGameStore((s) => s.guideOpen);
+  const barRef = useRef<HTMLElement>(null);
   useHudKeys();
+  useBarBottom(barRef);
 
   const date = startDate ? gameTimeToDate(gameTime, startDate) : null;
   const revokeDate =
@@ -203,7 +243,7 @@ export function TopBar() {
   };
 
   return (
-    <header className="topbar">
+    <header className="topbar" ref={barRef}>
       <div className="topbar-group">
         <div className="topbar-time" title="Tanggal dan jam game">
           <span>{date ? formatGameDate(date) : '…'}</span>
@@ -242,9 +282,9 @@ export function TopBar() {
           <Stat
             icon="alert"
             tone="warning"
-            title="Dermaga, container yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta."
+            title={`${pathWarnings} tempat tanpa jalan: dermaga, container yard, atau gate yang belum tersambung jalan. Lokasinya ditandai di peta.`}
           >
-            {pathWarnings} tanpa jalan
+            {pathWarnings}
           </Stat>
         )}
       </div>
@@ -259,11 +299,12 @@ export function TopBar() {
                 type="button"
                 className="hud-button"
                 aria-pressed={screen === s.screen}
-                title={s.title}
+                aria-label={s.label}
+                title={`${s.label}: ${s.title}`}
                 onClick={() => toggleScreen(s.screen)}
               >
                 <Icon name={s.icon} />
-                {s.label}
+                <span className="hud-label">{s.label}</span>
                 {badge && badge.count > 0 && (
                   <span className="badge" title={badge.title}>
                     {badge.count}
@@ -284,26 +325,37 @@ export function TopBar() {
             <Icon name="info" />
           </button>
         )}
+        <button
+          type="button"
+          className="hud-button"
+          aria-label="Laporkan masalah"
+          title="Laporkan masalah: salin info game (versi, peta, tanggal, browser, ukuran layar) ke clipboard. Tidak ada yang dikirim."
+          onClick={() => void report()}
+        >
+          <Icon name="flag" />
+        </button>
         <span className="topbar-divider" />
         <button
           type="button"
           className="hud-button"
           disabled={fileBusy || !startDate}
-          title="Simpan game ke file di komputer (nama berisi lokasi dan tanggal game)"
+          aria-label="Save"
+          title="Save: simpan game ke file di komputer (nama berisi lokasi dan tanggal game)"
           onClick={() => void saveToFile()}
         >
           <Icon name="download" />
-          Save
+          <span className="hud-label">Save</span>
         </button>
         <button
           type="button"
           className="hud-button"
           disabled={fileBusy}
-          title="Buka file save dari komputer dan lanjutkan game dari situ"
+          aria-label="Load"
+          title="Load: buka file save dari komputer dan lanjutkan game dari situ"
           onClick={() => void loadFromFileWithNotice()}
         >
           <Icon name="upload" />
-          Load
+          <span className="hud-label">Load</span>
         </button>
         <button
           type="button"

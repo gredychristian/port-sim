@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -29,6 +30,18 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
   version: string;
 };
 
+// The commit the game was built from (short hash), for bug reports (ui/report.ts).
+// 'dev' when git is not there.
+function buildId(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return 'dev';
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command, isPreview }) => ({
   // GitHub Pages serves the game at https://gredychristian.github.io/port-sim/,
@@ -40,6 +53,7 @@ export default defineConfig(({ command, isPreview }) => ({
   // Replaced with the text at build time, also inside the worker and in tests.
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_BUILD__: JSON.stringify(buildId()),
   },
   // Files in assets/ are served as-is: assets/models/hmc.glb -> /models/hmc.glb
   publicDir: 'assets',

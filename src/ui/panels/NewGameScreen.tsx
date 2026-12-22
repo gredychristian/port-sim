@@ -1,6 +1,7 @@
 // New game screen (GDD 2.4, Task 23): pick the site and the mode, then
 // start; or continue a game from a save file (Task 27, ../saveLoad.ts), or
 // from the browser's autosave (GDD 8.3.3, ../autosave.ts) when there is one.
+// "Laporkan masalah" copies the facts of a bug report (GDD 7.3.8, ../report.ts).
 // Shown when the page opens (not in the perf test, ?perf=1) and after a
 // lost Career game. Starting asks the sim for a new world: the old one,
 // if any, is replaced.
@@ -13,32 +14,10 @@ import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/ti
 import type { GameMode } from '../../shared/types';
 import { Icon } from '../icons';
 import { continueAutosave } from '../autosave';
+import { copyReport, type ReportResult } from '../report';
+import { SITES, siteName } from '../sites';
 import { loadFromFile } from '../saveLoad';
 import { useGameStore } from '../store';
-
-interface Site {
-  id: string; // map preset id (src/data/maps/<id>.json)
-  name: string;
-  about: string;
-  ready: boolean; // false: its map preset is not built yet
-}
-
-// The UI cannot read src/data/: the sites are listed here. A site needs
-// its map preset (npm run geo:build, tools/geo) before it can be played.
-const SITES: Site[] = [
-  {
-    id: 'surabaya',
-    name: 'Surabaya',
-    about: 'Pesisir Selat Madura dekat Tanjung Perak. Pantai landai, lahan datar yang luas.',
-    ready: true,
-  },
-  {
-    id: 'batam',
-    name: 'Batam',
-    about: 'Pesisir utara Pulau Batam, menghadap Selat Singapura. Lahan berbukit dekat pantai.',
-    ready: true,
-  },
-];
 
 const MODES: { mode: GameMode; name: string; about: string }[] = [
   {
@@ -88,7 +67,7 @@ function HowToPlay() {
 
 /** Site and game date of an autosave, e.g. "Surabaya, 12 Mar 2027 08:00". */
 function autosaveLabel(info: AutosaveInfo): string {
-  const site = SITES.find((s) => s.id === info.mapId)?.name ?? info.mapId;
+  const site = siteName(info.mapId);
   const date = gameTimeToDate(info.gameTime, info.startDate);
   return `${site}, ${formatGameDate(date)} ${formatGameClock(date)}`;
 }
@@ -103,6 +82,7 @@ export function NewGameScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const fileBusy = useGameStore((s) => s.fileBusy);
   const [autosaved, setAutosaved] = useState<AutosaveInfo | null>(null);
+  const [reported, setReported] = useState<ReportResult | null>(null);
   useEffect(() => {
     if (!open || perf) return;
     let live = true;
@@ -226,6 +206,26 @@ export function NewGameScreen() {
           {loadError && (
             <div className="text-danger screen-load-error" role="alert">
               {loadError}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="screen-report"
+            title="Salin info game dan browser ke clipboard untuk laporan. Tidak ada yang dikirim."
+            onClick={() => void copyReport().then(setReported)}
+          >
+            <Icon name="flag" />
+            Laporkan masalah
+          </button>
+          {reported && (
+            <div
+              className={
+                reported.ok ? 'muted screen-report-note' : 'text-danger screen-report-note'
+              }
+              role="status"
+            >
+              {reported.text}
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 // Bottom bar of the design mode (GDD 7.3.5): the build tools by
 // category. The chosen tool's options and the plan are in the panel on the
-// left (DesignPanel.tsx).
+// left (DesignPanel.tsx). The test box (group Uji) is a developer tool: only
+// on the dev server (npm run dev), like the dev panel (App.tsx).
 import { setPlanTool } from '../design';
 import { Icon, type IconName } from '../icons';
 import { useGameStore, type PlanTool } from '../store';
@@ -65,24 +66,28 @@ const GROUPS: { label: string; tools: ToolButton[] }[] = [
       },
     ],
   },
-  {
-    label: 'Uji',
-    tools: [
-      {
-        tool: 'testBox',
-        label: 'Kotak uji',
-        icon: 'box',
-        title: 'Kotak untuk mencoba alur rencana',
-      },
-    ],
-  },
 ];
+
+const DEV_GROUP = {
+  label: 'Uji',
+  tools: [
+    {
+      tool: 'testBox',
+      label: 'Kotak uji',
+      icon: 'box',
+      title: 'Kotak untuk mencoba alur rencana (hanya di npm run dev)',
+    },
+  ],
+} satisfies { label: string; tools: ToolButton[] };
+
+/** The groups shown: the test box only on the dev server, not in the build for players. */
+const SHOWN = import.meta.env.DEV ? [...GROUPS, DEV_GROUP] : GROUPS;
 
 export function DesignToolbar() {
   const tool = useGameStore((s) => s.planTool);
   return (
     <nav className="toolbar" aria-label="Alat desain">
-      {GROUPS.map((g) => (
+      {SHOWN.map((g) => (
         <div key={g.label} className="toolbar-group" role="group" aria-label={g.label}>
           <span className="toolbar-label">{g.label}</span>
           <div className="toolbar-tools">

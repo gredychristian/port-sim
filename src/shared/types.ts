@@ -1693,6 +1693,11 @@ export interface MapPreset {
   terrain: { size: number; heightsDm: string };
   /** From inland near the map center to the map edge: outside trucks come in on it. */
   accessRoad: { points: MapPoint[]; widthM: number };
+  /**
+   * Where the camera of a new game looks (since preset version 3): land by
+   * the coast, with the sea and the access road in view (GDD 7.2.4).
+   */
+  startView: MapPoint;
   attribution: string[]; // shown on screen
 }
 
@@ -1707,5 +1712,7 @@ export interface GameMap {
   sizeM: number;
   terrain: Heightmap;
   roads: MapRoad[]; // the access road
+  /** Where the camera of a new game looks (MapPreset.startView); none: a test map (its middle). */
+  startView?: Vec2;
   attribution: string[];
 }

@@ -22,10 +22,16 @@ export interface PresetConfig {
   lat: number;
   lon: number;
   seed: number;
+  /**
+   * Where the camera of a new game looks (world meters, x and z): land by
+   * the coast, with the sea and the access road in view. Picked by hand
+   * from a look at the cut map; src/sim/maps.test.ts checks it.
+   */
+  startView: MapPoint;
 }
 
-/** Version of the preset files (src/data/maps/*.json). */
-export const PRESET_VERSION = 2;
+/** Version of the preset files (src/data/maps/*.json). 3: startView. */
+export const PRESET_VERSION = 3;
 
 /** Coastline from OSM (tools/geo/osm.ts), heights from ETOPO (the coarse map). */
 export const ATTRIBUTION = [
@@ -190,6 +196,7 @@ export function presetJson(cfg: PresetConfig, hm: Heightmap, road: MapPoint[]): 
     seed: cfg.seed,
     terrain: { size: hm.size, heightsDm: encodeHeights(hm) },
     accessRoad: { points: road, widthM: ACCESS_ROAD_WIDTH_M },
+    startView: cfg.startView,
     attribution: ATTRIBUTION,
   };
 }

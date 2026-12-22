@@ -17,6 +17,7 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { MAP_BOUNDS } from '../shared/geometry';
 import type { Vec2 } from '../shared/types';
 import { ClickTracker } from './clickDrag';
+import { START_DISTANCE_M } from './startView';
 import { SmoothZoom, wheelToZoom } from './wheelZoom';
 
 const MIN_DISTANCE_M = 20; // closest zoom: about one container
@@ -26,14 +27,13 @@ const MIN_CAMERA_Y_M = 5; // stay this far above the ground (and the sea)
 const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
 const ROTATE_SPEED = Math.PI / 2; // keyboard rotate, radians per real second
 
-// Start view: looking north over the temporary shoreline (land strip is the
-// southern 2.5 km of the map), so land, sea, and a strip of sky show.
-// Tilt is measured from straight down. With a 50 degree field of view the
-// sky only shows above about 65 degrees: at 55 the far map edge stays at
-// the top of the screen.
-const START_SHORE_Z = MAP_BOUNDS.maxZ - 2500;
-const START_DISTANCE_M = 3000;
-const START_TILT = THREE.MathUtils.degToRad(65);
+// Start view (GDD 7.2.4): looking north at a ground point (setView; where,
+// startView.ts), so the land in front and the sea beyond show. Tilt is
+// measured from straight down. With a 50 degree field of view the sky only
+// shows above about 65 degrees: at 60 the far map edge stays near the top
+// of the screen, and the ground 1.5 km in front of the point (toward the
+// camera) is still on screen at 3 km.
+const START_TILT = THREE.MathUtils.degToRad(60);
 
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], // [right, forward]
@@ -50,6 +50,8 @@ export interface CameraControls {
   getView(): { target: Vec2; distance: number };
   /** Slides the camera (same angle and distance) so it looks at this ground point. */
   lookAtGround(p: Vec2): void;
+  /** Looks north at this ground point from this distance, at the start tilt (a new world). */
+  setView(p: Vec2, distanceM: number): void;
   /** Height of the ground at a point (the terrain), so the camera never goes into a hill. */
   setGroundHeight(heightAt: (x: number, z: number) => number): void;
   dispose(): void;
@@ -82,17 +84,19 @@ export function createCameraControls(
     RIGHT: null, // right click = deselect (below)
   };
 
-  // Camera south of the target (+z), looking north at the shoreline.
-  controls.target.set((MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2, 0, START_SHORE_Z);
-  camera.position
-    .copy(controls.target)
-    .add(
-      new THREE.Vector3(
-        0,
-        START_DISTANCE_M * Math.cos(START_TILT),
-        START_DISTANCE_M * Math.sin(START_TILT),
-      ),
-    );
+  /** Camera south of the target (+z), looking north at it. */
+  const placeView = (p: Vec2, distanceM: number) => {
+    const d = THREE.MathUtils.clamp(distanceM, MIN_DISTANCE_M, MAX_DISTANCE_M);
+    controls.target.set(p.x, 0, p.z);
+    camera.position
+      .copy(controls.target)
+      .add(new THREE.Vector3(0, d * Math.cos(START_TILT), d * Math.sin(START_TILT)));
+  };
+  // Until a world comes in (renderer.ts sets its start view): the map's middle.
+  placeView(
+    { x: (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2, z: (MAP_BOUNDS.minZ + MAP_BOUNDS.maxZ) / 2 },
+    START_DISTANCE_M,
+  );
   controls.update();
 
   let enabled = true;
@@ -282,6 +286,12 @@ export function createCameraControls(
       camera.position.x += p.x - t.x;
       camera.position.z += p.z - t.z;
       t.set(p.x, 0, p.z);
+      keepInside();
+      controls.update();
+    },
+    setView(p, distanceM) {
+      zoom.clear();
+      placeView(p, distanceM);
       keepInside();
       controls.update();
     },

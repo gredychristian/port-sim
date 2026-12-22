@@ -40,7 +40,7 @@ describe('gameMapOf', () => {
   it('decodes the heightmap and turns the access road into the map road', () => {
     const terrain = flatHeightmap(3, 4, 15000);
     const preset: MapPreset = {
-      version: 2,
+      version: 3,
       id: 'uji',
       name: 'Uji',
       sizeM: 15000,
@@ -54,11 +54,13 @@ describe('gameMapOf', () => {
         ],
         widthM: 10,
       },
+      startView: [120, -300],
       attribution: ['Natural Earth'],
     };
     const map = gameMapOf(preset);
     expect([...map.terrain.heights]).toEqual(new Array(16).fill(3));
     expect(map.roads).toEqual([{ points: preset.accessRoad.points, width: 10 }]);
+    expect(map.startView).toEqual({ x: 120, z: -300 });
     // Each game gets its own terrain: flattening one never changes the preset.
     expect(gameMapOf(preset).terrain).not.toBe(map.terrain);
   });

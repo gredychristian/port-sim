@@ -34,7 +34,8 @@ export type IconName =
   | 'parking'
   | 'box'
   | 'download'
-  | 'upload';
+  | 'upload'
+  | 'flag';
 
 /** Path data per icon (SVG "d" strings, 24 x 24 box). */
 const PATHS: Record<IconName, string[]> = {
@@ -84,6 +85,7 @@ const PATHS: Record<IconName, string[]> = {
   box: ['M4 6h16v13H4z', 'M4 10h16'],
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M4 19h16'],
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M4 19h16'],
+  flag: ['M5 21V4', 'M5 4h12l-2.5 4 2.5 4H5'],
 };
 
 /** The weather icon of each weather state. */

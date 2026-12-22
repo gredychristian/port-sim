@@ -60,6 +60,24 @@ for (const preset of MAP_PRESETS.values())
       expect(h.some((v) => v === GROUND_M)).toBe(true);
     });
 
+    it('starts the camera on land by the coast, with the sea and the access road near (GDD 7.2.4)', () => {
+      const [x, z] = preset.startView;
+      expect(inside(preset.startView)).toBe(true);
+      expect(isOnLand(map, { x, z })).toBe(true);
+      // Sea within 1 km: the coast is on screen at the start distance (3 km).
+      let sea = Infinity;
+      for (let dx = -1500; dx <= 1500; dx += 25) {
+        for (let dz = -1500; dz <= 1500; dz += 25) {
+          if (!isOnLand(map, { x: x + dx, z: z + dz })) sea = Math.min(sea, Math.hypot(dx, dz));
+        }
+      }
+      expect(sea).toBeGreaterThan(50); // not on the waterline itself
+      expect(sea).toBeLessThan(1000);
+      // The inland end of the access road (where the terminal joins the city road) within 1.5 km.
+      const [rx, rz] = preset.accessRoad.points[0]!;
+      expect(Math.hypot(rx - x, rz - z)).toBeLessThan(1500);
+    });
+
     it('names OpenStreetMap (the coastline) and NOAA ETOPO (the heights) in the attribution', () => {
       const text = preset.attribution.join(' ');
       expect(text).toContain('OpenStreetMap');

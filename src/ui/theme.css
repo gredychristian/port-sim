@@ -28,7 +28,7 @@
   --text: 13px;
   --text-lg: 15px;
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --top: 60px; /* below the top bar */
+  --top: 60px; /* below the top bar: TopBar.tsx sets it to the bar's measured bottom */
   --inspector-w: 280px;
 }
 
@@ -284,10 +284,10 @@ h3 {
   right: 8px;
   z-index: 30;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* one line, also at 1366 x 768 (GDD 7.3.4.1) */
   align-items: center;
   justify-content: space-between;
-  gap: 6px 16px;
+  gap: 16px;
   padding: 6px 8px 6px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -322,6 +322,12 @@ h3 {
 
 .topbar-stats {
   gap: 4px;
+  min-width: 0; /* the one group that may give way: the bar never wraps */
+  overflow: hidden;
+}
+
+.topbar > .topbar-group:not(.topbar-stats) {
+  flex: none;
 }
 
 #root .topbar-stat {
@@ -406,6 +412,26 @@ h3 {
   background: var(--fg);
   border-color: var(--fg);
   color: #fff;
+}
+
+/* Narrower than 1500 px (a 1366 x 768 laptop): the menu shows icons only,
+   with the label as tooltip, so the bar stays on one line. */
+@media (max-width: 1499px) {
+  .topbar {
+    gap: 10px;
+  }
+
+  .topbar-group {
+    gap: 8px;
+  }
+
+  .topbar .hud-label {
+    display: none;
+  }
+
+  #root .topbar-menu .hud-button {
+    padding: 4px 8px;
+  }
 }
 
 /* ---- Warnings under the top bar: reputation and weather (ui/hud/*Alert.tsx) ---- */
@@ -1281,4 +1307,18 @@ kbd {
   background: var(--danger-soft);
   font-size: var(--text-sm);
   pointer-events: auto;
+}
+
+/* "Laporkan masalah" on the new game screen (ui/report.ts): quiet, under the choices. */
+#root .screen-report {
+  margin-top: 14px;
+  border-color: transparent;
+  background: none;
+  color: var(--fg-muted);
+}
+
+.screen-report-note {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  line-height: 1.45;
 }
