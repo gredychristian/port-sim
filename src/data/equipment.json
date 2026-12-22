@@ -1,5 +1,5 @@
 {
-  "version": 9,
+  "version": 10,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -8,7 +8,7 @@
       "model": "LHM 420",
       "refModel": "Liebherr LHM 420",
       "lifeYears": 25,
-      "delivery": { "by": "sea", "leadDays": 2, "batch": 1 },
+      "delivery": { "by": "sea", "leadDays": 2, "batch": 4 },
       "specs": { "movesPerHour": 25, "outreachM": 48, "maxLiftT": 124, "maxSpeedKmh": 5 },
       "footprint": { "lengthM": 18, "widthM": 14 },
       "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
@@ -51,7 +51,7 @@
       "model": "RTG 6+1",
       "refModel": "Konecranes RTG (6+1 rows, 1-over-5)",
       "lifeYears": 20,
-      "delivery": { "by": "sea", "leadDays": 2, "batch": 2 },
+      "delivery": { "by": "sea", "leadDays": 2, "batch": 6 },
       "specs": {
         "movesPerHour": 22,
         "maxLiftT": 40,

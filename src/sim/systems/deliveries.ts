@@ -10,9 +10,14 @@
 //   the map edge and sails to the anchorage. It needs no tugboat and has
 //   no wait limit: as soon as a quay has a free stretch for it
 //   (chooseBerth, as for a tugboat dispatch), it sails in on its own and
-//   berths. Every deliveries.unloadPerUnitH one unit is put on the quay
-//   (idle, not posted yet). Empty, it pulls off sideways and sails out
-//   (systems/ships.ts once it is clear of the quay);
+//   berths. A carrier brings up to delivery.batch units (6 RTGs, 4 HMCs);
+//   a smaller order comes all the same. Every deliveries.unloadPerUnitH
+//   (ShipCargo.nextAt) one unit is put on the quay (idle, not posted yet),
+//   parked off the truck and HMC lanes, clear of the other units
+//   (sim/quayParking.ts). With no room on the quay it waits on board, and
+//   the ship panel says why (cargoHeld); it comes off once there is room.
+//   Empty, it pulls off sideways and sails out (systems/ships.ts once it is
+//   clear of the quay);
 // - self: a tugboat sails in from the map edge to its base (systems/tugs.ts).
 // An order is done, and goes, when all its units are on their way.
 //
@@ -40,7 +45,8 @@ import { CARRIER_CLASS, NO_SEA, routeOut, spawnShip } from './ships';
 import { chooseBerth, quayFrame, quayOf, sailLeg, sendTug, towInRoute } from './tugs';
 import { seaOf } from '../sea';
 import { towsStopped } from './weather';
-import { freeSpot } from './units';
+import { quayParkSpot } from '../quayParking';
+import { alongOf } from '../rail';
 
 const rules: RulesData = rulesJson;
 
@@ -49,6 +55,13 @@ const BATCH_GAP_S = rules.deliveries.batchGapH * SECONDS_PER_HOUR;
 export const UNLOAD_S = rules.deliveries.unloadPerUnitH * SECONDS_PER_HOUR;
 
 const add = (p: Vec2, d: Vec2, k: number): Vec2 => ({ x: p.x + d.x * k, z: p.z + d.z * k });
+
+/** gameTime the next unit may come off a berthed carrier (an old save: from its berthing). */
+export function nextUnloadAt(ship: Ship): number | null {
+  const cargo = ship.cargo;
+  if (!cargo || ship.state !== 'berthed' || cargo.count === 0) return null;
+  return cargo.nextAt ?? (ship.berthedSince ?? 0) + (cargo.unloaded + 1) * UNLOAD_S;
+}
 
 /** Lead time of an item, whole game seconds. */
 export function leadS(item: EquipmentItem): number {
@@ -137,30 +150,59 @@ function tryBerth(w: World, ship: Ship): void {
   delete ship.anchorSpot; // the spot is free for the next ship
 }
 
-/** One unit off the carrier, onto the quay next to it. */
-function unloadOne(w: World, ship: Ship): void {
+/** The next unit on board, not in the world yet (its name and id are given when it comes off). */
+function nextUnit(ship: Ship): Unit {
   const cargo = ship.cargo!;
-  const quay = quayOf(w, ship.berthId);
-  if (!quay || !w.map) return;
-  // The quay's middle line, abreast of the carrier's middle.
-  const { out } = quayFrame(quay, w.map);
-  const back = CARRIER_CLASS.beamM / 2 + rules.ships.berthGapM + quay.widthM / 2;
-  const unit: Unit = {
-    id: w.nextId++,
+  return {
+    id: 0,
     equipmentId: cargo.equipmentId,
-    ...newUnitName(w, cargo.equipmentId),
+    kind: equipmentItem(cargo.equipmentId)?.kind ?? 'rtg',
+    name: '',
     state: 'idle',
-    pos: { x: 0, z: 0 },
-    heading: quay.rotation,
+    pos: { ...ship.pos },
+    heading: ship.heading,
     condition: 1,
     hoursUsed: 0,
     boughtAt: cargo.boughtAt,
   };
-  unit.pos = freeSpot(w, unit, quay, add(ship.pos, out, -back));
+}
+
+/** Where the next unit of a berthed carrier would park on its quay now, or null. */
+function parkSpotFor(w: World, ship: Ship) {
+  const quay = quayOf(w, ship.berthId);
+  if (!quay || !w.map) return null;
+  return quayParkSpot(w, quay, nextUnit(ship), alongOf(quay, ship.pos));
+}
+
+/**
+ * Why the next unit of a berthed carrier, due now, cannot come off (no room
+ * on the quay, the ship panel); null when nothing holds it.
+ */
+export function cargoHeld(w: World, ship: Ship): string | null {
+  const due = nextUnloadAt(ship);
+  if (due === null || w.gameTime < due || parkSpotFor(w, ship)) return null;
+  const name = quayOf(w, ship.berthId)?.name ?? 'dermaga';
+  return `Tidak ada tempat parkir di ${name} di luar jalur truk dan HMC. Tugaskan alat yang sudah turun agar dermaga lega.`;
+}
+
+/** One unit off the carrier, parked on the quay (sim/quayParking.ts). False when there is no room. */
+function unloadOne(w: World, ship: Ship): boolean {
+  const cargo = ship.cargo!;
+  const spot = parkSpotFor(w, ship);
+  if (!spot) return false;
+  const unit: Unit = {
+    ...nextUnit(ship),
+    id: w.nextId++,
+    ...newUnitName(w, cargo.equipmentId),
+    pos: spot.pos,
+    heading: spot.heading,
+  };
   w.units.push(unit);
   cargo.count--;
   cargo.unloaded++;
+  cargo.nextAt = w.gameTime + UNLOAD_S;
   w.events.push({ type: 'equipmentDelivered', unitId: unit.id });
+  return true;
 }
 
 /** The empty carrier pulls off sideways, out from the quay front. */
@@ -184,14 +226,22 @@ function stepCarrier(w: World, ship: Ship, dt: number): void {
       if (ship.route.length === 0) {
         ship.state = 'berthed';
         ship.berthedSince = w.gameTime;
+        ship.cargo!.nextAt = w.gameTime + UNLOAD_S;
         w.events.push({ type: 'shipBerthed', shipId: ship.id });
       }
       break;
     case 'berthed': {
       const cargo = ship.cargo!;
-      const next = (ship.berthedSince ?? w.gameTime) + (cargo.unloaded + 1) * UNLOAD_S;
-      if (cargo.count > 0 && w.gameTime >= next) unloadOne(w, ship);
-      if (cargo.count === 0) leaveBerth(w, ship);
+      const due = nextUnloadAt(ship);
+      // Held for room on the quay: looked at again every jobs.retryS (finding a spot is not free).
+      const late = due !== null && w.gameTime > due;
+      if (due !== null && w.gameTime >= due && (!late || w.gameTime % rules.jobs.retryS === 0)) {
+        unloadOne(w, ship);
+      }
+      if (cargo.count === 0) {
+        delete cargo.nextAt;
+        leaveBerth(w, ship);
+      }
       break;
     }
     case 'departing':

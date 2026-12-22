@@ -148,7 +148,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 3. Merek memakai nama plesetan yang lucu, tetapi tiap alat merujuk ke model asli sebagai acuan bentuk dan spesifikasi.
 4. Pengadaan alat: alat yang dibeli tidak langsung muncul, tetapi dikirim dengan waktu tunggu.
    1. Alat kecil (truk, reach stacker, forklift): datang lewat darat dari dealer, beberapa unit sekaligus, masuk lewat gate.
-   2. Alat besar (HMC, RTG, STS): datang lewat laut dengan kapal pengangkut, sandar di dermaga, lalu dibongkar. Butuh dermaga kosong. Satu kapal membawa beberapa alat sejenis sekaligus: RTG 5 sampai 7 unit, HMC atau STS 4 sampai 5 unit. Pesanan yang lebih kecil tetap dikirim. Alat terlihat dengan bentuk aslinya di atas kapal, bukan kotak abu-abu, lalu diturunkan satu per satu ke dermaga.
+   2. Alat besar (HMC, RTG, STS): datang lewat laut dengan kapal pengangkut, sandar di dermaga, lalu dibongkar. Butuh dermaga kosong. Satu kapal membawa beberapa alat sejenis sekaligus: RTG 5 sampai 7 unit, HMC atau STS 4 sampai 5 unit. Pesanan yang lebih kecil tetap dikirim. Alat terlihat dengan bentuk aslinya di atas kapal, bukan kotak abu-abu, lalu diturunkan satu per satu ke dermaga, satu alat tiap 1 jam game. Alat yang turun parkir di dermaga di luar jalur truk dan HMC tanpa menumpuk alat lain. Bila tidak ada tempat, alat menunggu di kapal dan panel kapal menyebut alasannya. Panel kapal menampilkan sisa alat dan waktu sampai alat berikutnya turun. Alat yang belum ditugaskan muncul di kartu alur kanan bawah.
    3. Tugboat: datang lewat laut dengan tenaga sendiri.
 
 ### 3.6 Lalu lintas dan pathfinding

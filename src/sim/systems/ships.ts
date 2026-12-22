@@ -280,6 +280,8 @@ export interface ShipWork {
   exports: ReadonlyMap<number, number>;
   /** Why a berthed ship's work, or the fetching of a ship at anchor, is held (ShipView.workHeld). */
   held(ship: Ship): string | null;
+  /** A carrier: when its next unit comes off, and why it cannot now (systems/deliveries.ts). */
+  cargo(ship: Ship): { nextAt: number | null; held: string | null };
 }
 
 /** KPI of a ship's visit so far (GDD 5.4), or null before it berthed. */
@@ -329,7 +331,14 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
       stalled:
         hasWork(s) &&
         w.gameTime - (s.tally?.movedAt ?? s.berthedSince ?? w.gameTime) >= rules.jobs.stalledAfterS,
-      cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
+      cargo: s.cargo
+        ? {
+            equipmentId: s.cargo.equipmentId,
+            count: s.cargo.count,
+            total: s.cargo.count + s.cargo.unloaded,
+            ...work.cargo(s),
+          }
+        : null,
       kpi,
       berthS: s.berthedSince !== undefined ? w.gameTime - s.berthedSince : (kpi?.berthS ?? null),
       contractId: s.contractId,

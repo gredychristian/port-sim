@@ -314,6 +314,8 @@ export interface ShipCargo {
   count: number; // units still on board
   unloaded: number; // units put on the quay so far
   boughtAt: number; // gameTime of the order, for the units
+  /** Berthed: gameTime the next unit may come off (it waits longer while the quay has no room). */
+  nextAt?: number;
 }
 
 export type EquipmentKind = 'hmc' | 'rtg' | 'reachStacker' | 'terminalTruck' | 'tug';
@@ -1028,6 +1030,8 @@ export interface QuayRules {
   minWidthM: number; // narrowest quay that may be built (at least all the lanes)
   turnRadiusM: number; // trucks turn from the truck lanes into the return lane (and back) on this radius
   turnMarginM: number; // between a turn and the quay's end
+  /** Room kept around equipment parked on a quay (unloaded from a carrier), meters. */
+  parkGapM: number;
 }
 
 /** Vehicles on the road graph (GDD 3.6, rules.json traffic). */

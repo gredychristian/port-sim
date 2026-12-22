@@ -6,7 +6,8 @@
 // one does, the panel says why (ShipView.workHeld: no tugboat, all busy,
 // no free quay, wind). At the quay, workHeld says what the work waits for.
 // A carrier bringing bought equipment needs no tugboat: the panel shows
-// what it still has on board instead. From berthing on, the panel shows
+// what it still has on board instead, when the next unit comes off, and
+// why it waits when the quay has no room to park it. From berthing on, the panel shows
 // "Durasi sandar" right under the status (carriers too, GDD 7.3.6) and the
 // KPI of the visit (GDD 5.4): moves, moves per hour per crane.
 // A ship of a contract shows its SLA limits (GDD 5.3) and how close it is to them.
@@ -85,9 +86,15 @@ export function ShipPanel() {
             <dt>Muatan</dt>
             <dd>
               {ship.cargo.count > 0
-                ? `${ship.cargo.count} × ${cargoItem ? itemName(cargoItem) : ship.cargo.equipmentId}`
+                ? `${ship.cargo.count} dari ${ship.cargo.total} × ${cargoItem ? itemName(cargoItem) : ship.cargo.equipmentId}`
                 : 'Kosong'}
             </dd>
+            {ship.cargo.nextAt !== null && ship.cargo.held === null && (
+              <>
+                <dt>Alat berikutnya</dt>
+                <dd>turun dalam {formatDuration(Math.max(0, ship.cargo.nextAt - gameTime))}</dd>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -212,6 +219,7 @@ export function ShipPanel() {
             </>
           )}
       </dl>
+      {ship.cargo?.held && <div className="text-warning">{ship.cargo.held}</div>}
       {ship.workHeld && (
         <div className="text-warning">
           {ship.state === 'anchored' ? `Belum dijemput: ${ship.workHeld}` : ship.workHeld}

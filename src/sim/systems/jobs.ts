@@ -144,6 +144,7 @@ import {
   quayRail,
   shipBayPoint,
 } from './cranes';
+import { cargoHeld, nextUnloadAt } from './deliveries';
 import { dealerEntry } from './gate';
 import { isDown, takesWork } from './maintenance';
 import type { ShipWork } from './ships';
@@ -1187,6 +1188,7 @@ export function shipWork(w: World): ShipWork {
     load,
     exports,
     held: (ship) => (ship.state === 'anchored' ? fetchHeld(w, ship) : workHeld(w, ship)),
+    cargo: (ship) => ({ nextAt: nextUnloadAt(ship), held: cargoHeld(w, ship) }),
   };
 }
 

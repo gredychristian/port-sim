@@ -3,7 +3,7 @@
 // sends (structures, path warnings, fleet, ships). No extra state in the
 // sim or in the save file. ui/hud/Notifications.tsx shows the list as a
 // warning card in the bottom-right corner while there is something to fix.
-// Below the missing parts: berthed ships whose work stalled (ShipView.stalled,
+// Then equipment that arrived but is not posted yet. Below them: berthed ships whose work stalled (ShipView.stalled,
 // with what it waits for), and broken equipment until it is repaired.
 import type { FleetView, PathWarning, ShipView } from '../shared/protocol';
 import type { PathProblemReason } from '../shared/roadGraph';
@@ -115,6 +115,11 @@ export function flowWarnings(s: FlowInput): FlowWarning[] {
       key: 'noTruck',
       text: 'Belum ada truk terminal: container tidak bisa dibawa antara dermaga dan CY.',
     });
+  }
+  // Equipment that arrived but has no post yet (tugboats need none).
+  for (const u of units) {
+    if (u.post !== null || u.kind === 'tug' || u.state !== 'idle') continue;
+    out.push({ key: `unposted-${u.id}`, text: `${u.name} belum ditugaskan.`, targetId: u.id });
   }
 
   for (const ship of s.ships) {

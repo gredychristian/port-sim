@@ -181,7 +181,7 @@ export interface ShipView {
    */
   stalled: boolean;
   /** A carrier bringing bought equipment: what is still on board. null = an ordinary ship. */
-  cargo: { equipmentId: string; count: number } | null;
+  cargo: ShipCargoView | null;
   /** KPI of this visit (GDD 5.4, sim/kpi.ts), from berthing on. null = not berthed yet. */
   kpi: ShipVisitKpi | null;
   /**
@@ -197,6 +197,17 @@ export interface ShipView {
   load: ShipLoadView;
   /** The hatch cover of each 40 ft bay from the bow (sim/hatches.ts); empty for a ship without holds. */
   hatches: HatchView[];
+}
+
+/** What a carrier brings (systems/deliveries.ts), for the ship panel and the units drawn on its deck. */
+export interface ShipCargoView {
+  equipmentId: string;
+  count: number; // units still on board
+  total: number; // units it came with (on board and unloaded)
+  /** Berthed: gameTime the next unit comes off, if the quay has room; null otherwise. */
+  nextAt: number | null;
+  /** The next unit is due but the quay has no room for it: why (null = nothing holds it). */
+  held: string | null;
 }
 
 /** What a ship carries now, for the ship panel. */

@@ -144,6 +144,8 @@ export interface MoverLayer {
   carryMatrix(id: number, out: THREE.Matrix4, heightM: number, alongM?: number): boolean;
   /** Sets out to the bottom middle of crane id's spreader, turned to its yaw. False if not drawn. */
   spreaderMatrix(id: number, out: THREE.Matrix4): boolean;
+  /** Where object id is in the latest snapshot (ground), or null when it is not there. */
+  positionOf(id: number): { x: number; z: number } | null;
 }
 
 /** A detailed HMC drawn for one crane. */
@@ -605,6 +607,15 @@ export function createMoverLayer(): MoverLayer {
         if (hit && (!best || hit.distance < best.distance)) best = hit;
       }
       return best?.id ?? null;
+    },
+
+    positionOf(id) {
+      const d = cur?.data;
+      if (!d) return null;
+      for (let o = 0; o < d.length; o += MOVER_STRIDE) {
+        if (d[o] === id) return { x: d[o + 2]!, z: d[o + 3]! };
+      }
+      return null;
     },
 
     spreaderMatrix(id, out) {

@@ -83,7 +83,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -116,7 +116,7 @@ export interface SaveData {
   weather: WeatherSave; // since version 14
   upgrades: Record<string, number>; // since version 15 (a list of ids); id -> level since 16
   structures: Structure[]; // since version 2; yard blocks since 3; roads and gates since 4; curved roads since 17; kind and name since 19
-  ships: Ship[]; // since version 5; kind since 19; hatches since 20 (cover stacks on the quay since 21); tally.movedAt since 25
+  ships: Ship[]; // since version 5; kind since 19; hatches since 20 (cover stacks on the quay since 21); tally.movedAt since 25; cargo.nextAt since 26
   units: Unit[]; // since version 6 (tugboats); any equipment with a post since 7; kind and name since 19; parkAt and movedAt since 24
   orders: EquipmentOrder[]; // since version 7
   containers: Container[]; // since version 8; a 20 ft container is never high cube since 25
@@ -878,6 +878,7 @@ function checkShip(v: unknown, field: string): Ship {
       unloaded: whole(c.unloaded, '.cargo.unloaded', 0),
       boughtAt: whole(c.boughtAt, '.cargo.boughtAt', 0),
     };
+    if (c.nextAt !== undefined) ship.cargo.nextAt = whole(c.nextAt, '.cargo.nextAt', 0);
   }
   if (v.tally !== undefined) {
     const t = isObject(v.tally) ? v.tally : bad('.tally');

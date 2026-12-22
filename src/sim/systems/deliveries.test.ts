@@ -10,7 +10,11 @@ import { PRICES } from '../prices';
 import { seaOf } from '../sea';
 import { QUAY, build, runTo, runUntil, seaWorld } from '../testing/terminal';
 import type { World } from '../world';
-import { UNLOAD_S, batchDueAt, buyEquipment, dueUnits, leadS } from './deliveries';
+import { UNLOAD_S, batchDueAt, buyEquipment, cargoHeld, dueUnits, leadS } from './deliveries';
+import { halfExtents, parkZone, quayLocal, quayParkSpot } from '../quayParking';
+import { loadWorld, saveWorld } from '../save/serialize';
+import { newUnitName } from '../naming';
+import type { Unit } from '../../shared/types';
 import { MAX_ANCHOR_WAIT_S, spawnShip } from './ships';
 import { dispatchTug, tugHome } from './tugs';
 
@@ -150,6 +154,124 @@ describe('by sea: a carrier', () => {
     expect(w.ships).toEqual([]);
     expect(order.sent).toBe(0);
     expect(w.orders).toEqual([order]);
+  });
+});
+
+describe('a carrier brings many units (GDD 3.5.4.2)', () => {
+  const RTG_BATCH = equipmentItem('rtg-6-1')!.delivery.batch;
+  const HMC_BATCH = equipmentItem('hmc-lhm-420')!.delivery.batch;
+
+  it('brings 6 RTGs on one carrier, 7 on two, 4 HMCs on one', () => {
+    expect(RTG_BATCH).toBe(6);
+    expect(HMC_BATCH).toBe(4);
+    const one = seaWorld();
+    buy(one, 'rtg-6-1', 6);
+    runTo(one, leadS(equipmentItem('rtg-6-1')!) + 1);
+    expect(one.ships.map((s) => s.cargo?.count)).toEqual([6]);
+
+    const two = seaWorld();
+    buy(two, 'rtg-6-1', 7);
+    runTo(two, leadS(equipmentItem('rtg-6-1')!) + GAP_S + 1);
+    expect(two.ships.map((s) => s.cargo?.count)).toEqual([6, 1]);
+    expect(two.orders).toEqual([]);
+  });
+
+  it('parks every unit on the quay off the truck and HMC lanes, none on another', () => {
+    const w = seaWorld();
+    const [quayId] = build(w, QUAY);
+    const quay = w.structures.find((x) => x.id === quayId)!;
+    if (quay.type !== 'quay') throw new Error('not a quay');
+    buy(w, 'rtg-6-1', 6);
+    buy(w, 'hmc-lhm-420', 2);
+    runUntil(w, () => w.units.length === 8, 600_000);
+    const zone = parkZone(quay);
+    const boxes = w.units.map((u) => ({ ...quayLocal(w, quay, u.pos), ...halfExtents(quay, u) }));
+    for (const b of boxes) {
+      // Inside the parking zone: past the cover row, before the return lane, on the straight part.
+      expect(b.f - b.hf).toBeGreaterThanOrEqual(zone.f0 - 1e-6);
+      expect(b.f + b.hf).toBeLessThanOrEqual(zone.f1 + 1e-6);
+      expect(Math.abs(b.u) + b.hu).toBeLessThanOrEqual(zone.halfU + 1e-6);
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const apart =
+          Math.abs(a.u - b.u) >= a.hu + b.hu + rules.quay.parkGapM - 1e-6 ||
+          Math.abs(a.f - b.f) >= a.hf + b.hf + rules.quay.parkGapM - 1e-6;
+        expect(apart, `${w.units[i]!.name} / ${w.units[j]!.name}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps a unit on board while the quay has no room, says why, and unloads it once there is', () => {
+    const w = seaWorld();
+    const [quayId] = build(w, QUAY);
+    const quay = w.structures.find((x) => x.id === quayId)!;
+    if (quay.type !== 'quay') throw new Error('not a quay');
+    // The parking zone full of RTGs already there.
+    const fillers: Unit[] = [];
+    for (;;) {
+      const u: Unit = {
+        id: w.nextId++,
+        equipmentId: 'rtg-6-1',
+        ...newUnitName(w, 'rtg-6-1'),
+        state: 'idle',
+        pos: { x: 0, z: 0 },
+        heading: 0,
+        condition: 1,
+        hoursUsed: 0,
+        boughtAt: 0,
+      };
+      const spot = quayParkSpot(w, quay, u, 0);
+      if (!spot) break;
+      u.pos = spot.pos;
+      u.heading = spot.heading;
+      w.units.push(u);
+      fillers.push(u);
+    }
+    expect(fillers.length).toBeGreaterThan(3);
+    buy(w, 'rtg-6-1', 1);
+    runUntil(w, () => carrier(w)?.state === 'berthed', 600_000);
+    const ship = carrier(w)!;
+    runTo(w, w.gameTime + UNLOAD_S + 60);
+    expect(ship.cargo!.count).toBe(1);
+    expect(cargoHeld(w, ship)).toMatch(/^Tidak ada tempat parkir di Dermaga/);
+    // Room again: the unit comes off (looked at again every jobs.retryS).
+    w.units = w.units.filter((u) => u !== fillers[0]);
+    runUntil(w, () => ship.cargo!.count === 0, rules.jobs.retryS + 1);
+    expect(cargoHeld(w, ship)).toBeNull();
+  });
+
+  it('saved in the middle of the unloading, the loaded game goes on the same', () => {
+    const w = seaWorld();
+    build(w, QUAY);
+    buy(w, 'rtg-6-1', 6);
+    runUntil(w, () => w.units.length === 2, 600_000);
+    runTo(w, w.gameTime + 600);
+    const saved = saveWorld(w, 'x');
+    const copy = loadWorld(saved);
+    expect(saveWorld(copy, 'x')).toBe(saved);
+    runTo(w, w.gameTime + 3 * HOUR);
+    runTo(copy, copy.gameTime + 3 * HOUR);
+    expect(w.units.length).toBe(5);
+    expect(saveWorld(copy, 'x')).toBe(saveWorld(w, 'x'));
+  });
+
+  it('loads a version 25 save: a berthed carrier goes on at the old 2 h pace', () => {
+    const w = seaWorld();
+    build(w, QUAY);
+    buy(w, 'rtg-6-1', 3);
+    runUntil(w, () => w.units.length === 1, 600_000);
+    const v25 = JSON.parse(saveWorld(w, 'x'));
+    v25.version = 25;
+    const raw = v25.ships.find((s: Ship) => s.cargo);
+    delete raw.cargo.nextAt;
+    const loaded = loadWorld(JSON.stringify(v25));
+    const ship = carrier(loaded)!;
+    expect(ship.cargo!.nextAt).toBe(ship.berthedSince! + 2 * 2 * HOUR);
+    const json = saveWorld(loaded, 'x');
+    expect(saveWorld(loadWorld(json), 'x')).toBe(json);
   });
 });
 

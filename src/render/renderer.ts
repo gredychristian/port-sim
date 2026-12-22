@@ -15,7 +15,7 @@ import {
   onPlanPreview,
   type PlanPreview,
 } from '../bridge/design';
-import { getSelectedId, onSelection, setSelectedId } from '../bridge/selection';
+import { getSelectedId, onFocus, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import { sampleHeight, type Heightmap } from '../shared/terrain/heightmap';
 import type { ContainerFlow, Vec2 } from '../shared/types';
@@ -113,7 +113,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     seaPoints = full.seaWarnings.map((w) => w.at);
     showWarnings();
     showPlan(getPlanPreview());
-    ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines);
+    ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines, full.equipment);
     ships.push(full.ships, performance.now());
     weather.setWeather(full.weather.state, full.weather.windMs);
     setSelectedId(null); // new world (start or load): old ids mean nothing
@@ -188,6 +188,11 @@ export function createRenderer(container: HTMLElement): Renderer {
     onDeselect: () => setSelectedId(null),
   });
   setGround = (hm) => controls.setGroundHeight(hm ? (x, z) => sampleHeight(hm, x, z) : () => 0);
+  // A notice click (a unit that just arrived): the camera slides to it.
+  const stopFocus = onFocus((id) => {
+    const at = movers.positionOf(id);
+    if (at) controls.lookAtGround(at);
+  });
   // FPS counter: on the dev server, and in a build with ?fps=1 (docs/perf-notes.md).
   const showFps =
     import.meta.env.DEV || new URLSearchParams(window.location.search).get('fps') === '1';
@@ -266,6 +271,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       stopFullState();
       stopSnapshot();
       stopSelection();
+      stopFocus();
       stopPlan();
       stopDesignMode();
       observer.disconnect();

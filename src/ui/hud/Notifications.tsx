@@ -6,7 +6,7 @@
 // no export yard, a yard block not connected, a ship whose work stalled,
 // a broken unit, and so on.
 import { useEffect, useState } from 'react';
-import { setSelectedId } from '../../bridge/selection';
+import { focusObject, setSelectedId } from '../../bridge/selection';
 import { flowWarnings } from '../flowCheck';
 import { Icon, type IconName } from '../icons';
 import type { NoticeTone, ShownNotice } from '../notify';
@@ -19,8 +19,10 @@ const TONE_ICON: Record<NoticeTone, IconName> = { info: 'info', warning: 'alert'
 
 function act(n: ShownNotice): void {
   if (!n.action) return;
-  if ('select' in n.action) setSelectedId(n.action.select);
-  else useGameStore.setState({ screen: n.action.open });
+  if ('select' in n.action) {
+    if (n.action.focus) focusObject(n.action.select);
+    else setSelectedId(n.action.select);
+  } else useGameStore.setState({ screen: n.action.open });
   dismissNotice(n.id);
 }
 

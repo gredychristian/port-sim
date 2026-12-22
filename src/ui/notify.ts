@@ -14,8 +14,12 @@ import { WEATHER_LABEL } from './weather';
 /** How the notice looks: gray (info), amber (warning), or red (danger). */
 export type NoticeTone = 'info' | 'warning' | 'danger';
 
-/** What clicking the notice does: select an object, or open a screen. */
-export type NoticeAction = { select: number } | { open: 'contracts' | 'maintenance' };
+/**
+ * What clicking the notice does: select an object (and center the camera on
+ * it with focus), or open a screen.
+ */
+export type NoticeAction =
+  { select: number; focus?: boolean } | { open: 'contracts' | 'maintenance' };
 
 export interface Notice {
   tone: NoticeTone;
@@ -107,8 +111,8 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
       return {
         tone: 'info',
         title: `${unitName(e.unitId, look)} sudah tiba`,
-        text: 'Siap ditempatkan.',
-        action: { select: e.unitId },
+        text: 'Siap ditugaskan. Klik untuk melihatnya.',
+        action: { select: e.unitId, focus: true },
       };
     case 'breakdown':
       return {

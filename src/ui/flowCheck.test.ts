@@ -117,4 +117,13 @@ describe('flowWarnings', () => {
     const fixed = { ...broken, state: 'idle', fault: null } as UnitView;
     expect(flowWarnings(input(ALL, [fixed, ...WORKING.slice(1)]))).toEqual([]);
   });
+
+  it('names each unit that arrived but is not posted yet, and points at it', () => {
+    const idle = { ...unit(20, 'rtg', null), name: 'RTG 2' } as UnitView;
+    const tug = { ...unit(21, 'tug', null), name: 'Tugboat 1' } as UnitView;
+    const coming = { ...unit(22, 'rtg', null), name: 'RTG 3', state: 'delivering' } as UnitView;
+    expect(flowWarnings(input(ALL, [...WORKING, idle, tug, coming]))).toEqual([
+      { key: 'unposted-20', text: 'RTG 2 belum ditugaskan.', targetId: 20 },
+    ]);
+  });
 });

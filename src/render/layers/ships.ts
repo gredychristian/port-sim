@@ -12,7 +12,10 @@
 //
 // A class without a model spec (the carrier) is a plain stand-in at the
 // real size of its class: a hull with a pointed bow, a cargo block, and a
-// white deckhouse.
+// white deckhouse. When it brings units with a model (HMC, RTG: GDD
+// 3.5.4.2) they stand whole on its deck instead of the cargo block
+// (models/deckCargo.ts), one InstancedMesh per LOD, lined up from the
+// stern; the bow one goes ashore first, so the row shrinks from the bow.
 //
 // The model's keel is y = 0, so the ship's group is lowered by the draft:
 // the waterline lies on the sea surface (y = 0). The model is built along
@@ -25,9 +28,10 @@
 import * as THREE from 'three';
 import { CONTAINER_HEIGHT_M } from '../../shared/geometry';
 import type { ShipView } from '../../shared/protocol';
-import type { ShipClass, ShippingLine } from '../../shared/types';
+import type { EquipmentItem, ShipClass, ShippingLine } from '../../shared/types';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
+import { buildDeckModel, deckSlots, type DeckModel } from '../models/deckCargo';
 import { buildFeederShipModel, hasShipModel } from '../models/feederShip';
 import { MARK, SHIP } from '../palette';
 import { LAND_HEIGHT_M } from './terrain';
@@ -40,6 +44,16 @@ const HOUSE_PER_LENGTH = 0.08;
 const HOUSE_HEIGHT_M = 16;
 const CARGO_PER_LENGTH = 0.62;
 const CARGO_HEIGHT_M = 8;
+
+/** The deck of a stand-in, where its cargo stands: from the deckhouse to the bow, at y. */
+export function standInDeck(c: ShipClass): { from: number; to: number; y: number } {
+  const l = c.lengthM;
+  return {
+    from: -l / 2 + l * HOUSE_PER_LENGTH * 2 + 2,
+    to: l / 2 - l * BOW_PER_LENGTH,
+    y: c.draftM * FREEBOARD_PER_DRAFT,
+  };
+}
 
 /** A plain stand-in, its waterline at y = 0. */
 interface StandIn {
@@ -67,6 +81,15 @@ interface DrawnShip {
   covers: THREE.Object3D[];
   lod: Lod;
   hatchKey: string; // the hatch states drawn now
+  cargoBox: THREE.Mesh | null; // the stand-in's cargo block
+  deck: DeckCargo | null; // the units on the stand-in's deck
+}
+
+/** The units drawn on a carrier's deck. */
+interface DeckCargo {
+  equipmentId: string;
+  meshes: [THREE.InstancedMesh, THREE.InstancedMesh]; // LOD0, LOD1, one instance per slot
+  key: string; // the total and count drawn now
 }
 
 /** What the containers layer needs to draw the containers on board. */
@@ -84,8 +107,11 @@ export interface ShipCargoHost {
 
 export interface ShipLayer {
   object: THREE.Object3D;
-  /** The ship classes and lines of the world (once at start and after load). Clears all ships. */
-  setWorld(classes: ShipClass[], lines: ShippingLine[]): void;
+  /**
+   * The ship classes, lines, and equipment (for the units a carrier brings) of
+   * the world, once at start and after load. Clears all ships.
+   */
+  setWorld(classes: ShipClass[], lines: ShippingLine[], equipment?: EquipmentItem[]): void;
   push(ships: ShipView[], timeMs: number): void; // a new snapshot arrived
   update(nowMs: number, camera: THREE.Camera, designView: boolean): void; // once per frame
   /** The nearest ship hit by the ray, and how far. */
@@ -172,6 +198,8 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
 
   let classes = new Map<string, ShipClass>();
   const models = new Map<string, ShipModel>(); // by class id
+  let equipmentItems = new Map<string, EquipmentItem>();
+  const deckModels = new Map<string, DeckModel | null>(); // by equipment id
   const drawn = new Map<number, DrawnShip>(); // by ship id
   let highlightId: number | null = null;
 
@@ -192,8 +220,20 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
     return m;
   };
 
+  const deckModelOf = (equipmentId: string): DeckModel | null => {
+    if (!deckModels.has(equipmentId)) {
+      const item = equipmentItems.get(equipmentId);
+      deckModels.set(equipmentId, item ? buildDeckModel(item) : null);
+    }
+    return deckModels.get(equipmentId) ?? null;
+  };
+
   function setLod(d: DrawnShip, lod: Lod): void {
     d.lod = lod;
+    if (d.deck) {
+      d.deck.meshes[0].visible = lod === 0;
+      d.deck.meshes[1].visible = lod === 1;
+    }
     if (d.lods) {
       d.lods[0].visible = lod === 0;
       d.lods[1].visible = lod === 1;
@@ -215,7 +255,17 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       const house = new THREE.Mesh(m.house, houseMat);
       const cargo = new THREE.Mesh(m.cargo, cargoMats.get(s.lineId) ?? fallbackCargoMat);
       g.add(hull, house, cargo);
-      d = { group: g, model: m, hulls: [hull], lods: null, covers: [], lod: 1, hatchKey: '' };
+      d = {
+        group: g,
+        model: m,
+        hulls: [hull],
+        lods: null,
+        covers: [],
+        lod: 1,
+        hatchKey: '',
+        cargoBox: cargo,
+        deck: null,
+      };
     } else {
       const near = new THREE.Mesh(m.lods.lod0, selected ? modelHighlightMat : modelMat);
       const far = new THREE.Mesh(m.lods.lod1, selected ? modelHighlightMat : modelMat);
@@ -235,6 +285,8 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
         covers,
         lod: 1,
         hatchKey: '',
+        cargoBox: null,
+        deck: null,
       };
     }
     group.add(g);
@@ -243,7 +295,63 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
     return d;
   };
 
+  const dropDeck = (d: DrawnShip) => {
+    if (!d.deck) return;
+    for (const mesh of d.deck.meshes) {
+      d.group.remove(mesh);
+      mesh.dispose(); // the instance buffers; the geometry is the shared deck model
+    }
+    d.deck = null;
+  };
+
+  const deckMatrix = new THREE.Matrix4();
+
+  /** The units still on a stand-in's deck: the real models in their slots, or the cargo block. */
+  const placeDeck = (d: DrawnShip, s: ShipView, cls: ShipClass) => {
+    if (!d.cargoBox) return;
+    const cargo = s.cargo;
+    const model = cargo ? deckModelOf(cargo.equipmentId) : null;
+    d.cargoBox.visible = model === null;
+    if (!cargo || !model) {
+      dropDeck(d);
+      return;
+    }
+    const key = `${cargo.total}:${cargo.count}`;
+    if (d.deck?.equipmentId === cargo.equipmentId && d.deck.key === key) return;
+    const total = Math.max(1, cargo.total);
+    const fits =
+      d.deck?.equipmentId === cargo.equipmentId && d.deck.meshes[0].instanceMatrix.count >= total;
+    if (!d.deck || !fits) {
+      dropDeck(d);
+      const mesh = (g: THREE.BufferGeometry) => {
+        const m = new THREE.InstancedMesh(g, modelMat, total);
+        m.userData.shipId = s.id;
+        d.group.add(m);
+        return m;
+      };
+      d.deck = {
+        equipmentId: cargo.equipmentId,
+        meshes: [mesh(model.lod0), mesh(model.lod1)],
+        key: '',
+      };
+      setLod(d, d.lod);
+    }
+    const deck = standInDeck(cls);
+    const slots = deckSlots(deck.from, deck.to, total, model);
+    const left = Math.min(cargo.count, total);
+    for (const mesh of d.deck.meshes) {
+      for (let i = 0; i < left; i++) {
+        mesh.setMatrixAt(i, deckMatrix.makeTranslation(slots[i]!, deck.y, 0));
+      }
+      mesh.count = left;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+    d.deck.key = key;
+  };
+
   const removeShip = (id: number, d: DrawnShip) => {
+    dropDeck(d);
     for (const c of d.covers) c.parent?.remove(c);
     group.remove(d.group);
     drawn.delete(id);
@@ -310,6 +418,11 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       }
     }
     models.clear();
+    for (const m of deckModels.values()) {
+      m?.lod0.dispose();
+      m?.lod1.dispose();
+    }
+    deckModels.clear();
   };
 
   const camPos = new THREE.Vector3();
@@ -317,10 +430,11 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
   return {
     object: group,
 
-    setWorld(shipClasses, lines) {
+    setWorld(shipClasses, lines, equipment = []) {
       clearShips();
       freeModels();
       classes = new Map(shipClasses.map((c) => [c.id, c]));
+      equipmentItems = new Map(equipment.map((i) => [i.id, i]));
       for (const mat of cargoMats.values()) mat.dispose();
       cargoMats.clear();
       for (const line of lines) {
@@ -355,6 +469,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
         d.group.position.set(x, detailed && cls ? -cls.draftM : 0, z);
         d.group.rotation.y = heading;
         placeCovers(d, s);
+        if (cls) placeDeck(d, s, cls);
         if (cls) {
           const r = cls.lengthM / 2;
           const box = {

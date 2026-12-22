@@ -194,7 +194,28 @@ export const migrations: Record<number, Migration> = {
   // high cube containers become standard height. Ships' KPI tally may
   // carry when a container last moved (tally.movedAt; none = since berthing).
   24: (s) => ({ ...standardTwenties(s), version: 25 }),
+  // Version 26 (carriers bring many units): a berthed carrier keeps when
+  // its next unit comes off (cargo.nextAt). Older saves counted from its
+  // berthing, one unit every 2 game hours: that time is kept.
+  25: (s) => ({ ...nextUnloads(s), version: 26 }),
 };
+
+/** Version 25 -> 26: berthed carriers get cargo.nextAt, as the old saves worked it out. */
+function nextUnloads(s: RawSave): RawSave {
+  const ships = rawList(s.ships);
+  if (!ships) return s;
+  const OLD_UNLOAD_S = 2 * 3600; // rules.json deliveries.unloadPerUnitH before version 26
+  return {
+    ...s,
+    ships: ships.map((x) => {
+      const cargo = isRawObject(x.cargo) ? x.cargo : null;
+      if (!cargo || x.state !== 'berthed' || typeof x.berthedSince !== 'number') return x;
+      if (typeof cargo.unloaded !== 'number' || cargo.count === 0) return x;
+      const nextAt = x.berthedSince + (cargo.unloaded + 1) * OLD_UNLOAD_S;
+      return { ...x, cargo: { ...cargo, nextAt } };
+    }),
+  };
+}
 
 /** Version 24 -> 25: a 20 ft container is never high cube. */
 function standardTwenties(s: RawSave): RawSave {
