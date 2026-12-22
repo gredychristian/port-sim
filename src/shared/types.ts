@@ -886,6 +886,77 @@ export interface JobRules {
   pairAlongM: number;
 }
 
+/**
+ * Sizes of the detailed structure models (structure-models.json, Task 38,
+ * render/models/quay.ts, yardBlock.ts, road.ts, gate.ts). The structure's
+ * own size is the one the player drew; these are its details.
+ */
+export interface StructureModelsData {
+  version: number;
+  quay: {
+    coping: { widthM: number; heightM: number }; // the capping beam along the front edge
+    edgeLine: { widthM: number; insetM: number }; // faded yellow line behind the bollards
+    waterBandM: number; // the darker, wet band of the front wall above the sea
+    fender: {
+      spacingM: number;
+      widthM: number;
+      heightM: number;
+      depthM: number;
+      belowTopM: number;
+    };
+    bollard: {
+      spacingM: number;
+      insetM: number; // its middle, back from the front edge
+      plateM: number;
+      plateHeightM: number;
+      diameterM: number;
+      heightM: number;
+      headM: number;
+    };
+  };
+  trestle: {
+    bentSpacingM: number; // a row of piles across the deck every this many meters
+    pileDiameterM: number;
+    pileGapM: number; // at most this far apart across a bent
+    pileInsetM: number;
+    cap: { widthM: number; depthM: number }; // the beam on top of a bent, under the deck
+    kerb: { widthM: number; heightM: number };
+    edgeLine: { widthM: number; insetM: number };
+  };
+  yard: {
+    markWidthM: number; // the slot grid lines
+    laneLineWidthM: number; // the line between the drive lane and the slots
+    useBandM: number; // the edge band in the block's use color
+    lamp: {
+      heightM: number;
+      insetM: number; // from the block's corner, both ways
+      footM: number;
+      footHeightM: number;
+      poleBaseM: number;
+      poleTopM: number;
+      headWidthM: number;
+      headHeightM: number;
+      headDepthM: number;
+    };
+  };
+  road: {
+    markWidthM: number;
+    dashM: number;
+    gapM: number;
+    edgeInsetM: number; // the edge lines, in from the road's sides
+    arrow: { spacingM: number; lengthM: number; widthM: number; headM: number };
+  };
+  gate: {
+    laneM: number;
+    canopy: { clearM: number; depthM: number; fasciaM: number; columnM: number };
+    wall: { thicknessM: number; heightM: number };
+    island: { widthM: number; heightM: number; insetM: number };
+    booth: { lengthM: number; widthM: number; heightM: number };
+    barrier: { postM: number; postHeightM: number; armM: number; openDeg: number };
+    stopLineM: number;
+  };
+}
+
 /** The cargo owners' trucks that come through the gate (rules.json gateTrucks). */
 export interface GateTruckRules {
   lengthM: number;

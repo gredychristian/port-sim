@@ -21,6 +21,7 @@ import type {
   FaultKind,
   GameMode,
   GateTruckRules,
+  StructureModelsData,
   HatchState,
   GameOverReason,
   Incident,
@@ -422,6 +423,7 @@ export interface FullState {
   carrierClass: ShipClass; // from ships.json: the carrier that brings big equipment
   equipment: EquipmentItem[]; // equipment.json: what can be bought
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' trucks (their model)
+  structureModels: StructureModelsData; // structure-models.json: details of the built structures
   structures: Structure[];
   pathWarnings: PathWarning[];
   seaWarnings: SeaWarning[];

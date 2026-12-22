@@ -106,6 +106,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     containers.reset(full);
     movers.setEquipment(full.equipment, full.gateTrucks);
     structures.setWorld(full.map, full.buildRules);
+    structures.setModels(full.structureModels);
     structures.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
     pathPoints = full.pathWarnings.map((w) => w.at);
@@ -252,6 +253,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     movers.update(now, designOn ? design.camera : camera, designOn);
     ships.update(now, designOn ? design.camera : camera, designOn);
     containers.update(designOn ? design.camera : camera, designOn);
+    structures.update(designOn ? undefined : camera, designOn);
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);

@@ -10,7 +10,9 @@ import type {
   EquipmentItem,
   GateTruckRules,
   ShipClass,
+  RulesData,
   ShippingLine,
+  StructureModelsData,
   TruckModelSpec,
   YardRules,
 } from '../../shared/types';
@@ -27,6 +29,13 @@ import {
   reachStackerHeightM,
 } from './reachStacker';
 import { buildRtgModel, hasRtgModel, poseRtg } from './rtg';
+import { buildGateModel } from './gate';
+import { buildQuayModel, buildTrestleModel } from './quay';
+import { buildRoadModel } from './road';
+import { buildDetailModels, type StructureModel } from './structureDetails';
+import { STRUCTURE_LEVELS } from './structureLevels';
+import { buildYardBlockModel } from './yardBlock';
+import { YARD_USE } from '../palette';
 import { buildTruckModel, setWheelTurn } from './truck';
 import { buildTugboatModel, hasTugModel, tugHeightM } from './tugboat';
 
@@ -38,6 +47,54 @@ export interface ModelSpecs {
   equipment: EquipmentItem[]; // equipment.json: the items with a model spec get a model
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' truck model
   yard: YardRules; // rules.json: where the truck stands in a block (an RTG's span)
+  gate: RulesData['gate']; // rules.json: the gate's fixed size
+  structureModels: StructureModelsData; // structure-models.json: details of the structures
+}
+
+/**
+ * A built structure in the gallery, as large as given: its land level at
+ * the grid (y = 0), its instanced details as one part (each detail model
+ * where the game puts it).
+ */
+function structureEntry(
+  name: string,
+  model: StructureModel,
+  sizeM: { length: number; width: number },
+  details: ReturnType<typeof buildDetailModels>,
+): GalleryEntry {
+  const land = STRUCTURE_LEVELS.landY;
+  model.lod0.translate(0, -land, 0);
+  model.lod1.translate(0, -land, 0);
+  model.lod0.computeBoundingBox();
+  model.lod1.computeBoundingBox();
+  const material = new THREE.MeshLambertMaterial({ color: NO_TINT, vertexColors: true });
+  const near = new THREE.Group();
+  const far = new THREE.Group();
+  for (const d of model.details) {
+    for (const [group, geometry] of [
+      [near, details[d.kind].lod0],
+      [far, details[d.kind].lod1],
+    ] as const) {
+      const m = new THREE.Mesh(geometry, material);
+      m.position.set(d.x, d.y - land, d.z);
+      m.rotation.y = d.yaw;
+      m.scale.y = d.scaleY;
+      group.add(m);
+    }
+  }
+  near.name = 'lod0';
+  far.name = 'lod1';
+  const part = new THREE.Group();
+  part.name = 'details';
+  part.add(near, far);
+  const top = model.lod0.boundingBox!.max.y;
+  return {
+    name,
+    sizeM: { ...sizeM, height: top },
+    lods: { lod0: model.lod0, lod1: model.lod1, parts: { details: part } },
+    copies: [{ color: NO_TINT }],
+    showParts: true,
+  };
 }
 
 /** One model in the gallery, drawn once or a few times side by side. */
@@ -229,6 +286,80 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       },
     };
   });
+  // The structures, at sizes a player might draw.
+  const sm = specs.structureModels;
+  const lv = STRUCTURE_LEVELS;
+  const details = buildDetailModels(sm);
+  const yardRules = { ...specs.yard };
+  const structures: GalleryEntry[] = [
+    structureEntry(
+      'Dermaga 200 × 60 m',
+      buildQuayModel({ lengthM: 200, widthM: 60 }, 1, sm, lv),
+      { length: 200, width: 60 },
+      details,
+    ),
+    structureEntry(
+      'Trestle 120 × 14 m',
+      buildTrestleModel({ lengthM: 120, widthM: 14 }, sm, lv),
+      { length: 120, width: 14 },
+      details,
+    ),
+    structureEntry(
+      'Blok yard impor 130 × 40 m',
+      buildYardBlockModel({ lengthM: 130, widthM: 40 }, yardRules, YARD_USE.import, sm, lv),
+      { length: 130, width: 40 },
+      details,
+    ),
+    structureEntry(
+      'Blok yard ekspor 70 × 30 m',
+      buildYardBlockModel({ lengthM: 70, widthM: 30 }, yardRules, YARD_USE.export, sm, lv),
+      { length: 70, width: 30 },
+      details,
+    ),
+    structureEntry(
+      `Gate ${specs.gate.lengthM} × ${specs.gate.widthM} m`,
+      buildGateModel(specs.gate, sm, lv),
+      { length: specs.gate.lengthM, width: specs.gate.widthM },
+      details,
+    ),
+    structureEntry(
+      'Jalan dua arah 60 × 10 m',
+      buildRoadModel(
+        {
+          type: 'road',
+          center: { x: 0, z: 0 },
+          rotation: 0,
+          lengthM: 60,
+          widthM: 10,
+          oneWay: false,
+        },
+        [],
+        sm,
+        lv,
+      ),
+      { length: 60, width: 10 },
+      details,
+    ),
+    structureEntry(
+      'Jalan satu arah melengkung',
+      buildRoadModel(
+        {
+          type: 'road',
+          center: { x: 0, z: 0 },
+          rotation: 0,
+          lengthM: 60,
+          widthM: 8,
+          oneWay: true,
+          bend: { x: 0, z: -24 },
+        },
+        [],
+        sm,
+        lv,
+      ),
+      { length: 60, width: 30 },
+      details,
+    ),
+  ];
   const tugs = specs.equipment.filter(hasTugModel).map((item): GalleryEntry => ({
     name: `${item.brand} ${item.model} (${item.id})`,
     sizeM: {
@@ -246,6 +377,7 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
     ...stackers,
     ...tugs,
     ...ships,
+    ...structures,
     {
       name: 'Container 20 ft',
       sizeM: { length: c.lengthM[20], width: c.widthM, height: c.heightM },

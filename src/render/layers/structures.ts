@@ -12,6 +12,16 @@
 // plain asphalt. A gate is a slab under a flat canopy roof: low walls close its
 // two long sides, islands with a booth split it into lanes along the
 // driving direction, and both ends are open (where the roads join).
+// 3D view since Task 38: each structure is its detailed model instead
+// (models/quay.ts, yardBlock.ts, road.ts, gate.ts: concrete with fenders,
+// bollards, and a yellow edge line on a quay, piles under a trestle, the
+// slot grid and lamp masts on a yard block, asphalt with faded white paint
+// on a road, a canopy with booths and barriers over the gate), in two
+// LODs picked per structure by its distance to the camera; the small
+// repeated details are instanced (layers/structureDetails.ts). The plain
+// shapes above stay for the design view, and for picking (a hidden mesh
+// is still hit). Without structure-models.json data (setModels), the
+// plain shapes are drawn in the 3D view too.
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
 // the plan will demolish are red, the selected one has an orange outline,
@@ -30,7 +40,7 @@ import {
   rectCorners,
 } from '../../shared/geometry';
 import { shapePolygon } from '../../shared/plan';
-import { cumulative, pathOutline, pointAlong, roadPath } from '../../shared/road';
+import { cumulative, pointAlong, roadPath } from '../../shared/road';
 import { buildRoadNetwork, junctionsOf, type Junction } from '../../shared/roadGraph';
 import type {
   BuildRules,
@@ -43,27 +53,42 @@ import type {
   YardBlockShape,
   YardRules,
 } from '../../shared/types';
+import type { StructureModelsData } from '../../shared/types';
 import { yardLayout } from '../../shared/yard';
+import { chooseLod, distanceToBox, type Box3Like, type Lod } from '../lod';
+import { modelMaterial } from '../models/build';
+import { buildGateModel } from '../models/gate';
+import { buildQuayModel, buildTrestleModel } from '../models/quay';
+import { buildRoadModel, ribbonGeometry } from '../models/road';
+import {
+  buildDetailModels,
+  DETAIL_KINDS,
+  detailReach,
+  type DetailKind,
+  type StructureModel,
+} from '../models/structureDetails';
+import { STRUCTURE_LEVELS as LEVELS } from '../models/structureLevels';
+import { buildYardBlockModel } from '../models/yardBlock';
+import { createStructureDetailDrawer, type DetailInstance } from './structureDetails';
 import { LAND_HEIGHT_M } from './terrain';
 import { MARK, STRUCTURE, YARD_USE } from '../palette';
 
+// The plain shapes (the design view). Heights from models/structureLevels.ts,
+// shared with the detailed models.
 const TEST_BOX_HEIGHT_M = 3;
-const QUAY_TOP_M = LAND_HEIGHT_M + 0.5; // a little above the land, so it shows where it overlaps
-const TRESTLE_TOP_M = LAND_HEIGHT_M + 0.4;
-const TRESTLE_DECK_M = 1.2; // deck thickness
-const UNDERWATER_M = -4; // quay walls and piles reach this far down (the sea is y = 0)
+const QUAY_TOP_M = LEVELS.quayTopY;
+const TRESTLE_TOP_M = LEVELS.trestleTopY;
+const TRESTLE_DECK_M = LEVELS.trestleDeckM;
+const UNDERWATER_M = LEVELS.underwaterY; // quay walls and piles reach this far down (the sea is y = 0)
 const PILE_SIZE_M = 0.9;
 const PILE_SPACING_M = 20;
 const PILE_INSET_M = 1.5; // piles stand this far in from the deck edge
-// Yard slab: a little above the city roads of the map (terrain.ts lifts
-// them 0.3 m), so a road under a block does not show through. Containers
-// put in a built block should stand on this top (structureTopY).
-const YARD_TOP_M = LAND_HEIGHT_M + 0.4;
-const YARD_SLAB_M = 0.6;
+// Containers put in a built block stand on this top (structureTopY).
+const YARD_TOP_M = LEVELS.yardTopY;
+const YARD_SLAB_M = LEVELS.yardSlabM;
 const YARD_EDGE_M = 2; // width of the use-colored edge strip
-// Roads: just above the city roads of the map (0.3 m), just below yard slabs.
-const ROAD_TOP_M = LAND_HEIGHT_M + 0.35;
-const ROAD_SLAB_M = 0.3;
+const ROAD_TOP_M = LEVELS.roadTopY;
+const ROAD_SLAB_M = LEVELS.roadSlabM;
 const ROAD_DASH_M = 3; // center line: 3 m dash, 6 m gap
 const ROAD_DASH_GAP_M = 6;
 const ROAD_ARROW_SPACING_M = 25; // one-way arrows
@@ -126,6 +151,10 @@ export interface StructureLayer {
   setStructures(list: readonly Structure[]): void;
   /** Map and rules, needed to find each quay's front. Call before setStructures. */
   setWorld(map: GameMap | null, rules: BuildRules): void;
+  /** The details of the detailed models (null: plain shapes in the 3D view too). */
+  setModels(spec: StructureModelsData | null): void;
+  /** Once per frame: each detailed structure's LOD by its distance to the camera. */
+  update(camera: THREE.Camera | undefined, designView: boolean): void;
   /** Masterplan look (outlines, quay fronts, plan marks) on or off. */
   setDesignMode(on: boolean): void;
   /**
@@ -154,6 +183,16 @@ interface Drawn {
   yard: YardParts | null;
   marks: THREE.LineSegments | null; // road markings
   lanes: THREE.LineSegments | null; // gate lanes (design view only)
+  detail: DrawnModel | null; // the detailed model (3D view only)
+}
+
+/** A detailed structure model as drawn: its two LODs and its bounds for the LOD choice. */
+interface DrawnModel {
+  object: THREE.Group;
+  near: THREE.Mesh;
+  far: THREE.Mesh;
+  box: Box3Like;
+  lod: Lod;
 }
 
 export function createStructureLayer(): StructureLayer {
@@ -170,6 +209,12 @@ export function createStructureLayer(): StructureLayer {
   const frontMat = new THREE.LineBasicMaterial({ color: QUAY_FRONT_COLOR });
   const yardMats = createYardMaterials();
   const roadMarkMat = createRoadMarkMaterial();
+  const modelMat = modelMaterial();
+  const details = createStructureDetailDrawer();
+  group.add(details.object);
+  let spec: StructureModelsData | null = null;
+  let lastList: readonly Structure[] = [];
+  const camPos = new THREE.Vector3();
 
   let drawn: Drawn[] = [];
   let designMode = false;
@@ -202,17 +247,26 @@ export function createStructureLayer(): StructureLayer {
         group.remove(d.lanes);
         d.lanes.geometry.dispose();
       }
+      if (d.detail) {
+        group.remove(d.detail.object);
+        d.detail.near.geometry.dispose();
+        d.detail.far.geometry.dispose();
+      }
     }
     drawn = [];
+    details.set([]);
   };
 
   const applyLook = () => {
     for (const d of drawn) {
       // Resized by the plan: the preview shows the new size instead.
       const hidden = designMode && resized.has(d.id);
-      d.mesh.visible = !hidden;
-      if (d.yard) d.yard.object.visible = !hidden;
-      if (d.marks) d.marks.visible = !hidden;
+      // The 3D view draws the detailed model instead (the plain mesh stays for picking).
+      const plain = designMode || !d.detail;
+      d.mesh.visible = !hidden && plain;
+      if (d.yard) d.yard.object.visible = !hidden && plain;
+      if (d.marks) d.marks.visible = !hidden && plain;
+      if (d.detail) d.detail.object.visible = !designMode;
       const marked = designMode && demolish.has(d.id);
       d.mesh.material = marked ? demolishMat : mats[d.type];
       const picked3d = !designMode && d.id === highlight;
@@ -238,9 +292,37 @@ export function createStructureLayer(): StructureLayer {
       map = m;
       rules = r;
     },
+    setModels(next) {
+      spec = next;
+      details.setModels(
+        next ? buildDetailModels(next) : null,
+        Object.fromEntries(DETAIL_KINDS.map((k) => [k, next ? detailReach(next, k) : 0])) as Record<
+          DetailKind,
+          number
+        >,
+      );
+      this.setStructures(lastList);
+    },
+    update(camera, designView) {
+      details.update(camera ? camera.getWorldPosition(camPos) : null, designView);
+      if (designView) return;
+      for (const d of drawn) {
+        const m = d.detail;
+        if (!m) continue;
+        const lod: Lod = camera
+          ? chooseLod(distanceToBox(camPos.x, camPos.y, camPos.z, m.box), m.lod)
+          : 1;
+        if (lod === m.lod) continue;
+        m.lod = lod;
+        m.near.visible = lod === 0;
+        m.far.visible = lod === 1;
+      }
+    },
     setStructures(list) {
       clear();
+      lastList = list;
       const junctions = rules ? junctionsOf(buildRoadNetwork(list, map, rules.road)) : [];
+      const instances: DetailInstance[] = [];
       for (const s of list) {
         const mesh = new THREE.Mesh(structureGeometry(s), mats[s.type]);
         mesh.name = `structure-${s.id}`;
@@ -266,9 +348,17 @@ export function createStructureLayer(): StructureLayer {
           lanes = gateLaneLines(s, structureTopY(s) + 0.1, roadMarkMat);
           group.add(lanes);
         }
+        let detail: DrawnModel | null = null;
+        const model = spec ? detailedModel(s, spec, map, rules, junctions) : null;
+        if (model) {
+          detail = drawModel(model.model, model.local ? s : null, modelMat, instances);
+          detail.object.name = `structure-model-${s.id}`;
+          group.add(detail.object);
+        }
         group.add(mesh, lines);
-        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard, marks, lanes });
+        drawn.push({ id: s.id, type: s.type, mesh, lines, front, yard, marks, lanes, detail });
       }
+      details.set(instances);
       applyLook();
     },
     setDesignMode(on) {
@@ -301,8 +391,95 @@ export function createStructureLayer(): StructureLayer {
       frontMat.dispose();
       roadMarkMat.dispose();
       disposeYardMaterials(yardMats);
+      modelMat.dispose();
+      details.dispose();
     },
   };
+}
+
+/**
+ * The detailed model of a structure (null for the test box): in its own
+ * frame (local, turned and moved to the shape's place by the layer), or
+ * in world coordinates (a road).
+ */
+function detailedModel(
+  s: Structure,
+  spec: StructureModelsData,
+  map: GameMap | null,
+  rules: BuildRules | null,
+  junctions: readonly Junction[],
+): { model: StructureModel; local: boolean } | null {
+  switch (s.type) {
+    case 'testBox':
+      return null;
+    case 'quay': {
+      // The front on the right side (+z in the quay's frame) or the left (-z).
+      let front: 1 | -1 = 1;
+      if (map && rules) {
+        const [a] = quayFront(s, map, rules.berth).edge;
+        const right = rectCorners(s.center, s.rotation, s.lengthM, s.widthM)[0]!;
+        front = Math.hypot(a.x - right.x, a.z - right.z) < 1e-6 ? 1 : -1;
+      }
+      return { model: buildQuayModel(s, front, spec, LEVELS), local: true };
+    }
+    case 'trestle':
+      return { model: buildTrestleModel(s, spec, LEVELS), local: true };
+    case 'yardBlock':
+      if (!rules) return null;
+      return {
+        model: buildYardBlockModel(s, rules.yard, YARD_USE_COLORS[s.use], spec, LEVELS),
+        local: true,
+      };
+    case 'road':
+      return { model: buildRoadModel(s, junctions, spec, LEVELS), local: false };
+    case 'gate':
+      return { model: buildGateModel(s, spec, LEVELS), local: true };
+  }
+}
+
+/**
+ * Makes the objects of a detailed model (turned and moved to the shape's
+ * place when `place` is given), and adds its details to `instances` in
+ * world coordinates.
+ */
+function drawModel(
+  model: StructureModel,
+  place: StructureShape | null,
+  material: THREE.Material,
+  instances: DetailInstance[],
+): DrawnModel {
+  const object = new THREE.Group();
+  const near = new THREE.Mesh(model.lod0, material);
+  near.name = 'lod0';
+  const far = new THREE.Mesh(model.lod1, material);
+  far.name = 'lod1';
+  near.visible = false;
+  object.add(near, far);
+  if (place) {
+    object.position.set(place.center.x, 0, place.center.z);
+    object.rotation.y = place.rotation;
+  }
+  object.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(far);
+  const box: Box3Like = {
+    minX: b.min.x,
+    minY: b.min.y,
+    minZ: b.min.z,
+    maxX: b.max.x,
+    maxY: b.max.y,
+    maxZ: b.max.z,
+  };
+  const turn = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const d of model.details) {
+    const local = new THREE.Matrix4().compose(
+      new THREE.Vector3(d.x, d.y, d.z),
+      turn.setFromAxisAngle(up, d.yaw),
+      new THREE.Vector3(1, d.scaleY, 1),
+    );
+    instances.push({ kind: d.kind, matrix: object.matrixWorld.clone().multiply(local) });
+  }
+  return { object, near, far, box, lod: 1 };
 }
 
 /** The 3D shape of a structure, in world position. */
@@ -476,70 +653,6 @@ export function roadMarkings(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   return new THREE.LineSegments(geo, material);
-}
-
-/**
- * A slab along a polyline (a curved road): flat top at topY, slabM thick,
- * with side walls and end caps, faces pointing out (flat shading).
- */
-function ribbonGeometry(
-  path: readonly Vec2[],
-  widthM: number,
-  topY: number,
-  slabM: number,
-): THREE.BufferGeometry {
-  const ring = pathOutline(path, widthM);
-  const n = path.length;
-  const right = ring.slice(0, n);
-  const left = ring.slice(n).reverse();
-  const bottomY = topY - slabM;
-  const pos: number[] = [];
-  const v = (p: Vec2, y: number) => new THREE.Vector3(p.x, y, p.z);
-  // One triangle, turned so its face points toward `want`.
-  const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, want: THREE.Vector3) => {
-    const normal = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
-    const [p, q] = normal.dot(want) >= 0 ? [b, c] : [c, b];
-    pos.push(a.x, a.y, a.z, p.x, p.y, p.z, q.x, q.y, q.z);
-  };
-  const quad = (
-    a: THREE.Vector3,
-    b: THREE.Vector3,
-    c: THREE.Vector3,
-    d: THREE.Vector3,
-    want: THREE.Vector3,
-  ) => {
-    tri(a, b, c, want);
-    tri(a, c, d, want);
-  };
-  const up = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i + 1 < n; i++) {
-    const [r0, r1, l0, l1] = [right[i]!, right[i + 1]!, left[i]!, left[i + 1]!];
-    quad(v(r0, topY), v(r1, topY), v(l1, topY), v(l0, topY), up);
-    const dir = new THREE.Vector3(path[i + 1]!.x - path[i]!.x, 0, path[i + 1]!.z - path[i]!.z);
-    const outRight = new THREE.Vector3(-dir.z, 0, dir.x); // right of the direction
-    quad(v(r0, bottomY), v(r1, bottomY), v(r1, topY), v(r0, topY), outRight);
-    quad(v(l0, bottomY), v(l1, bottomY), v(l1, topY), v(l0, topY), outRight.clone().negate());
-  }
-  const capOf = (i: number, outward: THREE.Vector3) =>
-    quad(
-      v(right[i]!, bottomY),
-      v(left[i]!, bottomY),
-      v(left[i]!, topY),
-      v(right[i]!, topY),
-      outward,
-    );
-  const first = new THREE.Vector3(path[0]!.x - path[1]!.x, 0, path[0]!.z - path[1]!.z);
-  const last = new THREE.Vector3(
-    path[n - 1]!.x - path[n - 2]!.x,
-    0,
-    path[n - 1]!.z - path[n - 2]!.z,
-  );
-  capOf(0, first);
-  capOf(n - 1, last);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.computeVertexNormals();
-  return geo;
 }
 
 /**

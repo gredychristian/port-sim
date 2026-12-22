@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import containersJson from '../src/data/containers.json';
 import equipmentJson from '../src/data/equipment.json';
 import rulesJson from '../src/data/rules.json';
+import structureModelsJson from '../src/data/structure-models.json';
 import { createMoverLayer } from '../src/render/layers/movers';
 import { createTugDrawer } from '../src/render/layers/tugs';
 import { triangleCount } from '../src/render/models/build';
@@ -14,7 +15,12 @@ import { galleryEntries } from '../src/render/models';
 import { buildTugboatModel, hasTugModel, tugHeightM } from '../src/render/models/tugboat';
 import { TUG } from '../src/render/palette';
 import { MOVER_STRIDE, MoverKind } from '../src/shared/protocol';
-import type { ContainerSpec, EquipmentData, RulesData } from '../src/shared/types';
+import type {
+  ContainerSpec,
+  EquipmentData,
+  RulesData,
+  StructureModelsData,
+} from '../src/shared/types';
 
 const equipment = equipmentJson as EquipmentData;
 const item = equipment.items.find(hasTugModel)!;
@@ -100,6 +106,8 @@ describe('tugboat model', () => {
       equipment: equipment.items,
       gateTrucks: (rulesJson as RulesData).gateTrucks,
       yard: (rulesJson as RulesData).yard,
+      gate: (rulesJson as RulesData).gate,
+      structureModels: structureModelsJson as StructureModelsData,
     }).filter((e) => e.name.includes(item.id));
     expect(entries).toHaveLength(1);
     expect(entries[0]!.sizeM.length).toBe(item.footprint.lengthM);

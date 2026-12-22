@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "quay": {
+    "coping": { "widthM": 1, "heightM": 0.2 },
+    "edgeLine": { "widthM": 0.3, "insetM": 1.15 },
+    "waterBandM": 1.2,
+    "fender": { "spacingM": 16, "widthM": 2.2, "heightM": 1.8, "depthM": 1, "belowTopM": 0.4 },
+    "bollard": {
+      "spacingM": 24,
+      "insetM": 0.5,
+      "plateM": 0.9,
+      "plateHeightM": 0.12,
+      "diameterM": 0.45,
+      "heightM": 0.7,
+      "headM": 0.7
+    }
+  },
+  "trestle": {
+    "bentSpacingM": 12,
+    "pileDiameterM": 0.9,
+    "pileGapM": 6,
+    "pileInsetM": 1.5,
+    "cap": { "widthM": 1.4, "depthM": 1 },
+    "kerb": { "widthM": 0.5, "heightM": 0.3 },
+    "edgeLine": { "widthM": 0.2, "insetM": 0.8 }
+  },
+  "yard": {
+    "markWidthM": 0.15,
+    "laneLineWidthM": 0.3,
+    "useBandM": 1,
+    "lamp": {
+      "heightM": 25,
+      "insetM": 1,
+      "footM": 1.4,
+      "footHeightM": 0.6,
+      "poleBaseM": 0.7,
+      "poleTopM": 0.35,
+      "headWidthM": 3.2,
+      "headHeightM": 1.2,
+      "headDepthM": 1
+    }
+  },
+  "road": {
+    "markWidthM": 0.15,
+    "dashM": 3,
+    "gapM": 6,
+    "edgeInsetM": 0.4,
+    "arrow": { "spacingM": 25, "lengthM": 5, "widthM": 1.8, "headM": 2 }
+  },
+  "gate": {
+    "laneM": 6,
+    "canopy": { "clearM": 6.5, "depthM": 0.8, "fasciaM": 0.5, "columnM": 0.6 },
+    "wall": { "thicknessM": 0.4, "heightM": 2.5 },
+    "island": { "widthM": 1.2, "heightM": 0.35, "insetM": 3 },
+    "booth": { "lengthM": 2.4, "widthM": 1.2, "heightM": 2.6 },
+    "barrier": { "postM": 0.35, "postHeightM": 1.1, "armM": 0.12, "openDeg": 80 },
+    "stopLineM": 0.4
+  }
+}

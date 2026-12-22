@@ -7,6 +7,7 @@ import equipmentJson from './data/equipment.json';
 import rulesJson from './data/rules.json';
 import linesJson from './data/shipping-lines.json';
 import shipsJson from './data/ships.json';
+import structureModelsJson from './data/structure-models.json';
 import { createGallery } from './render/gallery';
 import { galleryEntries } from './render/models';
 import type {
@@ -15,6 +16,7 @@ import type {
   RulesData,
   ShippingLinesData,
   ShipsData,
+  StructureModelsData,
 } from './shared/types';
 import './ui/theme.css';
 
@@ -23,6 +25,7 @@ const lines: ShippingLinesData = linesJson;
 const ships: ShipsData = shipsJson;
 const equipment = equipmentJson as EquipmentData;
 const rules: RulesData = rulesJson;
+const structureModels: StructureModelsData = structureModelsJson;
 
 const scene = document.getElementById('scene');
 const root = document.getElementById('root');
@@ -38,5 +41,7 @@ createGallery(
     equipment: equipment.items,
     gateTrucks: rules.gateTrucks,
     yard: rules.yard,
+    gate: rules.gate,
+    structureModels,
   }),
 );

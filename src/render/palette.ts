@@ -74,6 +74,36 @@ export const STRUCTURE = {
   outline: 0x2b3035,
 } as const;
 
+/**
+ * The detailed structures of the 3D view (models/quay.ts, yardBlock.ts,
+ * road.ts, gate.ts, structureDetails.ts), as vertex colors: grey
+ * concrete, dark asphalt, faded white and faded yellow paint, black
+ * rubber, dark steel. The design view keeps the flat STRUCTURE colors.
+ */
+export const STRUCTURE_MODEL = {
+  concrete: 0xb3b0a8, // quay deck, trestle deck
+  concreteLight: 0xc4c1b9, // coping, kerbs, islands
+  wall: 0x9d9a92, // quay walls above the water
+  wet: 0x6c6b65, // the wet band just above the sea
+  pile: 0x8f8c84,
+  paving: 0x8c8f93, // yard block
+  lane: 0x6b6e72, // the yard's drive lane
+  asphalt: 0x4a4d51,
+  paint: 0xd9d8d2, // faded white markings
+  yellow: 0xc4ae5f, // faded yellow lines
+  rubber: 0x2a2c2e, // fenders
+  steel: 0x4b5157, // fender panels, bollards, posts
+  pole: 0x8a8e91, // lamp masts
+  lampHead: 0x5d6670,
+  lampGlass: 0xe6e2cc,
+  roof: 0xd5d6d3, // gate canopy
+  fascia: 0x6d7f91, // the canopy's edge band
+  booth: 0xdcd9d0,
+  window: 0x2a3036,
+  barrier: 0xe6e5e0, // barrier arm
+  barrierBand: 0x9c4f45, // muted red bands on it
+} as const;
+
 /** Edge of a yard block, by its use: muted teal and muted orange. */
 export const YARD_USE = {
   import: 0x3f7f78,
