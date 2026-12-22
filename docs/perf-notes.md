@@ -27,7 +27,7 @@ Uji performa minggu 1 (GDD 8.2, `docs/architecture.md` bagian 14 Tugas 6).
 
 ## Model container detail (Tugas 32)
 
-Container sekarang berupa model prosedural dengan dua LOD (`render/models/container.ts`): LOD0 530 segitiga (20 ft) dan 794 (40 ft), hanya untuk sel yard yang lebih dekat dari 150 m ke kamera; sisanya LOD1 (44 segitiga). Yard dibagi per sel 64 x 64 m, jadi sel di luar layar tidak digambar.
+Container sekarang berupa model prosedural dengan dua LOD (`render/models/container.ts`): LOD0 530 segitiga (20 ft) dan 794 (40 ft), hanya untuk sel yard yang lebih dekat dari 150 m ke kamera (sejak 2026-12-22: 450 m); sisanya LOD1 (44 segitiga). Yard dibagi per sel 64 x 64 m, jadi sel di luar layar tidak digambar.
 
 Hitungan per frame di `?perf=1` (20.000 container, 200 truk), dari `renderer.info` di Chrome headless (render perangkat lunak, jadi hanya hitungannya yang dipakai, bukan FPS-nya):
 
@@ -50,6 +50,8 @@ Cara ukur: `npm run build`, `npx vite preview`, lalu Chrome headless dengan GPU 
 | Tanpa bayangan (`?shadows=0`) | 60 | 60 | 60 | Dasar pembanding |
 | Bayangan, container memakai model detail LOD0 | 60 | 36 | 51 | Frame terlama 34 ms. Map 1024, filter dasar, atau area lebih kecil hanya menaikkan 1 sampai 3 FPS: bebannya ada di segitiga container yang digambar ulang untuk bayangan |
 | Bayangan, container memakai kotak LOD1 (dipakai) | 60 | 48 | 60 | Bayangan container dari kotak 44 segitiga, bukan 794. Bentuk bayangannya sama |
+| Jarak LOD0 150 m menjadi 450 m, bayangan nyala | 60 | 35 | 54 | Detail container terlihat sampai 450 m. Frame terlama 34 ms (Dekat), 50 ms (Lebih dekat) |
+| Jarak LOD0 450 m, tanpa bayangan (`?shadows=0`) | 60 | 46 | 60 | |
 
 Di kamera jauh bayangan mati, jadi tetap 60. Semua angka di atas target 30 FPS, jadi resolusi dan area bayangan tidak dikecilkan. Bila di laptop lain FPS turun di bawah 30 saat zoom dekat, coba `?shadows=0` dan catat selisihnya di tabel sesi 30 menit.
 

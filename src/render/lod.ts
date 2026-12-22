@@ -1,17 +1,16 @@
 // Choosing a model's LOD by its distance to the camera (docs/architecture.md,
 // "Model 3D prosedural"). No Three.js and no DOM, so Vitest can test it.
 //
-// LOD0 shows the details (corrugation, doors, castings), which only read
-// on screen up close: at 150 m a 28 cm corrugation pitch is about two
-// pixels on a 1080p screen. Farther away LOD1 (the silhouette) looks the
-// same and costs a fraction of the triangles. The switch has a small
+// LOD0 shows the details (corrugation, doors, castings). Up to 450 m they
+// are kept, so the switch to LOD1 (the silhouette, a fraction of the
+// triangles) happens far enough away not to catch the eye. The switch has a small
 // margin (hysteresis), so a model right at the limit does not flicker
 // between the two while the camera moves a little.
 
 export type Lod = 0 | 1;
 
 /** Closer than this, a model is drawn in LOD0. */
-export const LOD0_MAX_DISTANCE_M = 150;
+export const LOD0_MAX_DISTANCE_M = 450;
 /** A model in LOD0 goes back to LOD1 only this much farther away. */
 export const LOD_MARGIN_M = 15;
 

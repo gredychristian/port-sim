@@ -346,11 +346,12 @@ describe('structures layer: detailed in 3D, plain in the design view', () => {
       const g = l.object.getObjectByName(`structure-model-${id}`)!;
       return [g.getObjectByName('lod0')!.visible, g.getObjectByName('lod1')!.visible];
     };
-    camera.position.set(quay.center.x, 40, quay.center.z);
+    // Past the quay's far end from the block: the quay about 180 m away, the block about 510 m.
+    camera.position.set(quay.center.x + 200, 40, quay.center.z - 200);
     camera.updateMatrixWorld();
     l.update(camera, false);
     expect(lods(1)).toEqual([true, false]);
-    expect(lods(2)).toEqual([false, true]); // the block is 280 m away
+    expect(lods(2)).toEqual([false, true]); // farther than LOD0_MAX_DISTANCE_M
     camera.position.set(quay.center.x + 5000, 40, quay.center.z);
     camera.updateMatrixWorld();
     l.update(camera, false);
