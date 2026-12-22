@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { heightmapFromLand } from '../../shared/terrain/coast';
 import { flattenRect, GROUND_M, HEIGHTMAP_SIZE } from '../../shared/terrain/heightmap';
 import type { GameMap } from '../../shared/types';
-import { createTerrain, LAND_HEIGHT_M } from './terrain';
+import { createTerrain, groundShade, LAND_HEIGHT_M, terrainColor } from './terrain';
 
 // Land in the south-west, x 0..2000, z -2000..0, 5 m high; the rest is sea.
 const map: GameMap = {
@@ -58,6 +58,21 @@ function colorAt(mesh: THREE.Mesh, x: number, z: number): THREE.Color {
 
 const lightness = (c: THREE.Color) => c.r + c.g + c.b;
 
+/** A one-number vertex attribute at the vertex nearest to (x, z). */
+function attrAt(mesh: THREE.Mesh, name: string, x: number, z: number): number {
+  const pos = mesh.geometry.getAttribute('position');
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    const d = Math.hypot(pos.getX(i) - x, pos.getZ(i) - z);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return mesh.geometry.getAttribute(name).getX(best);
+}
+
 describe('terrain layer', () => {
   it('has one ground vertex per height point, at the height of the heightmap', () => {
     const terrain = createTerrain();
@@ -96,18 +111,38 @@ describe('terrain layer', () => {
     expect(roads.geometry.getAttribute('normal').getY(0)).toBeCloseTo(1); // faces up
   });
 
-  it('colors flattened ground grey and takes new heights from setTerrain', () => {
+  it('marks flattened ground for the concrete color and takes new heights from setTerrain', () => {
     const terrain = createTerrain();
     terrain.setMap(map);
-    const before = colorAt(meshOf(terrain.object, 'ground'), 1000, -1000);
+    const flatAt = (mesh: THREE.Mesh) => attrAt(mesh, 'terrainFlat', 1000, -1000);
+    expect(flatAt(meshOf(terrain.object, 'ground'))).toBe(0);
     const flat = { ...map.terrain, heights: map.terrain.heights.slice() };
     flattenRect(flat, { minX: 700, minZ: -1300, maxX: 1300, maxZ: -700 }, GROUND_M);
     terrain.setTerrain(flat);
     const ground = meshOf(terrain.object, 'ground');
-    const after = colorAt(ground, 1000, -1000);
-    expect(after.equals(before)).toBe(false);
-    expect(Math.abs(after.r - after.g)).toBeLessThan(0.02); // grey, not green
+    expect(flatAt(ground)).toBe(1);
+    expect(ground.receiveShadow).toBe(true);
+    expect(groundShade(flat).flat.some((f) => f === 1)).toBe(true);
     expect(boxOf(terrain.object, 'roads')).toBeDefined(); // the roads stay
+  });
+
+  it('blends the ground colors smoothly with height instead of stepping', () => {
+    const grey = terrainColor(GROUND_M, 0, 1);
+    expect(Math.abs(grey.r - grey.g)).toBeLessThan(0.02); // flattened: grey, not green
+    const sand = terrainColor(0.5, 0, 0);
+    const grass = terrainColor(5, 0, 0);
+    expect(lightness(sand)).toBeGreaterThan(lightness(grass)); // pale sand by the water
+    // From the seabed up to the grass the color moves in small steps, with no jump.
+    let prev = terrainColor(-2, 0, 0);
+    for (let h = -2; h <= 6; h += 0.1) {
+      const c = terrainColor(h, 0, 0);
+      expect(Math.abs(lightness(c) - lightness(prev))).toBeLessThan(0.06);
+      prev = c;
+    }
+    // Between flattened and natural ground, a half-way blend.
+    const half = lightness(terrainColor(5, 0, 0.5));
+    expect(half).toBeGreaterThan(Math.min(lightness(grass), lightness(terrainColor(5, 0, 1))));
+    expect(half).toBeLessThan(Math.max(lightness(grass), lightness(terrainColor(5, 0, 1))));
   });
 
   it('shows flat colors and contour lines in the design view, under the design grid', () => {

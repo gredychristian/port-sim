@@ -39,6 +39,20 @@ Hitungan per frame di `?perf=1` (20.000 container, 200 truk), dari `renderer.inf
 
 Sebelumnya container berupa kotak 12 segitiga (sekitar 240.000 segitiga untuk 20.000 container, 2 draw call). FPS di laptop grafis terintegrasi belum diukur: ulangi skenario Jauh, Dekat, dan Acak di atas dan catat hasilnya di tabel Hasil.
 
+## Bayangan dan warna tanah (2026-12-22)
+
+Bayangan matahari (GDD 7.1.7, `render/shadows.ts`): satu shadow map 2048 x 2048, hanya di persegi sekitar titik pandang kamera (sisi 120 sampai 960 m, mengikuti jarak kamera). Bayangan menyala bila kamera lebih dekat dari 1.200 m dan mati lagi di atas 1.500 m. Di mode desain bayangan selalu mati, dan `?shadows=0` mematikannya sama sekali. Warna tanah (GDD 7.1.8) dihitung per piksel di shader, jadi hampir tidak menambah beban.
+
+Cara ukur: `npm run build`, `npx vite preview`, lalu Chrome headless dengan GPU asli laptop (Intel UHD Graphics, ANGLE Direct3D 11), 1920 x 1080. Buka `?perf=1&fps=1` (20.000 container, 200 truk), tunggu 15 detik, lalu hitung frame selama 8 detik di tiga posisi: Jauh (kamera awal, seluruh yard), Dekat (zoom ke dalam yard), Lebih dekat (zoom lagi, di antara tumpukan). Layar 60 Hz, jadi 60 adalah batas atas.
+
+| Versi | Jauh | Dekat | Lebih dekat | Catatan |
+|---|---|---|---|---|
+| Tanpa bayangan (`?shadows=0`) | 60 | 60 | 60 | Dasar pembanding |
+| Bayangan, container memakai model detail LOD0 | 60 | 36 | 51 | Frame terlama 34 ms. Map 1024, filter dasar, atau area lebih kecil hanya menaikkan 1 sampai 3 FPS: bebannya ada di segitiga container yang digambar ulang untuk bayangan |
+| Bayangan, container memakai kotak LOD1 (dipakai) | 60 | 48 | 60 | Bayangan container dari kotak 44 segitiga, bukan 794. Bentuk bayangannya sama |
+
+Di kamera jauh bayangan mati, jadi tetap 60. Semua angka di atas target 30 FPS, jadi resolusi dan area bayangan tidak dikecilkan. Bila di laptop lain FPS turun di bawah 30 saat zoom dekat, coba `?shadows=0` dan catat selisihnya di tabel sesi 30 menit.
+
 ## Sesi 30 menit (Tugas 29, GDD 10.5.3)
 
 Kriteria: satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafis integrasi.
@@ -49,11 +63,12 @@ Kriteria: satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafi
 2. Penghitung menulis: FPS sekarang, rata-rata, FPS terendah (per setengah detik), dan lama sesi. 10 detik pertama (memuat, shader) tidak dihitung, dan jeda saat tab disembunyikan juga tidak dihitung. Muat ulang halaman untuk mulai sesi baru.
 3. Mainkan seperti biasa selama 30 menit: bangun terminal, beli alat, terima kontrak, layani kapal, sebagian waktu di 10x. Jangan pindah tab.
 4. Setelah 30 menit (penghitung menulis `30:00`), catat rata-rata dan terendah di tabel. Tulis juga isi terminal saat itu (jumlah container di yard, kendaraan, kapal).
+5. Bayangan menyala secara bawaan. Bila FPS terendah di bawah 30, ulangi sesi dengan `?fps=1&shadows=0` dan catat keduanya (kolom Bayangan).
 
 ### Hasil
 
-| Tanggal | Perangkat (CPU, GPU) | Browser | Resolusi | Peta | Rata-rata | Terendah | Catatan |
-|---|---|---|---|---|---|---|---|
-| belum diukur | | | | | | | |
+| Tanggal | Perangkat (CPU, GPU) | Browser | Resolusi | Peta | Bayangan | Rata-rata | Terendah | Catatan |
+|---|---|---|---|---|---|---|---|---|
+| belum diukur | | | | | nyala | | | |
 
 Catatan: pengecekan otomatis dengan Chrome headless (tanpa GPU, render perangkat lunak) hanya memastikan tidak ada error di console. Angka FPS-nya tidak dipakai.

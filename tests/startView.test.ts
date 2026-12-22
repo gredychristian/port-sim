@@ -43,4 +43,20 @@ describe('start view of the camera (GDD 7.2.4)', () => {
     expect(view.target.z).toBeCloseTo(-4905, 6);
     expect(view.distanceM).toBeCloseTo(670 * 1.4, 6);
   });
+
+  it('also looks at yard blocks placed without a structure (the ?perf=1 test yard)', () => {
+    const block = {
+      id: 3,
+      origin: { x: 3000, z: -9000 },
+      rotation: 0,
+      bays: 40,
+      rows: 6,
+      slotSizes: [],
+      use: 'import' as const,
+    };
+    const view = startView(null, [], [block]);
+    expect(view.target.x).toBeGreaterThan(3000);
+    expect(view.target.z).toBeLessThan(-9000); // rows run north of the origin
+    expect(view.distanceM).toBeGreaterThanOrEqual(800);
+  });
 });

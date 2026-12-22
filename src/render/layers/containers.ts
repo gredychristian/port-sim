@@ -31,6 +31,12 @@
 // only the model changed, not where a container stands.
 // pick() finds the container under the cursor; the selected one is drawn
 // in a highlight color (setHighlight).
+//
+// Shadows (render/shadows.ts): a pool's shadow is always cast by its LOD1
+// box (44 triangles, not 794), so the shadow pass stays cheap next to the
+// camera where LOD0 shows. While shadows are on (setShadows), a pool in
+// LOD0 keeps its LOD1 mesh in the scene for the shadow pass only: in the
+// main pass that mesh draws no instances (shadowOnlyWhileLod0).
 import * as THREE from 'three';
 import { chassisSlotOffsetM } from '../../shared/chassis';
 import type { ContainerChange, FullState } from '../../shared/protocol';
@@ -64,6 +70,27 @@ export type CarryMatrix = (
   alongM?: number,
 ) => boolean;
 
+/** Whether the layer's shadows are on; shared by its pools. */
+interface ShadowState {
+  on: boolean;
+}
+
+/**
+ * The main pass draws no instances of this mesh while its pool shows LOD0;
+ * the shadow pass (which does not run these hooks) draws them all.
+ */
+function shadowOnlyWhileLod0(mesh: THREE.InstancedMesh, lodOf: () => Lod): void {
+  let count = 0;
+  mesh.onBeforeRender = () => {
+    if (lodOf() !== 0) return;
+    count = mesh.count;
+    mesh.count = 0;
+  };
+  mesh.onAfterRender = () => {
+    if (lodOf() === 0) mesh.count = count;
+  };
+}
+
 /** Two InstancedMesh, LOD0 and LOD1, that share one set of instances. Only one is visible. */
 class LodPool {
   meshes: [THREE.InstancedMesh, THREE.InstancedMesh];
@@ -76,6 +103,7 @@ class LodPool {
     private model: ModelLods,
     private material: THREE.Material,
     capacity: number,
+    private shadows: ShadowState,
   ) {
     this.meshes = this.makeMeshes(capacity);
   }
@@ -83,16 +111,26 @@ class LodPool {
   private makeMeshes(capacity: number): [THREE.InstancedMesh, THREE.InstancedMesh] {
     const matrices = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 16), 16);
     const colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    const make = (geometry: THREE.BufferGeometry, lod: Lod) => {
+    const make = (geometry: THREE.BufferGeometry) => {
       const mesh = new THREE.InstancedMesh(geometry, this.material, 0);
       mesh.instanceMatrix = matrices;
       mesh.instanceColor = colors;
       mesh.count = this.ids.length;
-      mesh.visible = this.lod === lod;
       this.parent.add(mesh);
       return mesh;
     };
-    return [make(this.model.lod0, 0), make(this.model.lod1, 1)];
+    const lod0 = make(this.model.lod0);
+    lod0.userData.castsNoShadow = true; // its LOD1 twin casts it (shadows.ts markShadows)
+    const lod1 = make(this.model.lod1);
+    shadowOnlyWhileLod0(lod1, () => this.lod);
+    const meshes: [THREE.InstancedMesh, THREE.InstancedMesh] = [lod0, lod1];
+    this.showLod(meshes);
+    return meshes;
+  }
+
+  private showLod(meshes = this.meshes): void {
+    meshes[0].visible = this.lod === 0;
+    meshes[1].visible = this.lod === 1 || this.shadows.on;
   }
 
   get capacity(): number {
@@ -101,8 +139,7 @@ class LodPool {
 
   setLod(lod: Lod): void {
     this.lod = lod;
-    this.meshes[0].visible = lod === 0;
-    this.meshes[1].visible = lod === 1;
+    this.showLod();
   }
 
   /** Sets (or adds) the instance for this container. */
@@ -277,6 +314,8 @@ export interface ContainerLayer {
    * is LOD1 (seen from high above).
    */
   update(camera: THREE.Camera, designView: boolean): void;
+  /** Shadows on or off (render/shadows.ts): pools in LOD0 keep their LOD1 box for the shadow. */
+  setShadows(on: boolean): void;
   /** Id of the nearest container hit by the ray (in the yard or carried), or null. */
   pick(raycaster: THREE.Raycaster): number | null;
   /** The nearest container on board a ship hit by the ray, and how far. */
@@ -300,6 +339,7 @@ export function createContainerLayer(
   let moving: Record<ContainerSize, [FrameBatch, FrameBatch]> | null = null;
 
   const cells = new Map<string, Cell>();
+  const shadows: ShadowState = { on: false };
   const where = new Map<number, LodPool>(); // container id -> its pool, for those in the yard
   // Yard stacks ("block:bay:row" -> tier -> container id), so a container
   // stands on the real heights of those under it (a high cube is taller).
@@ -355,7 +395,7 @@ export function createContainerLayer(
     }
     let pool = cell.pools[size];
     if (!pool) {
-      pool = new LodPool(group, m[size], material, FIRST_CAPACITY);
+      pool = new LodPool(group, m[size], material, FIRST_CAPACITY, shadows);
       pool.setLod(cell.lod);
       cell.pools[size] = pool;
     }
@@ -441,7 +481,7 @@ export function createContainerLayer(
         matrix.compose(pos, rot, scale);
         let pool = sc.pools[c.size];
         if (!pool) {
-          pool = new LodPool(frame, models[c.size], material, FIRST_CAPACITY);
+          pool = new LodPool(frame, models[c.size], material, FIRST_CAPACITY, shadows);
           sc.pools[c.size] = pool;
         }
         pool.set(c.id, matrix, colorOf(c));
@@ -581,6 +621,15 @@ export function createContainerLayer(
           carried.delete(ch.id);
         }
       }
+    },
+
+    setShadows(on) {
+      if (on === shadows.on) return;
+      shadows.on = on;
+      for (const cell of cells.values()) {
+        for (const pool of Object.values(cell.pools)) pool.setLod(cell.lod);
+      }
+      // Ship pools follow in update (setLod every frame).
     },
 
     update(camera, designView) {

@@ -28,6 +28,7 @@ import { createContainerLayer } from './layers/containers';
 import { createMoverLayer } from './layers/movers';
 import { createPathMarkLayer } from './layers/pathMarks';
 import { createShipLayer } from './layers/ships';
+import { createSunShadow, markShadows, shadowsAllowed } from './shadows';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
 import { LIGHT, SKY } from './palette';
@@ -69,6 +70,8 @@ export function createRenderer(container: HTMLElement): Renderer {
   scene.add(sun);
   const ambient = new THREE.HemisphereLight(LIGHT.sky, LIGHT.ground, 1.2);
   scene.add(ambient);
+  // Shadows near the camera, off far out and in the design view, `?shadows=0` for none (shadows.ts).
+  const sunShadow = createSunShadow(renderer, scene, sun, shadowsAllowed(location.search));
   // Grayer sky and rain in bad weather (weather.ts).
   const weather = createWeatherEffect({ scene, fog, skyColor: SKY_COLOR, sun, ambient });
 
@@ -238,7 +241,7 @@ export function createRenderer(container: HTMLElement): Renderer {
   // the coast, a loaded game at the player's terminal (startView.ts). The
   // design view, when on, moves there too.
   const stopStartView = onFullState((full) => {
-    const view = startView(full.map, full.structures);
+    const view = startView(full.map, full.structures, full.yardBlocks);
     controls.setView(view.target, view.distanceM);
     if (designOn) design.enter(view.target, view.distanceM * VIEW_HEIGHT_PER_DISTANCE);
   });
@@ -259,6 +262,16 @@ export function createRenderer(container: HTMLElement): Renderer {
 
   let last = performance.now();
   let frameId = 0;
+  // Layers add meshes as the game goes on (new ships, cranes, stacks):
+  // mark them for shadows every so many frames while shadows are on.
+  const SHADOW_MARK_EVERY = 30;
+  let shadowMarkIn = 0;
+  const shadowAt = new THREE.Vector3();
+  const markLayers = () => {
+    for (const layer of [containers, movers, ships, structures]) {
+      markShadows(layer.object, true, true);
+    }
+  };
   const frame = (now: number) => {
     const dt = Math.min((now - last) / 1000, 0.1); // cap after a tab switch
     last = now;
@@ -273,6 +286,14 @@ export function createRenderer(container: HTMLElement): Renderer {
     ships.update(now, designOn ? design.camera : camera, designOn);
     containers.update(designOn ? design.camera : camera, designOn);
     structures.update(designOn ? undefined : camera, designOn);
+    const view = controls.getView();
+    const wasOn = sunShadow.isOn();
+    sunShadow.update(shadowAt.set(view.target.x, 0, view.target.z), view.distance, designOn);
+    containers.setShadows(sunShadow.isOn());
+    if (sunShadow.isOn() && (!wasOn || --shadowMarkIn <= 0)) {
+      markLayers();
+      shadowMarkIn = SHADOW_MARK_EVERY;
+    }
     renderer.render(scene, designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);

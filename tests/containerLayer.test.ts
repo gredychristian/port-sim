@@ -169,6 +169,31 @@ describe('container layer', () => {
     expect(drawn(layer.object).map((d) => d.triangles)).toEqual([44]);
   });
 
+  it('casts the shadow of LOD0 containers with the LOD1 box, drawn in the shadow pass only', () => {
+    const layer = createContainerLayer(noCarry, noShips);
+    layer.reset(fullState([container(1, 40, { at: 'yard', blockId: 1, bay: 2, row: 0, tier: 1 })]));
+    const p = yardSlotCenter(BLOCK, 2, 0, 40);
+    layer.update(cameraAt(p.x + 30, 20, p.z), false); // LOD0 up close
+    layer.setShadows(true);
+    const meshes = layer.object.children.filter(
+      (o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.visible && o.count > 0,
+    );
+    expect(meshes).toHaveLength(2); // the detail model and, for its shadow, the box
+    const box = meshes.find((m) => m.geometry.getAttribute('position').count / 3 === 44)!;
+    const detail = meshes.find((m) => m !== box)!;
+    expect(detail.userData.castsNoShadow).toBe(true);
+    // The main pass draws none of the box's instances, then they are back (shadow pass, picking).
+    const scene = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera();
+    const mat = box.material as THREE.Material;
+    box.onBeforeRender({} as THREE.WebGLRenderer, scene, cam, box.geometry, mat, new THREE.Group());
+    expect(box.count).toBe(0);
+    box.onAfterRender({} as THREE.WebGLRenderer, scene, cam, box.geometry, mat, new THREE.Group());
+    expect(box.count).toBe(1);
+    layer.setShadows(false);
+    expect(box.visible).toBe(false);
+  });
+
   it('draws carried containers where their truck or crane holds them', () => {
     const holds = new Map([[7, new THREE.Vector3(300, 5, -400)]]);
     const carry: CarryMatrix = (id, out) => {

@@ -2,9 +2,16 @@
 // heightmap (GameMap.terrain, docs/architecture.md "Terrain"). 1 unit = 1 m.
 //
 // - Ground: one mesh over the whole heightmap, one vertex per height
-//   point. Vertex colors by height and slope (palette.ts TERRAIN): olive
-//   green low land, dull brown hills, concrete grey where the ground was
-//   flattened for the terminal.
+//   point. Colored by height and slope (palette.ts TERRAIN): seabed under
+//   the shallows, a sand strip at the coast, olive green low land, dull
+//   brown hills and bare slopes, concrete grey where the ground was
+//   flattened for the terminal. The color is worked out for every pixel
+//   from the height there (terrainColor, the same in the shader), with soft
+//   bands between, so the coast and the sand line follow the ground
+//   smoothly instead of stepping along the 59 m height grid (GDD 7.1.8).
+//   Slope and flattened ground come per height point (vertex attributes)
+//   and blend over a cell. Only the look: the heightmap and the sim's land
+//   rule stay as they are. It receives the sun's shadows (render/shadows.ts).
 // - Sea: a flat plane at y = 0 over the same grid. Its vertex colors come
 //   from the depth under it: lighter near the coast. Ground under the sea
 //   is hidden by it; sea depth has no rule in the game.
@@ -43,6 +50,10 @@ const DEEP_M = -SEA_FLOOR_M; // at this depth the sea has SEA.deep
 const BEACH_M = 1.8; // land below this is beach colored
 const HILL_M = 30; // land at this height is fully upland colored
 const STEEP_SLOPE = 0.25; // rise per meter where the ground is fully bare
+const BEACH_BAND_M = 0.8; // sand fades into grass over BEACH_M +- this
+const SEABED_FROM_M = -0.5; // under the waterline: fully seabed below this...
+const SEABED_TO_M = 0.15; // ...and fully land above this
+const FLAT_EDGE = [0.3, 0.7] as const; // the flattened share where concrete fades in and is full
 
 export interface TerrainLayer {
   object: THREE.Group;
@@ -61,15 +72,13 @@ interface Built {
   roads: THREE.Mesh | null;
   contours: THREE.LineSegments;
   coast: THREE.LineSegments;
-  shaded: Float32Array; // ground colors, 3D view
-  flat: Float32Array; // ground colors, design view
 }
 
 export function createTerrain(): TerrainLayer {
   const group = new THREE.Group();
   group.name = 'terrain';
 
-  const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const groundMat = terrainMaterial();
   const seaMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   cutBySeaMarks(seaMat); // no sea inside a hull (render/waterCut.ts)
   const roadMat = new THREE.MeshLambertMaterial({ color: MAP_ROAD });
@@ -109,7 +118,6 @@ export function createTerrain(): TerrainLayer {
 
   const applyMode = () => {
     if (!built) return;
-    setColors(built.ground.geometry, designMode ? built.flat : built.shaded);
     built.ground.material = designMode ? groundFlatMat : groundMat;
     built.ground.scale.y = designMode ? DESIGN_SCALE_Y : 1;
     built.sea.visible = !designMode;
@@ -129,6 +137,10 @@ export function createTerrain(): TerrainLayer {
       groundMat,
     );
     ground.name = 'ground';
+    ground.receiveShadow = true; // the sun's shadows (render/shadows.ts)
+    const shade = groundShade(terrain);
+    ground.geometry.setAttribute('terrainSlope', new THREE.BufferAttribute(shade.slope, 1));
+    ground.geometry.setAttribute('terrainFlat', new THREE.BufferAttribute(shade.flat, 1));
     const sea = new THREE.Mesh(
       gridGeometry(terrain, () => 0),
       seaMat,
@@ -137,7 +149,10 @@ export function createTerrain(): TerrainLayer {
     setColors(sea.geometry, seaColors(terrain));
     const roadGeo = roads.length > 0 ? roadGeometry(roads, terrain) : null;
     const roadMesh = roadGeo ? new THREE.Mesh(roadGeo, roadMat) : null;
-    if (roadMesh) roadMesh.name = 'roads';
+    if (roadMesh) {
+      roadMesh.name = 'roads';
+      roadMesh.receiveShadow = true;
+    }
     const contours = new THREE.LineSegments(contourGeometry(terrain, false), contourMat);
     contours.name = 'contours';
     const coast = new THREE.LineSegments(contourGeometry(terrain, true), coastMat);
@@ -148,9 +163,9 @@ export function createTerrain(): TerrainLayer {
       roads: roadMesh,
       contours,
       coast,
-      shaded: groundColors(terrain),
-      flat: flatGroundColors(terrain),
     };
+    // Vertex colors for the design view only; the 3D view colors in its shader (terrainMaterial).
+    setColors(ground.geometry, flatGroundColors(terrain));
     group.add(ground, sea, contours, coast);
     if (roadMesh) group.add(roadMesh);
     applyMode();
@@ -278,22 +293,114 @@ function fill(hm: Heightmap, colorAt: (h: number, col: number, row: number) => T
   return out;
 }
 
-/** 3D view ground colors (linear color space, like THREE.Color). */
-export function groundColors(hm: Heightmap): Float32Array {
-  const lowland = new THREE.Color(TERRAIN.lowland);
-  const upland = new THREE.Color(TERRAIN.upland);
-  const steep = new THREE.Color(TERRAIN.steep);
-  const beach = new THREE.Color(TERRAIN.beach);
-  const seabed = new THREE.Color(TERRAIN.seabed);
-  const flat = new THREE.Color(TERRAIN.flat);
-  const c = new THREE.Color();
-  return fill(hm, (h, col, row) => {
-    if (h < 0) return c.copy(seabed);
-    if (isFlattened(hm, col, row)) return c.copy(flat);
-    if (h < BEACH_M) return c.copy(beach);
-    c.lerpColors(lowland, upland, Math.min(1, (h - BEACH_M) / (HILL_M - BEACH_M)));
-    return c.lerp(steep, Math.min(1, slopeAt(hm, col, row) / STEEP_SLOPE));
-  });
+/**
+ * Per height point, what the color needs besides the height: how bare the
+ * slope is (0 to 1) and whether the ground is flattened (0 or 1). Between
+ * points the GPU blends them.
+ */
+export function groundShade(hm: Heightmap): { slope: Float32Array; flat: Float32Array } {
+  const n = hm.size;
+  const slope = new Float32Array(n * n);
+  const flat = new Float32Array(n * n);
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      const i = row * n + col;
+      slope[i] = Math.min(1, slopeAt(hm, col, row) / STEEP_SLOPE);
+      flat[i] = isFlattened(hm, col, row) ? 1 : 0;
+    }
+  }
+  return { slope, flat };
+}
+
+/** GLSL smoothstep: 0 below a, 1 above b, a soft S between. */
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * The 3D view color of the ground at height h (m), slope share (0 to 1),
+ * and flattened share (0 to 1), in linear color space like THREE.Color.
+ * The shader of terrainMaterial does the same for every pixel; this one is
+ * for the tests and stays in step with it.
+ */
+export function terrainColor(h: number, slope: number, flat: number, out = new THREE.Color()) {
+  const c = TERRAIN_LINEAR;
+  out.lerpColors(c.lowland, c.upland, Math.min(1, Math.max(0, (h - BEACH_M) / (HILL_M - BEACH_M))));
+  out.lerp(c.steep, slope);
+  const grass = out.clone();
+  out.lerpColors(c.beach, grass, smoothstep(BEACH_M - BEACH_BAND_M, BEACH_M + BEACH_BAND_M, h));
+  out.lerpColors(c.seabed, out.clone(), smoothstep(SEABED_FROM_M, SEABED_TO_M, h));
+  return out.lerp(c.flat, smoothstep(FLAT_EDGE[0], FLAT_EDGE[1], flat));
+}
+
+const TERRAIN_LINEAR = {
+  lowland: new THREE.Color(TERRAIN.lowland),
+  upland: new THREE.Color(TERRAIN.upland),
+  steep: new THREE.Color(TERRAIN.steep),
+  beach: new THREE.Color(TERRAIN.beach),
+  seabed: new THREE.Color(TERRAIN.seabed),
+  flat: new THREE.Color(TERRAIN.flat),
+};
+
+const glsl = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+
+/**
+ * The 3D view ground material: Lambert light (and shadows), with the color
+ * of terrainColor worked out per pixel from the interpolated height.
+ */
+function terrainMaterial(): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial();
+  mat.onBeforeCompile = (shader) => {
+    for (const [name, color] of Object.entries(TERRAIN_LINEAR)) {
+      shader.uniforms[`terrain_${name}`] = { value: color };
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+attribute float terrainSlope;
+attribute float terrainFlat;
+varying float vTerrainH;
+varying float vTerrainSlope;
+varying float vTerrainFlat;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vTerrainH = position.y;
+vTerrainSlope = terrainSlope;
+vTerrainFlat = terrainFlat;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 terrain_lowland;
+uniform vec3 terrain_upland;
+uniform vec3 terrain_steep;
+uniform vec3 terrain_beach;
+uniform vec3 terrain_seabed;
+uniform vec3 terrain_flat;
+varying float vTerrainH;
+varying float vTerrainSlope;
+varying float vTerrainFlat;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  float h = vTerrainH;
+  vec3 c = mix(terrain_lowland, terrain_upland, clamp((h - ${glsl(BEACH_M)}) / ${glsl(HILL_M - BEACH_M)}, 0.0, 1.0));
+  c = mix(c, terrain_steep, vTerrainSlope);
+  c = mix(terrain_beach, c, smoothstep(${glsl(BEACH_M - BEACH_BAND_M)}, ${glsl(BEACH_M + BEACH_BAND_M)}, h));
+  c = mix(terrain_seabed, c, smoothstep(${glsl(SEABED_FROM_M)}, ${glsl(SEABED_TO_M)}, h));
+  c = mix(c, terrain_flat, smoothstep(${glsl(FLAT_EDGE[0])}, ${glsl(FLAT_EDGE[1])}, vTerrainFlat));
+  diffuseColor.rgb *= c;
+}`,
+      );
+  };
+  return mat;
 }
 
 /** 3D view sea colors: lighter over shallow water. */

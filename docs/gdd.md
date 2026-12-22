@@ -353,6 +353,8 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 4. Detailing objek dilakukan bertahap setelah terrain baru selesai: container, kapal feeder, HMC, truk dan chassis, tugboat, reach stacker, RTG, lalu dermaga, yard, dan gate. Tetap low-poly, tetapi detail penting harus terlihat dari jarak kamera normal (contoh: corrugation dan pintu container, rumah geladak dan palka kapal, outrigger dan boom HMC, fender dan bollard dermaga). Semua memakai dimensi asli. Upgrade ke grafis HD bisa dilakukan nanti.
 5. Animasi minimal tetapi jujur: container benar-benar terlihat diangkat crane dari kapal ke truk, dibawa truk, dan disusun di yard, begitu juga sebaliknya. Tidak ada container yang muncul atau hilang begitu saja.
 6. Container di kapal terlihat nyata, baik di geladak maupun di dalam palka: jumlah dan tumpukannya sesuai muatan saat itu, dan berkurang atau bertambah satu per satu saat bongkar muat. Urutan kerja per bay mengikuti praktik nyata: container geladak di atas tutup palka dibongkar dulu, crane mengangkat tutup palka dan menaruhnya di dermaga, lalu mengambil atau memasukkan container di dalam palka. Setelah palka selesai, tutup palka dipasang kembali sebelum container geladak dimuat. Kapal hanya boleh pergi bila semua tutup palka sudah tertutup.
+7. Bayangan matahari pada container, alat, kapal, dan bangunan agar tidak terlihat mengambang. Bayangan hanya digambar di area dekat titik pandang kamera, mati sendiri saat kamera jauh dan di mode desain, dan bisa dimatikan untuk laptop yang berat dengan `?shadows=0` di alamat game.
+8. Peralihan warna terrain (laut dangkal, pasir, rumput, bukit, beton tanah yang diratakan) halus, tidak bertangga mengikuti grid heightmap. Ini hanya soal tampilan: data heightmap dan aturan daratan di sim tidak berubah.
 
 ### 7.2 Kamera dan kontrol
 
@@ -412,6 +414,8 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    4. Alat besar (crane): 40.
 
 Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 20.000 container dengan instancing di laptop target. Bila di bawah 30 FPS, angkanya diturunkan.
+
+4. Target 30 FPS berlaku dengan bayangan menyala (7.1.7). Bila bayangan membuat FPS turun di bawah 30, resolusi atau area bayangan dikecilkan. Pemain dengan laptop berat bisa mematikannya dengan `?shadows=0`. Hasil uji dicatat di `docs/perf-notes.md`.
 
 ### 8.3 Save dan load
 
