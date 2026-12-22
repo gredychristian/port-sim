@@ -3,9 +3,10 @@
 // (site and mode, NewGameScreen.tsx). Store field startStage. The video is
 // assets/video/intro.mp4 (served at video/intro.mp4); without the file, or
 // when it cannot play, the title screen comes at once. A click, Escape,
-// Enter, or Space skips the video. Browsers do not play sound before the
-// first click: the video then plays muted, with a button to turn the
-// sound on.
+// Enter, or Space skips the video. Two icon buttons: sound (on at the
+// start; a press mutes it, and the icon shows the muted state) and skip.
+// Browsers do not play sound before the first click: the video then starts
+// muted, and the sound button turns it on.
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../icons';
 import { useGameStore } from '../store';
@@ -54,22 +55,31 @@ function IntroVideo() {
         onError={toTitle}
       />
       <div className="intro-buttons">
-        {muted && (
-          <button
-            type="button"
-            className="intro-skip"
-            onClick={(e) => {
-              e.stopPropagation(); // not a skip
-              if (video.current) video.current.muted = false;
-              setMuted(false);
-            }}
-          >
-            <Icon name="sound" />
-            Nyalakan suara
-          </button>
-        )}
-        <button type="button" className="intro-skip" onClick={toTitle}>
-          Lewati
+        <button
+          type="button"
+          className={muted ? 'intro-button off' : 'intro-button'}
+          aria-pressed={!muted}
+          aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}
+          title={muted ? 'Nyalakan suara' : 'Matikan suara'}
+          onClick={(e) => {
+            e.stopPropagation(); // not a skip
+            if (video.current) video.current.muted = !muted;
+            setMuted(!muted);
+          }}
+        >
+          <Icon name={muted ? 'soundOff' : 'sound'} />
+        </button>
+        <button
+          type="button"
+          className="intro-button"
+          aria-label="Lewati video"
+          title="Lewati video"
+          onClick={(e) => {
+            e.stopPropagation();
+            toTitle();
+          }}
+        >
+          <Icon name="skip" />
         </button>
       </div>
     </div>

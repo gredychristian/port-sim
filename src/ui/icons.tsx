@@ -41,7 +41,9 @@ export type IconName =
   | 'chevronLeft'
   | 'bug'
   | 'orbit'
-  | 'sound';
+  | 'sound'
+  | 'soundOff'
+  | 'skip';
 
 /** Path data per icon (SVG "d" strings, 24 x 24 box). */
 const PATHS: Record<IconName, string[]> = {
@@ -105,6 +107,8 @@ const PATHS: Record<IconName, string[]> = {
     'M20 19l-3-2',
   ],
   sound: ['M4 9h4l5-4v14l-5-4H4z', 'M16 9a4 4 0 0 1 0 6', 'M18.5 6.5a7.5 7.5 0 0 1 0 11'],
+  soundOff: ['M4 9h4l5-4v14l-5-4H4z', 'M16.5 9.5l5 5', 'M21.5 9.5l-5 5'],
+  skip: ['M4 12h12', 'M11 6l6 6-6 6', 'M20 5v14'],
   orbit: [
     'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
     'M3 12c0-3 4-5 9-5s9 2 9 5-4 5-9 5',

@@ -2011,22 +2011,33 @@ kbd {
   gap: 8px;
 }
 
-#root .intro-skip {
-  min-height: 34px;
-  padding: 0 16px;
+#root .intro-button,
+#root .intro-button[aria-pressed='true'] {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 999px;
+  border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   color: rgba(255, 255, 255, 0.85);
-  font-size: var(--text-sm);
-  letter-spacing: 0.04em;
+  font-size: 18px;
 }
 
-#root .intro-skip:hover:not(:disabled) {
+#root .intro-button:hover,
+#root .intro-button[aria-pressed='true']:hover {
   background: rgba(255, 255, 255, 0.18);
   color: #fff;
+}
+
+/* The sound button with the sound off: dimmer, like a disabled control. */
+#root .intro-button.off {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.25);
+  color: rgba(255, 255, 255, 0.45);
 }
 
 /* The title screen and the new game screen share one dark backdrop. */
