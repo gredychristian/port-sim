@@ -36,7 +36,9 @@
 // The crane is free again once its hook is up after the last half. Each
 // move and the time a crane works for a ship count toward the KPI
 // (sim/kpi.ts). Cranes on one quay keep their distance and never pass each
-// other (sim/rail.ts). No random numbers here.
+// other (sim/rail.ts). An idle crane makes way: it moves along the quay
+// out of what the busy cranes cover (makeWay), and a crane moves only as
+// far as the cranes beside it allow (moveOnQuay). No random numbers here.
 //
 // Wind over the safe limit (systems/weather.ts, rules.json weather
 // craneMaxWindMs): a crane finishes the motion under way and puts down a
@@ -49,6 +51,7 @@ import type {
   Container,
   ContainerSize,
   Job,
+  RulesData,
   Ship,
   ShipClass,
   Unit,
@@ -84,19 +87,27 @@ import { laneLayout, quayPoint, straightHalfM } from '../quays';
 import { earnStevedoring } from './economy';
 import {
   alongOf,
+  atAlong,
   freeUnit,
+  halfLengthM,
   moveToward,
+  railLimits,
+  railTargets,
   releaseTruck,
   speedMs,
   stretchOf,
   takeUnit,
+  type RailMachine,
   type Stretch,
 } from '../rail';
+import rulesJson from '../../data/rules.json';
 import type { World } from '../world';
 import { isDown } from './maintenance';
 import { shipClassOf } from './ships';
 import { quayOf, type Quay } from './tugs';
 import { cranesStopped } from './weather';
+
+const rules: RulesData = rulesJson;
 
 export function isCrane(u: Unit): boolean {
   return equipmentItem(u.equipmentId)?.kind === 'hmc';
@@ -228,6 +239,98 @@ export function craneStretch(w: World, quay: Quay, crane: Unit): Stretch {
 }
 
 /**
+ * True for a crane with nothing to do now: no job, no load given to it, no
+ * discharge kept for it, no cover, its hook still. Such a crane makes way
+ * for the others (sim/rail.ts).
+ */
+export function craneIdle(w: World, crane: Unit): boolean {
+  return (
+    crane.state === 'idle' &&
+    crane.jobId === undefined &&
+    !hookBusy(w, crane) &&
+    !keptDischarge(w, crane) &&
+    loadsOf(w, crane).length === 0 &&
+    !hatchOfCrane(w, crane)
+  );
+}
+
+/**
+ * One crane of a quay as the rail rules see it: a broken or serviced crane
+ * covers its body, a busy one its craneStretch, an idle one nothing (it
+ * makes way), unless `fixed` says it stays (then its body). Without
+ * claims every crane is only its body (for railLimits).
+ */
+export function craneOnRail(
+  w: World,
+  quay: Quay,
+  u: Unit,
+  claims = true,
+  fixed?: (u: Unit) => boolean,
+): RailMachine {
+  const at = alongOf(quay, u.pos);
+  const half = halfLengthM(u);
+  const room = Math.max(0, quay.lengthM / 2 - half);
+  let claim: Stretch | null = null;
+  if (claims) {
+    if (isDown(u) || (fixed?.(u) && craneIdle(w, u))) claim = stretchOf(u, at, at);
+    else if (!craneIdle(w, u)) claim = craneStretch(w, quay, u);
+  }
+  return { id: u.id, at, half, room, claim };
+}
+
+/** The other cranes of a quay on the rail (craneOnRail). */
+export function quayRail(
+  w: World,
+  quay: Quay,
+  me: Unit | null,
+  claims = true,
+  fixed?: (u: Unit) => boolean,
+): RailMachine[] {
+  return cranesOn(w, quay.id)
+    .filter((u) => u !== me)
+    .map((u) => craneOnRail(w, quay, u, claims, fixed));
+}
+
+/**
+ * Moves a crane up to distM toward goal along its quay, but only as far as
+ * the cranes beside it allow (sim/rail.ts railLimits). True once it is there.
+ */
+function moveOnQuay(w: World, crane: Unit, goal: Vec2, distM: number): boolean {
+  const quay = crane.post?.at === 'quay' ? quayOf(w, crane.post.quayId) : undefined;
+  if (!quay) return moveToward(crane, goal, distM);
+  const me = craneOnRail(w, quay, crane, false);
+  const lim = railLimits(me, quayRail(w, quay, crane, false), rules.jobs.unitGapM);
+  const want = alongOf(quay, goal);
+  const along = Math.max(lim.lo, Math.min(lim.hi, want));
+  if (along === want) return moveToward(crane, goal, distM);
+  moveToward(crane, atAlong(quay, goal, along), distM);
+  return false;
+}
+
+/**
+ * Idle cranes make way: each moves along its quay toward where it is clear
+ * of what the busy cranes cover and of the other idle ones (sim/rail.ts
+ * railTargets). Not in wind over the cranes' limit (nothing moves then).
+ */
+function makeWay(w: World, dt: number): void {
+  for (const s of w.structures) {
+    if (s.type !== 'quay') continue;
+    const list = cranesOn(w, s.id);
+    if (list.length < 2) continue;
+    const quay = s as Quay;
+    const targets = railTargets(
+      list.map((u) => craneOnRail(w, quay, u)),
+      rules.jobs.unitGapM,
+    );
+    for (const u of list) {
+      const t = targets.get(u.id);
+      if (t === undefined || Math.abs(t - alongOf(quay, u.pos)) < 1e-6) continue;
+      moveOnQuay(w, u, atAlong(quay, u.pos, t), speedMs(u) * dt);
+    }
+  }
+}
+
+/**
  * Where a truck stands under a crane: in the truck lane of the quay, level
  * with the crane, kept inside the quay. Heading = the quay's. `at` = where
  * the crane stands (or will stand) to serve it.
@@ -282,7 +385,7 @@ function takeLoads(w: World, dt: number): void {
       continue;
     }
     const goal = craneGoal(w, crane, loads[0]!);
-    if (goal) moveToward(crane, goal, speedMs(crane) * dt);
+    if (goal) moveOnQuay(w, crane, goal, speedMs(crane) * dt);
   }
 }
 
@@ -295,6 +398,7 @@ export function cranes(w: World, dt: number): void {
     counted.add(crane.id);
     addCraneTime(w, shipId, crane.id, dt);
   };
+  if (!stopped) makeWay(w, dt);
   hatchMoves(w, dt, stopped, work);
   if (!stopped) takeLoads(w, dt);
   let done: Job[] | null = null;
@@ -327,11 +431,11 @@ export function cranes(w: World, dt: number): void {
 }
 
 /**
- * Moves the crane to its spot for a job (only while its hook is still).
- * True once it stands there.
+ * Moves the crane to its spot for a job (only while its hook is still, and
+ * only as far as the cranes beside it allow). True once it stands there.
  */
-function goTo(crane: Unit, goal: Vec2 | null, dt: number): boolean {
-  return goal !== null && moveToward(crane, goal, speedMs(crane) * dt);
+function goTo(w: World, crane: Unit, goal: Vec2 | null, dt: number): boolean {
+  return goal !== null && moveOnQuay(w, crane, goal, speedMs(crane) * dt);
 }
 
 /**
@@ -365,7 +469,7 @@ function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number
   if (hookBusy(w, crane)) return;
   const ship = w.ships.find((s) => s.id === job.shipId);
   if (c.loc.at === 'ship') {
-    if (!ship || !goTo(crane, craneGoal(w, crane, job), dt)) return;
+    if (!ship || !goTo(w, crane, craneGoal(w, crane, job), dt)) return;
     const target = shipPickTarget(w, ship, c);
     if (target) startHalf(w, crane, 'pick', target, opts(job, c.size));
     return;
@@ -433,7 +537,7 @@ function loadStep(w: World, job: Job, crane: Unit, c: Container, dt: number): bo
   }
   if (hookBusy(w, crane)) return false;
   if (truck && c.loc.at === 'unit' && c.loc.unitId === truck.id) {
-    if (!goTo(crane, craneGoal(w, crane, job), dt)) return false;
+    if (!goTo(w, crane, craneGoal(w, crane, job), dt)) return false;
     const target = truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot);
     startHalf(w, crane, 'pick', target, opts(job, c.size));
     return false;
@@ -510,7 +614,7 @@ function coverStep(
   const o = { wait: false, shipId: ship.id, spreader: 40 as const };
   if (h.state !== 'lifted') {
     const from = h.move === 'close' ? onQuay : onHold;
-    if (!from || !goTo(crane, goal, dt)) return;
+    if (!from || !goTo(w, crane, goal, dt)) return;
     startHalf(w, crane, 'pick', from, o);
     return;
   }

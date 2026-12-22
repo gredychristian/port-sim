@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { isYardPlacementValid } from '../../shared/geometry';
+import { isYardPlacementValid, yardSlotCenter } from '../../shared/geometry';
 import type { Container, ContainerSize, Job, YardBlock } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
+import { alongOf, halfLengthM } from '../rail';
 import { stepWorld } from '../clock';
 import { YARD, addUnit, runUntil, terminal } from '../testing/terminal';
+import { workSpot } from '../yardWork';
 import type { World } from '../world';
 import { laneSpot, stackIn, topTier } from './yard';
 
@@ -149,6 +151,45 @@ describe('taking a container out', () => {
     expect(halves).toEqual([90, 90]);
     stepWorld(w);
     expect(stacker.jobId).toBeUndefined();
+  });
+});
+
+describe('two yard machines too close (sim/rail.ts)', () => {
+  it('3 m apart with the stack between them: they move apart and the job is done', () => {
+    const { w, yardId, block, stacker } = yardWithStacker();
+    const other = addUnit(w, 'reach-stacker-45', YARD.center, { at: 'yard', blockId: yardId });
+    const bay = laneBay(block, 20) + 2;
+    const bottom = put(w, yardId, 20, bay, 0, 1);
+    put(w, yardId, 20, bay, 0, 2); // on top: a rehandle first
+    const at = alongOf(YARD, yardSlotCenter(block, bay, 0, 20));
+    // Bodies 3 m apart (unitGapM is 4 m), the stack right between them.
+    const half = halfLengthM(stacker);
+    stacker.pos = workSpot(w, stacker, yardId, at - half - 1.5)!;
+    other.pos = workSpot(w, other, yardId, at + half + 1.5)!;
+    stacker.heading = other.heading = YARD.rotation;
+    const job: Job = {
+      id: w.nextId++,
+      kind: 'pickup',
+      containerId: bottom.id,
+      stage: 'yard',
+      truckId: w.nextId++,
+      truckParked: true,
+      truckPos: laneSpot(w, { blockId: yardId, bay, row: 0 }, 20)!,
+      truckHeading: YARD.rotation,
+      passedGate: true,
+    };
+    w.jobs.push(job);
+    let closest = Infinity;
+    runUntil(w, () => {
+      const gap =
+        Math.abs(alongOf(YARD, stacker.pos) - alongOf(YARD, other.pos)) -
+        halfLengthM(stacker) -
+        halfLengthM(other);
+      if (w.gameTime > 60) closest = Math.min(closest, gap); // a minute to move apart
+      return bottom.loc.at === 'gateTruck';
+    });
+    expect(job.stage).toBe('out');
+    expect(closest).toBeGreaterThanOrEqual(rules.jobs.unitGapM - 1e-6);
   });
 });
 

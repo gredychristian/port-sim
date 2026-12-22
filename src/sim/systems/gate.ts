@@ -19,6 +19,16 @@
 // stack is kept for it). Finding one costs a search, so receive trucks are
 // looked for every RECEIVE_EVERY_S only.
 //
+// Export slots go by ship order (GDD 4.3): the berthed ships first (the
+// earliest tied up first), then the others by their contract's arrival.
+// A shipper's truck for a ship is called only while the free slots left in
+// the working export blocks, per size, still hold every export container
+// of the ships before it that is not in the terminal yet (the lanes of a
+// block are either 20 ft or 40 ft, so each size counts alone), and room to
+// dig one out of a full stack while those ships still have that size to
+// come or to load. So the yard never fills with the next ship's boxes
+// while the ship at the quay still waits for its own.
+//
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import { mapHasCityRoads, reachable, targetNode } from '../../shared/roadGraph';
 import type {
@@ -39,7 +49,7 @@ import { goodGates } from '../nav/roadGraph';
 import type { World } from '../world';
 import { dueUnits } from './deliveries';
 import { spawnVehicle } from './vehicles';
-import { chooseStack } from './yard';
+import { blocksFor, chooseStack, roomIn, topTier } from './yard';
 
 /** Shippers' trucks with export containers are looked for this often (game seconds). */
 export const RECEIVE_EVERY_S = 5;
@@ -132,6 +142,76 @@ export function gate(w: World): void {
   order.sent++;
 }
 
+/** Per ship and size: export containers still outside (come) and still in the yard to load (load). */
+interface ExportsLeft {
+  come: Record<ContainerSize, number>;
+  load: Record<ContainerSize, number>;
+}
+
+/**
+ * The ships with exports still to come in or to load, in the order their
+ * export slots go: berthed ones first (by berthedSince), then by contract
+ * arrival, then id.
+ */
+function shipOrder(w: World, ids: Iterable<number>): number[] {
+  const key = (id: number): [number, number] => {
+    const ship = w.ships.find((s) => s.id === id);
+    if (ship?.berthedSince !== undefined && ship.state === 'berthed') return [0, ship.berthedSince];
+    const contract = w.contracts.active.find((c) => c.shipId === id);
+    return [1, contract?.arriveAt ?? (ship ? 0 : Infinity)];
+  };
+  return [...ids].sort((a, b) => {
+    const [ra, ta] = key(a);
+    const [rb, tb] = key(b);
+    return ra - rb || ta - tb || a - b;
+  });
+}
+
+/**
+ * Per ship, whether a shipper's truck with an export container of each size
+ * may be called now: the free export slots left must still hold the earlier
+ * ships' containers that have not come in, and, while an earlier ship still
+ * has containers of that size to come or to load, room to dig one out of a full stack
+ * (top tier - 1 slots for the rehandles).
+ */
+function exportAllowed(
+  w: World,
+  p: { x: number; z: number },
+): Map<number, Record<ContainerSize, boolean>> {
+  const left = new Map<number, ExportsLeft>();
+  for (const job of w.jobs) {
+    if (job.shipId === undefined) continue;
+    const come = job.kind === 'receive' && job.stage === 'waiting';
+    const load = job.kind === 'load' && (job.stage === 'waiting' || job.stage === 'yard');
+    if (!come && !load) continue;
+    const c = w.containers.get(job.containerId);
+    if (!c) continue;
+    let n = left.get(job.shipId);
+    if (!n) left.set(job.shipId, (n = { come: { 20: 0, 40: 0 }, load: { 20: 0, 40: 0 } }));
+    n[come ? 'come' : 'load'][c.size]++;
+  }
+  const room = { 20: 0, 40: 0 };
+  let dig = 0; // slots one rehandle of a full stack needs
+  for (const b of blocksFor(w, 'export', p)) {
+    room[20] += roomIn(w, b.id, 20);
+    room[40] += roomIn(w, b.id, 40);
+    dig = Math.max(dig, topTier(w, b.id) - 1);
+  }
+  const out = new Map<number, Record<ContainerSize, boolean>>();
+  const come = { 20: 0, 40: 0 };
+  const load = { 20: 0, 40: 0 };
+  const allowed = (z: ContainerSize) => room[z] - come[z] - (come[z] + load[z] > 0 ? dig : 0) >= 1;
+  for (const id of shipOrder(w, left.keys())) {
+    out.set(id, { 20: allowed(20), 40: allowed(40) });
+    const n = left.get(id)!;
+    for (const z of [20, 40] as const) {
+      come[z] += n.come[z];
+      load[z] += n.load[z];
+    }
+  }
+  return out;
+}
+
 /**
  * The cargo owner's truck of the first pickup or receive job that is due
  * (and, for a receive, has a stack to go to) comes in from the city.
@@ -140,6 +220,7 @@ function ownerTruck(w: World): void {
   const receiveNow = w.gameTime % RECEIVE_EVERY_S === 0;
   let entry: DealerEntry | string | null = null;
   const stacks = new Map<ContainerSize, YardStack | null>();
+  let allowed: Map<number, Record<ContainerSize, boolean>> | null = null;
   for (const job of w.jobs) {
     if (job.stage !== 'waiting' || job.startAt === undefined || job.startAt > w.gameTime) continue;
     if (job.kind !== 'pickup' && !(job.kind === 'receive' && receiveNow)) continue;
@@ -151,6 +232,8 @@ function ownerTruck(w: World): void {
     }
     const c = w.containers.get(job.containerId);
     if (!c) continue;
+    allowed ??= exportAllowed(w, entry.gate.center);
+    if (job.shipId !== undefined && allowed.get(job.shipId)?.[c.size] === false) continue;
     if (!stacks.has(c.size))
       stacks.set(c.size, chooseStack(w, c.size, entry.gate.center, 'export'));
     const to = stacks.get(c.size);

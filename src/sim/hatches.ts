@@ -24,7 +24,9 @@
 // container (systems/cranes.ts): closed -> lifted (on its spreader) ->
 // onQuay, and back the same way. Hatch.craneId marks the cover as taken
 // from the start, so no container is planned for that bay's hold or deck
-// meanwhile.
+// meanwhile. A crane takes the cover moves of its own zone of the ship
+// first (systems/jobs.ts, crane zones); with none left there it helps in
+// another zone when its way is safe (CraneSeat.mayTake).
 //
 // On the quay the covers lie in the cover row (GDD 4.3, sim/quays.ts),
 // turned so their length lies across the row, in stacks of up to
@@ -42,7 +44,7 @@ import rulesJson from '../data/rules.json';
 import { hmcSpecOf, travelY } from './craneWork';
 import { laneLayout, quayOf, quayPoint, straightHalfM, type Quay } from './quays';
 import { shipClassOf } from './systems/ships';
-import { alongOf, halfLengthM, stretchClear, stretchOf } from './rail';
+import { alongOf, halfLengthM, stretchOf, type Stretch } from './rail';
 import type { World } from './world';
 
 const rules: RulesData = rulesJson;
@@ -317,16 +319,22 @@ export interface CraneSeat {
   quay: Quay;
   /** Where the crane stands to work at a point on the ground, along its quay. */
   alongAt(p: Vec2): number;
-  /** The stretches the quay's other cranes cover. */
-  others: { lo: number; hi: number }[];
+  /**
+   * True when the crane may cover stretch s of its quay (sim/rail.ts
+   * canClaim: idle cranes make way); helping = for work outside its zone.
+   */
+  mayTake(s: Stretch, helping: boolean): boolean;
+  /** True when 40 ft bay p of the ship is in the crane's zone (systems/jobs.ts). */
+  inZone(ship: Ship, p: number): boolean;
 }
 
 /**
  * The cover moves of the berthed ships of a quay, and which one a free
- * crane takes: the nearest along the quay whose way is clear of the other
- * cranes, and that can be done now (a cover taken off needs a place on the
- * quay, kept for it from now on; one put back must be on top of its
- * stack). True when it took one (the crane is working from now on).
+ * crane takes: one in its own zone while its zone has any, else (helping)
+ * one in another zone; the nearest along the quay whose way it may take
+ * (seat.mayTake), and that can be done now (a cover taken off needs a
+ * place on the quay, kept for it from now on; one put back must be on top
+ * of its stack). True when it took one (the crane is working from now on).
  */
 export function takeHatchMove(
   w: World,
@@ -336,16 +344,26 @@ export function takeHatchMove(
 ): boolean {
   const { crane, quay } = seat;
   const from = alongOf(quay, crane.pos);
-  const options: { ship: Ship; p: number; op: 'open' | 'close'; d: number }[] = [];
+  const all: {
+    ship: Ship;
+    p: number;
+    op: 'open' | 'close';
+    d: number;
+    mine: boolean;
+    to: number;
+  }[] = [];
   for (const ship of ships) {
     const cls = shipClassOf(ship.classId);
     if (!cls || !ship.hatches) continue;
     for (const { p, op } of wanted(ship)) {
       const to = seat.alongAt(bayCenter(ship, cls, p));
-      if (!stretchClear(stretchOf(crane, from, to), seat.others, rules.jobs.unitGapM)) continue;
-      options.push({ ship, p, op, d: Math.abs(to - from) });
+      all.push({ ship, p, op, d: Math.abs(to - from), mine: seat.inZone(ship, p), to });
     }
   }
+  const own = all.some((o) => o.mine);
+  const options = all.filter(
+    (o) => (o.mine || !own) && seat.mayTake(stretchOf(crane, from, o.to), !o.mine),
+  );
   options.sort((a, b) => a.d - b.d);
   for (const { ship, p, op } of options) {
     const h = ship.hatches![p]!;

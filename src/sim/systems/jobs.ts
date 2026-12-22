@@ -45,6 +45,15 @@
 // on deck; a hold whose cover is off already comes first.
 // Every job goes to the nearest free machine (GDD 3.6.3).
 //
+// Crane zones (GDD 3.6.3): the 40 ft bays of the ships berthed at a quay,
+// in order along it, are shared out to the cranes ready there (not broken,
+// not waiting for a service), in order along the quay, as runs of about
+// the same number of bays (planQuay). A crane takes discharges and cover
+// moves in its own zone while its zone has any, and loads in its zone
+// first; then it helps the other zones, if its way is safe: an idle crane
+// with work left in its own zone does not make way for a helper. An idle
+// crane does make way for a crane working in its own zone (sim/rail.ts).
+//
 // Two 20 ft on one truck (GDD 3.5, Task 39). A terminal truck carries 2
 // TEU: one 40 ft, or two 20 ft with the same destination (Unit.truckJobs,
 // Job.truckSlot: the fore and aft halves of its chassis). The pair is
@@ -91,6 +100,7 @@ import rulesJson from '../../data/rules.json';
 import { bay40Of, isDeckTier, stowageTeu } from '../../shared/shipStowage';
 import { removeContainer, stowSpots, type StowSpot } from '../cargo';
 import {
+  bayCenter,
   bayLoads,
   exportPlan,
   hatchMoveWanted,
@@ -101,10 +111,19 @@ import {
 import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import { driveToQuayStop, leaveQuay } from '../quayTraffic';
-import { alongOf, stretchClear, stretchOf, takeTruck, takeUnit, type Stretch } from '../rail';
+import {
+  alongOf,
+  canClaim,
+  stretchOf,
+  takeTruck,
+  takeUnit,
+  type RailMachine,
+  type Stretch,
+} from '../rail';
 import type { World } from '../world';
 import {
   bayPoint,
+  craneOnRail,
   craneStretch,
   cranePoint,
   cranesOn,
@@ -113,6 +132,7 @@ import {
   keptDischarge,
   loadTruckSpot,
   loadsOf,
+  quayRail,
   shipBayPoint,
 } from './cranes';
 import { dealerEntry } from './gate';
@@ -323,8 +343,134 @@ export function hatchMovesOf(w: World, ship: Ship): { p: number; op: 'open' | 'c
   return out;
 }
 
+// ---- Crane zones ----
+
+/** What the dispatchers know of one quay in one dispatch (planQuay). */
+interface QuayPlan {
+  quay: Quay;
+  /** "shipId:p" (a 40 ft bay of a berthed ship) -> the crane whose zone it is. */
+  zones: Map<string, number>;
+  /** Cranes whose zone still has a discharge that no crane has taken. */
+  dischargeLeft: Set<number>;
+  /** Cranes whose zone still has a cover move wanted. */
+  coverLeft: Set<number>;
+  /** The cover moves of each berthed ship (hatchMovesOf), until a crane takes one. */
+  covers: Map<number, { p: number; op: 'open' | 'close' }[]>;
+}
+
+/** The plans of the quays in one dispatch, made when first needed. */
+type QuayPlans = Map<number, QuayPlan>;
+
+const zoneKey = (shipId: number | undefined, p: number) => `${shipId ?? 0}:${p}`;
+
+/** The cover moves a ship needs, from the plan (worked out once per dispatch). */
+function coversOf(w: World, plan: QuayPlan, ship: Ship): { p: number; op: 'open' | 'close' }[] {
+  let list = plan.covers.get(ship.id);
+  if (!list) {
+    list = hatchMovesOf(w, ship);
+    plan.covers.set(ship.id, list);
+  }
+  return list;
+}
+
+/**
+ * The crane zones of a quay (see the top): the 40 ft bays of its berthed
+ * ships in order along the quay, shared out as runs of about the same
+ * number of bays to the cranes ready there, in order along the quay.
+ */
+function planQuay(w: World, quay: Quay): QuayPlan {
+  const plan: QuayPlan = {
+    quay,
+    zones: new Map(),
+    dischargeLeft: new Set(),
+    coverLeft: new Set(),
+    covers: new Map(),
+  };
+  const ready = cranesOn(w, quay.id)
+    .filter((u) => !isDown(u) && takesWork(u))
+    .map((u) => ({ u, at: alongOf(quay, u.pos) }))
+    .sort((a, b) => a.at - b.at || a.u.id - b.u.id);
+  const ships = w.ships.filter((s) => s.berthId === quay.id && s.state === 'berthed');
+  const bays: { key: string; at: number }[] = [];
+  for (const ship of ships) {
+    const cls = shipClassOf(ship.classId);
+    if (!cls) continue;
+    for (let p = 0; p < cls.stowage.bays40; p++) {
+      bays.push({ key: zoneKey(ship.id, p), at: alongOf(quay, bayCenter(ship, cls, p)) });
+    }
+  }
+  if (ready.length === 0 || bays.length === 0) return plan;
+  bays.sort((a, b) => a.at - b.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  bays.forEach((b, i) => {
+    plan.zones.set(b.key, ready[Math.floor((i * ready.length) / bays.length)]!.u.id);
+  });
+  const ids = new Set(ships.map((s) => s.id));
+  for (const j of w.jobs) {
+    if (j.kind !== 'discharge' || j.stage !== 'quay' || j.craneId !== undefined) continue;
+    if (!ids.has(j.shipId ?? 0)) continue;
+    const c = w.containers.get(j.containerId);
+    if (c?.loc.at !== 'ship') continue;
+    const owner = plan.zones.get(zoneKey(j.shipId, bay40Of(c.loc.bay)));
+    if (owner !== undefined) plan.dischargeLeft.add(owner);
+  }
+  for (const ship of ships) {
+    for (const { p } of coversOf(w, plan, ship)) {
+      const owner = plan.zones.get(zoneKey(ship.id, p));
+      if (owner !== undefined) plan.coverLeft.add(owner);
+    }
+  }
+  return plan;
+}
+
+function planOf(w: World, plans: QuayPlans, quay: Quay): QuayPlan {
+  let plan = plans.get(quay.id);
+  if (!plan) {
+    plan = planQuay(w, quay);
+    plans.set(quay.id, plan);
+  }
+  return plan;
+}
+
+/** True when 40 ft bay p of a ship is in the crane's zone (or the ship has no zones). */
+function inZone(plan: QuayPlan, crane: Unit, shipId: number | undefined, p: number): boolean {
+  const owner = plan.zones.get(zoneKey(shipId, p));
+  return owner === undefined || owner === crane.id;
+}
+
+/**
+ * What a free crane may take along its quay (sim/rail.ts canClaim): the
+ * other cranes are worked out once per crane. helping = work outside its
+ * zone: idle cranes with work left in their own zone do not make way then.
+ */
+interface CraneWay {
+  mayTake(s: Stretch, helping: boolean): boolean;
+}
+
+function craneWay(w: World, plan: QuayPlan, crane: Unit): CraneWay {
+  const me = craneOnRail(w, plan.quay, crane, false);
+  let rail: RailMachine[] | null = null;
+  let helpRail: RailMachine[] | null = null;
+  const gap = rules.jobs.unitGapM;
+  return {
+    mayTake(s, helping) {
+      if (helping) {
+        helpRail ??= quayRail(
+          w,
+          plan.quay,
+          crane,
+          true,
+          (u) => plan.dischargeLeft.has(u.id) || plan.coverLeft.has(u.id),
+        );
+        return canClaim(me, s, helpRail, gap);
+      }
+      rail ??= quayRail(w, plan.quay, crane);
+      return canClaim(me, s, rail, gap);
+    },
+  };
+}
+
 /** Free cranes take the cover moves of the ships at their quay. Every DISPATCH_EVERY_S. */
-function startHatchMoves(w: World): void {
+function startHatchMoves(w: World, plans: QuayPlans): void {
   if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
   const berthed = w.ships.filter((s) => s.state === 'berthed' && s.hatches);
   if (berthed.length === 0) return;
@@ -335,15 +481,21 @@ function startHatchMoves(w: World): void {
     if (!quay) continue;
     const ships = berthed.filter((s) => s.berthId === quay.id);
     if (ships.length === 0) continue;
-    const others = cranesOn(w, quay.id)
-      .filter((o) => o !== crane)
-      .map((o) => craneStretch(w, quay, o));
-    takeHatchMove(
+    const plan = planOf(w, plans, quay);
+    const way = craneWay(w, plan, crane);
+    const took = takeHatchMove(
       w,
-      { crane, quay, others, alongAt: (p) => alongOf(quay, cranePoint(w, quay, crane, p)) },
+      {
+        crane,
+        quay,
+        alongAt: (p) => alongOf(quay, cranePoint(w, quay, crane, p)),
+        mayTake: (s, helping) => way.mayTake(s, helping),
+        inZone: (ship, p) => inZone(plan, crane, ship.id, p),
+      },
       ships,
-      (ship) => hatchMovesOf(w, ship),
+      (ship) => coversOf(w, plan, ship),
     );
+    if (took) plan.covers.clear(); // the cover is taken: the moves are worked out again
   }
 }
 
@@ -354,14 +506,15 @@ interface DischargeOption {
   to: number;
   d: number;
   tier: number;
+  mine: boolean; // in the crane's zone
 }
 
 /**
  * A second 20 ft for the truck of `first` (GDD 3.5): off the same ship,
  * on top of its stack, its crane spot within jobs.pairAlongM of the
- * first's and the crane's way there clear, with a stack in the first's
- * yard block. The nearest such; null when there is none, or the block has
- * no room for it.
+ * first's and the crane's way there one it may take, with a stack in the
+ * first's yard block. The nearest such; null when there is none, or the
+ * block has no room for it.
  */
 function dischargePartner(
   w: World,
@@ -369,7 +522,7 @@ function dischargePartner(
   first: DischargeOption,
   options: readonly DischargeOption[],
   top: Set<number>,
-  others: Stretch[],
+  way: CraneWay,
 ): (DischargeOption & { stack: YardStack }) | null {
   const blockId = first.j.to?.blockId;
   if (blockId === undefined) return null;
@@ -385,8 +538,8 @@ function dischargePartner(
     )
     .sort((a, b) => Math.abs(a.to - first.to) - Math.abs(b.to - first.to) || a.j.id - b.j.id);
   for (const p of candidates) {
-    const way = stretchOf(crane, Math.min(first.to, p.to), Math.max(first.to, p.to));
-    if (!stretchClear(way, others, rules.jobs.unitGapM)) continue;
+    const s = stretchOf(crane, Math.min(first.to, p.to), Math.max(first.to, p.to));
+    if (!way.mayTake(s, !p.mine)) continue;
     const stack = stackIn(w, blockId, 20); // the first's stack is kept already
     return stack ? { ...p, stack } : null;
   }
@@ -398,7 +551,7 @@ function dischargePartner(
  * free truck and a stack in the yard, and a second 20 ft for the same
  * truck when one is ready (dischargePartner). Every DISPATCH_EVERY_S.
  */
-function startDischarges(w: World): void {
+function startDischarges(w: World, plans: QuayPlans): void {
   if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
   const quayJobs = w.jobs.filter((j) => j.kind === 'discharge' && j.stage === 'quay');
   const queued = quayJobs.filter((j) => j.craneId === undefined);
@@ -411,10 +564,10 @@ function startDischarges(w: World): void {
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
     const ships = new Set(w.ships.filter((s) => s.berthId === quay.id).map((s) => s.id));
-    // The other cranes of the quay: where they stand and where they go.
-    const others = cranesOn(w, quay.id)
-      .filter((o) => o !== crane)
-      .map((o) => craneStretch(w, quay, o));
+    const plan = planOf(w, plans, quay);
+    // Its own zone while it has work there; else it helps the others.
+    const ownLeft = plan.dischargeLeft.has(crane.id);
+    const way = craneWay(w, plan, crane);
     const from = alongOf(quay, crane.pos);
     const options: DischargeOption[] = queued
       .filter((j) => j.craneId === undefined && ships.has(j.shipId ?? 0) && top.has(j.containerId))
@@ -422,12 +575,14 @@ function startDischarges(w: World): void {
         const c = w.containers.get(j.containerId)!;
         const at = bayPoint(w, c);
         if (!at || c.loc.at !== 'ship' || !canComeOff(w, c)) return [];
+        const mine = inZone(plan, crane, j.shipId, bay40Of(c.loc.bay));
+        if (ownLeft && !mine) return [];
         const to = alongOf(quay, cranePoint(w, quay, crane, at));
-        return [{ j, c, to, d: Math.abs(to - from), tier: c.loc.tier }];
+        return [{ j, c, to, d: Math.abs(to - from), tier: c.loc.tier, mine }];
       })
       .sort((a, b) => a.d - b.d || b.tier - a.tier || a.j.id - b.j.id);
     for (const o of options) {
-      if (!stretchClear(stretchOf(crane, from, o.to), others, rules.jobs.unitGapM)) continue;
+      if (!way.mayTake(stretchOf(crane, from, o.to), !o.mine)) continue;
       const truck = freeTruck(w, quay.center);
       if (!truck) return; // no truck: nothing can start
       if (!stacks.has(o.c.size)) stacks.set(o.c.size, chooseStack(w, o.c.size, quay.center));
@@ -439,7 +594,7 @@ function startDischarges(w: World): void {
       top.delete(o.c.id);
       const pair =
         o.c.size === 20 && truckTeu(truck) >= 2
-          ? dischargePartner(w, crane, o, options, top, others)
+          ? dischargePartner(w, crane, o, options, top, way)
           : null;
       takeTruck(truck, o.j, pair ? 'fore' : undefined);
       if (pair) {
@@ -482,7 +637,7 @@ function yardHeights(w: World): Map<string, number> {
  * unloaded, each with its place on board and a free truck, up to
  * rules.json jobs.loadsPerCrane per crane. Every DISPATCH_EVERY_S.
  */
-function startLoads(w: World): void {
+function startLoads(w: World, plans: QuayPlans): void {
   if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
   const waiting = w.jobs.filter(
     (j) => j.kind === 'load' && j.stage === 'waiting' && j.craneId === undefined,
@@ -496,20 +651,24 @@ function startLoads(w: World): void {
     if (!takesWork(crane)) continue; // waiting for its service
     const quay = quayOf(w, crane.post.quayId);
     if (!quay) continue;
+    let way: CraneWay | null = null;
     for (const ship of w.ships) {
       if (ship.berthId !== quay.id || ship.state !== 'berthed' || unloading.has(ship.id)) continue;
       while (loadsOf(w, crane).length < rules.jobs.loadsPerCrane) {
         const mine = waiting.filter((j) => j.shipId === ship.id && j.craneId === undefined);
         if (mine.length === 0) break;
         heights ??= yardHeights(w);
-        const r = startLoad(w, quay, crane, ship, mine, heights);
+        const plan = planOf(w, plans, quay);
+        way ??= craneWay(w, plan, crane);
+        const at = { quay, plan, way };
+        const r = startLoad(w, at, crane, ship, mine, heights);
         if (r === 'noTruck') return; // no truck: nothing can start
         if (r === 'none') break;
         // A second 20 ft for the same ship from the same block, on the same truck.
         if (r.size !== 20 || truckTeu(r.truck) < 2) continue;
         if (loadsOf(w, crane).length >= rules.jobs.loadsPerCrane) continue;
         const rest = waiting.filter((j) => j.shipId === ship.id && j.craneId === undefined);
-        const pair = startLoad(w, quay, crane, ship, rest, heights, r);
+        const pair = startLoad(w, at, crane, ship, rest, heights, r);
         if (typeof pair === 'object') r.job.truckSlot = 'fore';
       }
     }
@@ -528,23 +687,22 @@ interface StartedLoad {
 /**
  * Gives a crane one load for a ship: the container easiest to fetch (none
  * on top of it, then the block nearest the quay, then the oldest job), at
- * the lowest place on board for its size whose bay the crane can reach
- * without coming near the other cranes (the nearest to it on a tie).
+ * the lowest place on board for its size, in its own zone first, whose bay
+ * the crane may reach (sim/rail.ts: the busy cranes keep their stretches,
+ * the idle ones make way; the nearest to it on a tie).
  * With `first`: the second 20 ft for its truck (aft on the chassis), from
  * its block, with a place on board within jobs.pairAlongM of its place.
  */
 function startLoad(
   w: World,
-  quay: Quay,
+  at: { quay: Quay; plan: QuayPlan; way: CraneWay },
   crane: Unit,
   ship: Ship,
   mine: readonly Job[],
   heights: Map<string, number>,
   first?: StartedLoad,
 ): StartedLoad | 'noTruck' | 'none' {
-  const others = cranesOn(w, quay.id)
-    .filter((o) => o !== crane)
-    .map((o) => craneStretch(w, quay, o));
+  const { quay, plan, way } = at;
   const own = craneStretch(w, quay, crane);
   const from = alongOf(quay, crane.pos);
   const options = mine
@@ -559,7 +717,10 @@ function startLoad(
       return [{ j, c, block, above, d: dist(block.center, quay.center) }];
     })
     .sort((a, b) => a.above - b.above || a.d - b.d || a.j.id - b.j.id);
-  const spotsBySize = new Map<ContainerSize, (StowSpot & { to: number; d: number })[]>();
+  const spotsBySize = new Map<
+    ContainerSize,
+    (StowSpot & { to: number; d: number; mine: boolean })[]
+  >();
   const cls = shipClassOf(ship.classId);
   let loads: BayLoads | undefined;
   let wantDeck = false;
@@ -573,13 +734,16 @@ function startLoad(
         const p = shipBayPoint(w, ship.id, s.bay, o.c.size);
         if (!p) return [];
         const to = alongOf(quay, cranePoint(w, quay, crane, p));
-        return [{ ...s, to, d: Math.abs(to - from) }];
+        const mine = inZone(plan, crane, ship.id, bay40Of(s.bay));
+        return [{ ...s, to, d: Math.abs(to - from), mine }];
       });
-      // The zone wanted now first (the hold until its part is reached), a hold
-      // already open before one still to open, then the lowest, the nearest.
+      // The part wanted now first (the hold until its share is reached), the
+      // crane's own zone, a hold already open before one still to open, then
+      // the lowest, the nearest.
       spots.sort(
         (a, b) =>
           Number(a.deck !== wantDeck) - Number(b.deck !== wantDeck) ||
+          Number(b.mine) - Number(a.mine) ||
           Number(a.opens) - Number(b.opens) ||
           a.height - b.height ||
           a.d - b.d ||
@@ -590,9 +754,9 @@ function startLoad(
     }
     const spot = spotsBySize.get(o.c.size)!.find((s) => {
       if (first && Math.abs(s.to - first.to) > rules.jobs.pairAlongM) return false;
-      const at = stretchOf(crane, s.to, s.to);
-      const way = { lo: Math.min(own.lo, at.lo), hi: Math.max(own.hi, at.hi) };
-      return stretchClear(way, others, rules.jobs.unitGapM);
+      const here = stretchOf(crane, s.to, s.to);
+      const want = { lo: Math.min(own.lo, here.lo), hi: Math.max(own.hi, here.hi) };
+      return way.mayTake(want, !s.mine);
     });
     if (!spot) continue; // no room it can reach for this size; maybe for the other
     const truck = first?.truck ?? freeTruck(w, o.block.center);
@@ -643,13 +807,14 @@ export function jobs(w: World): void {
   // Wind over the cranes' limit (systems/weather.ts): no new crane work
   // starts, so no truck is sent to wait under a crane that stands still.
   const stopped = cranesStopped(w);
-  if (!stopped) startHatchMoves(w); // a cover may need closing with no container left
+  const plans: QuayPlans = new Map(); // the crane zones, worked out when first needed
+  if (!stopped) startHatchMoves(w, plans); // a cover may need closing with no container left
   freeTrucksOffQuays(w);
   if (w.jobs.length === 0) return;
   dropExports(w);
   if (!stopped) {
-    startDischarges(w);
-    startLoads(w);
+    startDischarges(w, plans);
+    startLoads(w, plans);
   }
   // The roads just changed: the vehicles system maps the vehicles onto the
   // new graph first (this step), so their goals mean something again.

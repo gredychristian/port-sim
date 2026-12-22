@@ -5,7 +5,14 @@
 // rails, hence the name). Two machines on one quay or in one block keep
 // rules.json jobs.unitGapM apart and never pass each other: a machine
 // takes a job only when the stretch it covers on the way is clear of the
-// stretches the others cover (where they stand and where they go).
+// stretches the busy and broken machines cover (where they stand and where
+// they go). An idle machine (no job, nothing in hand, its hook or spreader
+// still) does not block: it is pushed along the rail out of the way, and
+// pushes the idle machine beyond it in turn (canClaim, railTargets), as
+// long as they fit before the next busy machine or the rail's end. A
+// machine moves only as far as the bodies around it allow (railLimits), so
+// none ever runs into another, and machines that stand too close already
+// (an old save) may only move apart.
 //
 // A lift takes half of the machine's cycle (3600 / specs.movesPerHour
 // game seconds): one half to pick the container up, one half to put it
@@ -48,9 +55,136 @@ export function stretchOf(u: Unit, from: number, to: number): Stretch {
   return { lo: Math.min(from, to) - half, hi: Math.max(from, to) + half };
 }
 
-/** True when the stretch keeps gapM clear of all the others. */
-export function stretchClear(s: Stretch, others: readonly Stretch[], gapM: number): boolean {
-  return others.every((o) => s.hi + gapM <= o.lo + 1e-6 || o.hi + gapM <= s.lo + 1e-6);
+/** One machine on a rail (a quay or a yard block), as the rail rules see it. */
+export interface RailMachine {
+  id: number;
+  at: number; // its middle along the rail
+  half: number; // half of its length
+  room: number; // how far from the rail's middle its middle may go (either way)
+  /** What it covers (its body included) while it is busy or broken; null = idle: it makes way. */
+  claim: Stretch | null;
+}
+
+const EPS = 1e-6;
+
+/** Rail order: along, then id (two machines never swap places). */
+function railOrder(a: RailMachine, b: RailMachine): number {
+  return a.at - b.at || a.id - b.id;
+}
+
+function bodyOf(m: RailMachine): Stretch {
+  return { lo: m.at - m.half, hi: m.at + m.half };
+}
+
+/** True when two stretches come closer than gapM. */
+function tooNear(a: Stretch, b: Stretch, gapM: number): boolean {
+  return a.hi + gapM > b.lo + EPS && b.hi + gapM > a.lo + EPS;
+}
+
+/**
+ * True when machine `me` may take work covering `want` (its body included):
+ * the part of `want` beyond its body now keeps gapM clear of what the busy
+ * and broken machines cover, and the idle machines in the way can be
+ * pushed ahead along the rail, one after the other, without passing a busy
+ * one or leaving the rail. A machine still standing in what a busy one
+ * covers (it is being pushed out) takes nothing new until it is out.
+ * With push false the idle machines count as standing where they are: the
+ * way is clear now (for a machine at work, which may only move apart from
+ * one too close, never nearer).
+ */
+export function canClaim(
+  me: RailMachine,
+  want: Stretch,
+  others: readonly RailMachine[],
+  gapM: number,
+  push = true,
+): boolean {
+  const body = bodyOf(me);
+  if (push && others.some((o) => o.claim && tooNear(body, o.claim, gapM))) return false;
+  // Only the part beyond its body: two machines too close already may still move apart.
+  const up = want.hi > body.hi + EPS ? { lo: body.hi, hi: want.hi } : null;
+  const down = want.lo < body.lo - EPS ? { lo: want.lo, hi: body.lo } : null;
+  if (!up && !down) return true;
+  for (const o of others) {
+    const s = o.claim ?? (push ? null : bodyOf(o));
+    if (s && ((up && tooNear(up, s, gapM)) || (down && tooNear(down, s, gapM)))) return false;
+  }
+  if (!push) return true;
+  if (up) {
+    let need = up.hi + gapM; // where the next body may start
+    for (const o of others.filter((x) => railOrder(x, me) > 0).sort(railOrder)) {
+      if (o.claim) {
+        if (need > o.claim.lo + EPS) return false;
+        break;
+      }
+      if (o.at - o.half >= need - EPS) break; // out of the way already
+      const at = need + o.half;
+      if (at > o.room + EPS) return false; // no room left at the rail's end
+      need = at + o.half + gapM;
+    }
+  }
+  if (down) {
+    let need = down.lo - gapM; // where the next body may end
+    for (const o of others.filter((x) => railOrder(x, me) < 0).sort((a, b) => railOrder(b, a))) {
+      if (o.claim) {
+        if (need < o.claim.hi - EPS) return false;
+        break;
+      }
+      if (o.at + o.half <= need + EPS) break;
+      const at = need - o.half;
+      if (at < -o.room - EPS) return false;
+      need = at - o.half - gapM;
+    }
+  }
+  return true;
+}
+
+/**
+ * Where the idle machines of a rail go to make way (id -> middle along):
+ * clear of what the busy and broken machines cover and of each other, by
+ * gapM, keeping their order; as near as that allows to where they are.
+ * Only the idle ones are in the result.
+ */
+export function railTargets(machines: readonly RailMachine[], gapM: number): Map<number, number> {
+  const list = [...machines].sort(railOrder);
+  const t = list.map((m) => m.at);
+  // Up: each idle machine clears all below it.
+  let hi = -Infinity;
+  list.forEach((m, i) => {
+    if (!m.claim) t[i] = Math.max(t[i]!, hi + gapM + m.half);
+    hi = Math.max(hi, m.claim ? m.claim.hi : t[i]! + m.half);
+  });
+  // Down: each idle machine clears all above it (this wins where both cannot hold).
+  let lo = Infinity;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]!;
+    if (!m.claim) t[i] = Math.min(t[i]!, lo - gapM - m.half);
+    lo = Math.min(lo, m.claim ? m.claim.lo : t[i]! - m.half);
+  }
+  const out = new Map<number, number>();
+  list.forEach((m, i) => {
+    if (!m.claim) out.set(m.id, Math.max(-m.room, Math.min(m.room, t[i]!)));
+  });
+  return out;
+}
+
+/**
+ * How far along the rail a machine's middle may move now: never closer than
+ * gapM to the bodies beside it (nor closer than it already is), never past them.
+ */
+export function railLimits(
+  me: RailMachine,
+  others: readonly RailMachine[],
+  gapM: number,
+): { lo: number; hi: number } {
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const o of others) {
+    const b = bodyOf(o);
+    if (railOrder(o, me) < 0) lo = Math.max(lo, Math.min(me.at, b.hi + gapM + me.half));
+    else hi = Math.min(hi, Math.max(me.at, b.lo - gapM - me.half));
+  }
+  return { lo, hi };
 }
 
 /** Moves a unit up to distM straight toward target. True once it is there. */
