@@ -1005,6 +1005,8 @@ export interface DeliveryRules {
   batchGapH: number;
   /** Game hours to unload one unit from a carrier onto the quay. */
   unloadPerUnitH: number;
+  /** A unit from the dealer drives this far along the city road before it reaches the terminal's road. */
+  roadApproachM: number;
 }
 
 /** Tugboats (GDD 3.4, rules.json tugs). */

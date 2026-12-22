@@ -80,14 +80,11 @@ export interface ParkSpot {
 export function quayParkSpot(w: World, quay: Quay, u: Unit, nearU: number): ParkSpot | null {
   const zone = parkZone(quay);
   const gap = rules.quay.parkGapM;
-  // Land units standing on or by the quay (a unit driving to its spot counts as there).
+  // Land units on or by the quay: a unit driving to its spot counts as
+  // there, and one on its way elsewhere where it stands (posted but not on
+  // the road yet, it may stand still a while).
   const others = w.units
-    .filter(
-      (o) =>
-        o !== u &&
-        isLandUnit(o) &&
-        (o.parkAt !== undefined || (o.state !== 'traveling' && o.state !== 'delivering')),
-    )
+    .filter((o) => o !== u && isLandUnit(o))
     .map((o) => ({ ...quayLocal(w, quay, o.parkAt ?? o.pos), ...halfExtents(quay, o) }))
     .filter((o) => Math.abs(o.u) <= quay.lengthM / 2 + 50 && o.f > -50 && o.f < quay.widthM + 50);
   for (const rel of [0, Math.PI / 2]) {

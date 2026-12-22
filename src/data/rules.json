@@ -45,7 +45,7 @@
     "parkGapM": 1
   },
   "tugs": { "baseSpacingM": 50, "towGapM": 5 },
-  "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 1 },
+  "deliveries": { "maxPerOrder": 20, "batchGapH": 6, "unloadPerUnitH": 1, "roadApproachM": 1500 },
   "imports": {
     "highCubeShare": 0.3,
     "weight20T": { "min": 4, "max": 24 },

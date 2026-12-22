@@ -204,6 +204,24 @@ describe('a carrier brings many units (GDD 3.5.4.2)', () => {
     }
   });
 
+  it('never parks a new unit on one posted elsewhere that has not left yet', () => {
+    const w = seaWorld();
+    const [quayId] = build(w, QUAY);
+    const quay = w.structures.find((x) => x.id === quayId)!;
+    if (quay.type !== 'quay') throw new Error('not a quay');
+    buy(w, 'rtg-6-1', 2);
+    runUntil(w, () => w.units.length === 1, 600_000);
+    // Posted, but with no road to drive on it stays where it stands.
+    const first = w.units[0]!;
+    first.state = 'traveling';
+    const spot = quayParkSpot(w, quay, { ...first, id: -1 }, quayLocal(w, quay, first.pos).u);
+    expect(spot).not.toBeNull();
+    const a = { ...quayLocal(w, quay, first.pos), ...halfExtents(quay, first) };
+    const b = { ...quayLocal(w, quay, spot!.pos), ...halfExtents(quay, first, spot!.heading) };
+    const apart = Math.abs(a.u - b.u) >= a.hu + b.hu || Math.abs(a.f - b.f) >= a.hf + b.hf;
+    expect(apart).toBe(true);
+  });
+
   it('keeps a unit on board while the quay has no room, says why, and unloads it once there is', () => {
     const w = seaWorld();
     const [quayId] = build(w, QUAY);

@@ -8,7 +8,10 @@
 // is room on the road. Each appears at the city entry (a road node that
 // touches a city road of the map) nearest to a gate trucks can use, and
 // drives to that gate as a unit that is delivering; systems/units.ts parks
-// it in the gate. On a map without city roads, units appear right in the
+// it in the gate. It does not pop up at the entry: it drives along the city
+// road there first, rules.json deliveries.roadApproachM in its right-hand
+// lane, from the side with the longer stretch of road (cityApproach), so the
+// player sees it coming. On a map without city roads, units appear right in the
 // gate. With no usable gate the units wait at the dealer (OrderView.held).
 //
 // A cargo owner's truck comes the same way, one per step at most, when its
@@ -33,6 +36,8 @@
 import { mapHasCityRoads, reachable, targetNode } from '../../shared/roadGraph';
 import type {
   ContainerSize,
+  GameMap,
+  Vec2,
   EquipmentOrder,
   GateShape,
   Job,
@@ -96,6 +101,71 @@ export function dealerEntry(w: World): DealerEntry | string {
   return NO_GATE;
 }
 
+/** A city road closer than this to an entry counts as the one it touches (meters past its half width). */
+const APPROACH_REACH_M = 30;
+
+/**
+ * The way in along the city road to a city entry at `at`: up to lengthM
+ * of the road from the side where it runs on longer, ending at the point
+ * of the road nearest the entry, in the right-hand lane (a quarter of the
+ * road's width right of its middle). Null when no city road is near.
+ */
+export function cityApproach(map: GameMap, at: Vec2, lengthM: number): Vec2[] | null {
+  let best: { pts: Vec2[]; k: number; f: number; dist: number; width: number } | null = null;
+  for (const road of map.roads) {
+    const pts = road.points.map(([x, z]) => ({ x, z }));
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const a = pts[k]!;
+      const b = pts[k + 1]!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len2 = dx * dx + dz * dz;
+      const f =
+        len2 > 0 ? Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.z - a.z) * dz) / len2)) : 0;
+      const dist = Math.hypot(a.x + dx * f - at.x, a.z + dz * f - at.z);
+      if (!best || dist < best.dist) best = { pts, k, f, dist, width: road.width };
+    }
+  }
+  if (!best || best.dist > best.width / 2 + APPROACH_REACH_M) return null;
+  const { pts, k, f } = best;
+  const a = pts[k]!;
+  const b = pts[k + 1]!;
+  const near = { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f };
+  // From the near point outward, one way or the other, up to lengthM.
+  const walk = (step: 1 | -1): { pts: Vec2[]; lengthM: number } => {
+    const out: Vec2[] = [near];
+    let left = lengthM;
+    let prev = near;
+    for (let i = step === 1 ? k + 1 : k; i >= 0 && i < pts.length && left > 0; i += step) {
+      const p = pts[i]!;
+      const d = Math.hypot(p.x - prev.x, p.z - prev.z);
+      if (d < 1e-6) continue;
+      const take = Math.min(1, left / d);
+      out.push({ x: prev.x + (p.x - prev.x) * take, z: prev.z + (p.z - prev.z) * take });
+      left -= d * take;
+      prev = p;
+    }
+    return { pts: out, lengthM: lengthM - left };
+  };
+  const ahead = walk(1);
+  const back = walk(-1);
+  const path = (back.lengthM > ahead.lengthM ? back : ahead).pts.reverse(); // driving toward near
+  if (path.length < 2) return null;
+  // Into its right-hand lane: right of the way it drives at each point.
+  const off = best.width / 4;
+  const dirAt = (i: number): Vec2 => {
+    const p = path[Math.max(0, i - 1)]!;
+    const q = path[Math.min(path.length - 1, Math.max(1, i))]!;
+    const n = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+    return { x: (q.x - p.x) / n, z: (q.z - p.z) / n };
+  };
+  return path.map((p, i) => {
+    const d = dirAt(i);
+    // Right of a direction (x, z) seen from above is (-z, x).
+    return { x: p.x - d.z * off, z: p.z + d.x * off };
+  });
+}
+
 /** True for an order delivered by road, through a gate. */
 export function comesByRoad(order: EquipmentOrder): boolean {
   return equipmentItem(order.equipmentId)?.delivery.by === 'road';
@@ -134,7 +204,16 @@ export function gate(w: World): void {
   if (entry.start === null) {
     unit = newUnit(w, w.nextId++, order, entry.gate.center, entry.gate.rotation);
   } else {
-    const v = spawnVehicle(w, order.equipmentId, entry.start, entry.goal);
+    const approach = w.map
+      ? cityApproach(w.map, w.roadGraph.nodes[entry.start]!.pos, rules.deliveries.roadApproachM)
+      : null;
+    const v = spawnVehicle(
+      w,
+      order.equipmentId,
+      entry.start,
+      entry.goal,
+      approach ? { approach } : {},
+    );
     if (!v) return; // no room on the road yet
     unit = newUnit(w, v.id, order, v.pos, v.heading);
   }

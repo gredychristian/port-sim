@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointInPolygon, rectCorners } from '../../shared/geometry';
+import { convexPolygonsOverlap, pointInPolygon, rectCorners } from '../../shared/geometry';
 import rules from '../../data/rules.json';
 import { equipmentItem } from '../equipment';
 import { fleetView } from '../snapshot';
@@ -46,6 +46,37 @@ describe('equipment from the dealer, by road', () => {
         if (a !== b) expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z)).toBeGreaterThan(5);
       }
     }
+  });
+
+  it('is seen coming: it drives in along the city road, the trucks queued apart', () => {
+    const { w } = terminal();
+    expect(buyEquipment(w, TRUCK, 4).ok).toBe(true);
+    runTo(w, LEAD_S);
+    runUntil(w, () => w.units.length > 0, 5);
+    // The city road runs from z = -1900 to -100 at x = 50; the entry is at z = -1000.
+    // It starts far down the road, in its right-hand lane (heading north, to -z).
+    const first = w.units[0]!;
+    expect(Math.abs(first.pos.z + 1000)).toBeGreaterThan(800);
+    expect(first.pos.x).toBeCloseTo(50 + 10 / 4, 0);
+    const L = equipmentItem(TRUCK)!.footprint.lengthM;
+    let seen = 0;
+    runUntil(w, () => {
+      // Their vehicles (a unit takes its vehicle's place in the next step).
+      const coming = w.vehicles.filter((v) =>
+        w.units.some((u) => u.id === v.id && u.state === 'delivering'),
+      );
+      seen = Math.max(seen, coming.length);
+      for (const a of coming) {
+        for (const b of coming) {
+          if (a === b) continue;
+          const body = (v: typeof a) => rectCorners(v.pos, v.heading, L, 2.5);
+          expect(convexPolygonsOverlap(body(a), body(b))).toBe(false);
+        }
+      }
+      return w.units.length === 4 && w.units.every((u) => u.state === 'idle');
+    });
+    expect(seen).toBeGreaterThan(1); // several on the city road at once
+    expect(inGate(w)).toHaveLength(4);
   });
 
   it('waits at the dealer while no gate is reached from the city', () => {

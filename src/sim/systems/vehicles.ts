@@ -31,6 +31,12 @@
 // The positions it checks are those from the start of the step. Vehicles
 // only drive forward, so that is the safe side.
 //
+// A unit from the dealer (systems/gate.ts) comes along the city road
+// instead (SpawnOptions.approach): its lead is that road, from far off to
+// its lane at the start node, so it is seen arriving. Vehicles on the same
+// approach keep the safe gap behind each other, and a new one comes on only
+// when there is room at its start.
+//
 // A vehicle comes onto the road from where it stands (`lead`): straight
 // from there to its lane at the start node, at its own speed. It waits
 // before the start node's box, holding nothing, until it can reserve the
@@ -107,6 +113,7 @@ export interface Vehicle {
   entering: boolean; // on `lead`, without the start node yet
   leadStopM: number; // entering: its front waits this far before the end of the lead
   enterWaitS: number; // entering: game seconds it has waited to come on (the longest goes first)
+  approach: boolean; // came on along a city road (SpawnOptions.approach): queues behind the others there
   state: VehicleState;
   parkNode: number | null; // parked: the node it comes back on the road at
   parkNodePos: Vec2 | null; // where that node is (to find it again in a new graph)
@@ -354,6 +361,12 @@ export interface SpawnOptions {
   heading?: number;
   /** It drives on from its goal (see setRoute). */
   through?: boolean;
+  /**
+   * Instead of `from`: a path off the road network (a city road, toward
+   * the start node) it drives first, its rear at the path's first point.
+   * null from spawnVehicle when the start of the path is not clear yet.
+   */
+  approach?: readonly Vec2[];
 }
 
 /**
@@ -361,7 +374,13 @@ export interface SpawnOptions {
  * its start node): on a lead from `from`, or with its front at the start
  * node. False when it has no `from` and cannot reserve the node now.
  */
-function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefined): boolean {
+function beginEntry(
+  w: World,
+  v: Vehicle,
+  edges: number[],
+  from: Vec2 | undefined,
+  approach?: readonly Vec2[],
+): boolean {
   const t = w.traffic;
   const first = pickLane(w, edges[0]!, v.id);
   const e = t.graph.edges[first]!;
@@ -382,7 +401,17 @@ function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefine
   const dx = from ? from.x - to.x : 0;
   const dz = from ? from.z - to.z : 0;
   const side = along ? along.z * dx - along.x * dz : 0;
-  if (from) {
+  if (approach) {
+    // Along the city road to its lane, its rear at the far end.
+    v.approach = true;
+    // Cut where the approach comes closest to its lane point: it turns in there.
+    const pts = approach.map((p) => ({ ...p }));
+    const near = closestOnPath(to, pts);
+    const cum = cumulative(pts);
+    const kept = pts.filter((_, i) => cum[i]! < near.s - EPS);
+    v.lead = makeLead([...kept, near.point, to]);
+    v.s = -Math.max(0, leadLength(v.lead) - v.lengthM);
+  } else if (from) {
     let pts: Vec2[] = [{ ...from }, to];
     if (along && Math.abs(side) >= MIN_LEAD_M) {
       // Like out of a driveway: to the road's edge level with its lane at
@@ -416,12 +445,34 @@ function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefine
   v.entering = true;
   setRoute(t, v, edges.slice(1));
   v.state = 'driving';
-  if (!from) {
+  if (!from && !approach) {
     if (!reserveAhead(w, v, -1, 0, 0, occupancy(w))) return false;
     v.entering = false;
   }
   placeVehicle(t, v);
   return true;
+}
+
+/** Meters along its lead to a vehicle's front (past the lead's end once on the road). */
+function leadArc(v: Vehicle): number {
+  return v.lead ? leadLength(v.lead) + v.s : Infinity;
+}
+
+/**
+ * Of the other vehicles on an approach (from the same start node), how
+ * far along it the rear of the nearest one ahead of `front` is; Infinity
+ * when none is ahead.
+ */
+function approachRearAhead(w: World, self: Vehicle, node: number, front: number): number {
+  const g = w.traffic.graph;
+  let rear = Infinity;
+  for (const o of w.vehicles) {
+    if (o === self || !o.approach || !o.lead || g.edges[o.edge]!.from !== node) continue;
+    const of = leadArc(o);
+    if (of <= front + EPS) continue; // behind
+    rear = Math.min(rear, of - o.lengthM);
+  }
+  return rear;
 }
 
 /**
@@ -468,8 +519,14 @@ export function spawnVehicle(
     waitS: 0,
     pos: opts.from ? { ...opts.from } : { x: 0, z: 0 },
     heading: opts.heading ?? unit?.heading ?? 0,
+    approach: false,
   };
-  if (!beginEntry(w, v, route.edges, opts.from)) return null;
+  if (!beginEntry(w, v, route.edges, opts.from, opts.approach)) return null;
+  if (v.approach) {
+    // Its body covers the first lengthM of the approach: only with room there.
+    const node = w.traffic.graph.edges[v.edge]!.from;
+    if (approachRearAhead(w, v, node, leadArc(v)) < v.lengthM + traffic.safeGapM) return null;
+  }
   if (opts.id === undefined) w.nextId++;
   w.vehicles.push(v);
   return v;
@@ -685,7 +742,7 @@ export function vehicles(w: World, dt: number): void {
   if (w.traffic.graph !== w.roadGraph) remapVehicles(w);
   if (w.vehicles.length === 0) return;
   const occ = occupancy(w);
-  const turns = enterTurns(w);
+  const turns = enterTurns(w, dt);
   for (const v of w.vehicles) {
     if (v.state !== 'driving') {
       v.speedMs = 0;
@@ -713,14 +770,17 @@ export function vehicles(w: World, dt: number): void {
 
 /**
  * Per start node, the vehicle coming onto the road there whose turn it is:
- * the one that has waited longest (ties: the lower id). Only it may try to
+ * of those at their stop, the one that has waited longest (ties: the lower id). Only it may try to
  * reserve the node, so none waits for ever behind the others.
  */
-function enterTurns(w: World): Map<number, number> {
+function enterTurns(w: World, dt: number): Map<number, number> {
   const g = w.traffic.graph;
   const best = new Map<number, Vehicle>();
   for (const v of w.vehicles) {
     if (!v.entering || v.state !== 'driving') continue;
+    // Only one that reaches its stop this step needs a turn (one queued
+    // behind another on a city road must not take the turn from it).
+    if (-v.s - v.leadStopM >= v.topSpeedMs * dt) continue;
     const node = g.edges[v.edge]!.from;
     const o = best.get(node);
     if (!o || v.enterWaitS > o.enterWaitS || (v.enterWaitS === o.enterWaitS && v.id < o.id)) {
@@ -761,6 +821,12 @@ function clearAhead(
     // Off the road: it waits before the start node's box until it holds it.
     const toNode = Math.max(0, -v.s);
     const toStop = toNode - v.leadStopM;
+    if (v.approach) {
+      // Behind the one ahead on the same approach, the safe gap back.
+      const front = leadArc(v);
+      const rear = approachRearAhead(w, v, g.edges[v.edge]!.from, front);
+      limit = Math.min(limit, Math.max(0, rear - front - traffic.safeGapM));
+    }
     if (toStop >= limit) return limit;
     const yours = turns.get(g.edges[v.edge]!.from) === v.id;
     if (!yours || !reserveAhead(w, v, -1, 0, toNode, occ)) return clamp(limit, toStop);

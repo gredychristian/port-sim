@@ -114,9 +114,10 @@ export function freeSpot(w: World, u: Unit, area: RectShape, from: Vec2): Vec2 {
   // Units standing in the area, or beside it (where the overflow parks).
   const reachA = area.lengthM / 2 + lengthM;
   const reachC = area.widthM / 2 + (PARK_TRIES + 1) * (widthM + PARK_GAP_M);
-  // A unit driving to its spot already counts as standing there.
+  // A unit driving to its spot already counts as standing there, and one
+  // on its way elsewhere where it stands now (it may wait to get on the road).
   const others = w.units
-    .filter((o) => o !== u && (!isMoving(o) || o.parkAt) && isLandUnit(o))
+    .filter((o) => o !== u && isLandUnit(o))
     .map((o) => ({ ...local(o.parkAt ?? o.pos), ...footprintOf(o) }))
     .filter((o) => Math.abs(o.a) <= reachA && Math.abs(o.c) <= reachC);
   const free = (a: number, c: number) =>
