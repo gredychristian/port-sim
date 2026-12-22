@@ -21,7 +21,7 @@
 // since version 24) and goes on from where it is. The sea grid and
 // the places at sea are made again from the terrain (sim/sea.ts). The dev perf test
 // (?perf=1) is not saved: a loaded game never starts in perf mode.
-import type { Speed } from '../../shared/protocol';
+import { SPEEDS, type Speed } from '../../shared/protocol';
 import type {
   ChassisSlot,
   Container,
@@ -85,7 +85,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -280,7 +280,6 @@ function checkTerrain(v: unknown, bad: (field: string) => never): TerrainSave | 
   return { size: v.size, heightsDm: v.heightsDm };
 }
 
-const SPEEDS: readonly Speed[] = [0, 1, 5, 10];
 const MODES: readonly GameMode[] = ['sandbox', 'career'];
 const GAME_OVER_REASONS: readonly GameOverReason[] = ['bankrupt', 'reputation'];
 // Every structure is a rectangle with these fields; only the type differs,

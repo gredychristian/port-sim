@@ -16,7 +16,7 @@ import type {
 } from '../src/shared/types';
 import { createContainerLayer, type CarryMatrix } from '../src/render/layers/containers';
 import type { ShipCargoHost } from '../src/render/layers/ships';
-import { LAND_HEIGHT_M } from '../src/render/layers/terrain';
+import { YARD_TOP_Y } from '../src/shared/levels';
 
 const spec: ContainerSpec = containersJson;
 const lines: ShippingLinesData = linesJson;
@@ -112,8 +112,8 @@ describe('container layer', () => {
     const p1 = yardSlotCenter(BLOCK, 1, 2, 20);
     const p2 = yardSlotCenter(BLOCK, 2, 0, 40);
     expectAt(at, [
-      new THREE.Vector3(p1.x, LAND_HEIGHT_M, p1.z),
-      new THREE.Vector3(p2.x, LAND_HEIGHT_M + 2 * CONTAINER_HEIGHT_M, p2.z),
+      new THREE.Vector3(p1.x, YARD_TOP_Y, p1.z),
+      new THREE.Vector3(p2.x, YARD_TOP_Y + 2 * CONTAINER_HEIGHT_M, p2.z),
     ]);
   });
 
@@ -133,7 +133,7 @@ describe('container layer', () => {
     expectAt(
       drawn(layer.object).map((d) => d.at),
       [0, HIGH_CUBE_HEIGHT_M, 2 * HIGH_CUBE_HEIGHT_M].map(
-        (y) => new THREE.Vector3(p.x, LAND_HEIGHT_M + y, p.z),
+        (y) => new THREE.Vector3(p.x, YARD_TOP_Y + y, p.z),
       ),
     );
     // The top one taken off and put back on a standard one: on its real height again.
@@ -147,7 +147,7 @@ describe('container layer', () => {
     expectAt(
       drawn(layer.object).map((d) => d.at),
       [0, HIGH_CUBE_HEIGHT_M, HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M].map(
-        (y) => new THREE.Vector3(p.x, LAND_HEIGHT_M + y, p.z),
+        (y) => new THREE.Vector3(p.x, YARD_TOP_Y + y, p.z),
       ),
     );
   });
@@ -232,7 +232,7 @@ describe('container layer', () => {
     const p = yardSlotCenter(BLOCK, 0, 0, 20);
     expectAt(
       drawn(layer.object).map((d) => d.at),
-      [new THREE.Vector3(p.x, LAND_HEIGHT_M, p.z)],
+      [new THREE.Vector3(p.x, YARD_TOP_Y, p.z)],
     );
   });
 

@@ -93,6 +93,7 @@ port-sim/
 ├─ assets/                    ← aset game (CC BY-NC), disajikan apa adanya oleh Vite
 │  ├─ models/                 ← kosong: model 3D dibuat prosedural di src/render/models/
 │  ├─ audio/                  ← kosong di MVP, diisi nanti
+│  ├─ video/                  ← intro.mp4: video pembuka sebelum menu utama (disajikan di video/intro.mp4)
 │  └─ LICENSE                 ← teks CC BY-NC 4.0
 ├─ tools/                     ← skrip Node yang dijalankan manual, bukan bagian game
 │  └─ geo/                    ← npm run geo:build: peta kasar Indonesia (Natural Earth + NOAA ETOPO),
@@ -108,6 +109,7 @@ port-sim/
 │  │  ├─ units.ts             ← konversi knot↔m/s, km/jam↔m/s, TEU, format angka dan Rupiah
 │  │  ├─ prices.ts            ← akses harga (equipmentPrice), tanpa angka; datanya di data/prices.json
 │  │  ├─ time.ts              ← konstanta waktu, format tanggal game
+│  │  ├─ levels.ts            ← tinggi permukaan struktur (dermaga, CY, jalan), dipakai sim dan render
 │  │  ├─ roadGraph.ts         ← graph jalan dan cek path (dipakai sim dan preview UI)
 │  │  ├─ truckPool.ts         ← slot parkir pool truk (dipakai sim dan render)
 │  │  ├─ map.ts               ← peta game dari preset, cek darat untuk aturan bangun
@@ -136,6 +138,7 @@ port-sim/
 │  │  ├─ api.ts               ← implementasi SimApi
 │  │  ├─ world.ts             ← objek World: seluruh state game
 │  │  ├─ clock.ts             ← jam game, kecepatan, loop langkah
+│  │  ├─ attention.ts         ← kembali ke kecepatan bawaan saat ada event penting
 │  │  ├─ rng.ts               ← random dengan seed (agar bisa diulang dan di-save)
 │  │  ├─ commands.ts          ← terapkan perintah pemain ke World
 │  │  ├─ snapshot.ts          ← susun Snapshot dari World
@@ -172,7 +175,9 @@ port-sim/
 │  │     ├─ serialize.ts
 │  │     └─ migrations.ts
 │  ├─ bridge/
-│  │  └─ simClient.ts         ← buat worker, Comlink.wrap, terima snapshot
+│  │  ├─ simClient.ts         ← buat worker, Comlink.wrap, terima snapshot
+│  │  ├─ selection.ts, design.ts ← pilihan objek dan mode desain (render ↔ ui)
+│  │  └─ modelViewer.ts       ← model 3D alat untuk layar Alat (render menyediakan, ui memakai)
 │  ├─ render/                 ← Three.js. Hanya menggambar.
 │  │  ├─ renderer.ts          ← scene, kamera, lampu, loop requestAnimationFrame
 │  │  ├─ waterCut.ts          ← stencil: laut bolong di dalam lambung kapal
@@ -183,6 +188,8 @@ port-sim/
 │  │  ├─ palette.ts           ← semua warna netral (terrain, laut, jalan, objek, tanda, lampu, galeri)
 │  │  ├─ lod.ts               ← pilih LOD0 atau LOD1 menurut jarak kamera
 │  │  ├─ gallery.ts           ← halaman galeri aset: grid 1 m, kamera orbit, tombol LOD, label
+│  │  ├─ equipmentViewer.ts   ← layar Alat: gambar diam tiap alat dan model 3D yang bisa diputar
+│  │  ├─ surface.ts           ← tinggi permukaan di bawah alat yang bergerak (struktur atau tanah)
 │  │  ├─ models/              ← model low-poly prosedural (lihat "Model 3D prosedural")
 │  │  │  ├─ build.ts          ← pembantu: Surface (kotak, quad), silinder, bevelBox, merge, triangleCount
 │  │  │  ├─ container.ts      ← container 20 ft dan 40 ft, LOD0 dan LOD1
@@ -197,7 +204,7 @@ port-sim/
 │  │  │  ├─ quay.ts           ← dermaga dan trestle
 │  │  │  ├─ yardBlock.ts, road.ts, gate.ts
 │  │  │  ├─ structureDetails.ts ← fender, bollard, tiang lampu, tiang pancang (instancing)
-│  │  │  ├─ structureLevels.ts  ← ketinggian permukaan struktur
+│  │  │  ├─ structureLevels.ts  ← ketinggian permukaan struktur (dari shared/levels.ts)
 │  │  │  └─ index.ts          ← daftar model untuk galeri
 │  │  └─ layers/              ← satu file per jenis objek yang digambar
 │  │     ├─ terrain.ts        ← mesh terrain dari heightmap, laut, jalan akses, kontur mode desain
@@ -212,8 +219,8 @@ port-sim/
 │  │  ├─ store.ts             ← Zustand store
 │  │  ├─ App.tsx
 │  │  ├─ hud/                 ← bar atas, notifikasi, peringatan reputasi dan cuaca, langkah awal, menu bangun, panel dev
-│  │  ├─ panels/              ← inspector, kontrak, perawatan, keuangan, game baru, kalah
-│  │  └─ theme.css            ← warna, font, jarak (light mode)
+│  │  ├─ panels/              ← inspector, kontrak, alat, perawatan, keuangan, intro dan menu utama, game baru, kalah
+│  │  └─ theme.css            ← warna, font Roboto, jarak (light mode)
 │  ├─ audio/
 │  │  ├─ bus.ts               ← AudioBus: channel, volume, play()
 │  │  ├─ slots.ts             ← daftar slot suara (file boleh kosong)
@@ -513,16 +520,19 @@ Langkah sim dibuat **tetap** (selalu 1 detik game) supaya hasil game sama di kom
 
 ### Skala waktu
 
-Sesuai GDD 3.2: 1x = 60 kali waktu nyata.
+Sesuai GDD 3.2: angka kecepatan adalah kelipatan waktu nyata (`Speed` di `shared/protocol.ts` = detik game per detik nyata). Bawaan `DEFAULT_SPEED` = 60x.
 
 | Kecepatan | 1 detik nyata = | Langkah sim per detik nyata |
 |---|---|---|
 | Pause | 0 | 0 |
-| 1x (default) | 60 detik game | 60 |
-| 5x | 300 detik game | 300 |
-| 10x | 600 detik game | 600 |
+| 1x (waktu nyata) | 1 detik game | 1 |
+| 60x (default) | 60 detik game | 60 |
+| 300x | 300 detik game | 300 |
+| 600x | 600 detik game | 600 |
 
-Kecepatan alat tetap angka nyata dalam satuan game. Contoh: truk 8 m/s waktu game bergerak 8 meter per langkah sim. Di 1x, truk itu tampak menempuh 480 meter per detik nyata. Ini memang konsekuensi jam game yang dipadatkan.
+Kecepatan alat tetap angka nyata dalam satuan game. Contoh: truk 8 m/s waktu game bergerak 8 meter per langkah sim. Di 60x, truk itu tampak menempuh 480 meter per detik nyata. Ini memang konsekuensi jam game yang dipadatkan. Di 1x pemain melihat gerak alat dan kapal dengan kecepatan aslinya.
+
+**Kembali ke kecepatan bawaan** (`sim/attention.ts`, GDD 3.2.6). Di akhir `stepWorld`, `slowDownForEvents` memeriksa event yang muncul di langkah itu. Bila ada event di `ATTENTION_EVENTS` (kapal tiba di anchorage, peringatan kapal menunggu, kapal pergi, tawaran kontrak, alat tiba, rusak, kecelakaan, peringatan reputasi, peringatan cuaca, dermaga tak terjangkau), kecepatan selain pause dan selain bawaan menjadi `DEFAULT_SPEED`. `SimLoop.tick` berhenti menjalankan sisa langkah tick itu begitu kecepatan berubah. Ini bukan sistem game: kecepatan tidak mengubah hasil, hanya lajunya.
 
 ### Loop di worker
 
@@ -540,7 +550,7 @@ function tick() {
   const realSec = (now - last) / 1000;
   last = now;
 
-  debt += realSec * 60 * world.speed;          // 60 = skala 1x
+  debt += realSec * world.speed;               // speed = detik game per detik nyata
   let steps = Math.min(Math.floor(debt), MAX_STEPS_PER_TICK);
   debt -= steps;
   if (debt > MAX_STEPS_PER_TICK) debt = 0;     // komputer tertinggal jauh: lepaskan, jangan menumpuk
@@ -567,6 +577,7 @@ function step(w: World, dt: number) {
   maintenance(w, dt);
   economy(w, dt);
   reputation(w, dt);
+  slowDownForEvents(w, eventsBefore); // bukan sistem: kembali ke kecepatan bawaan (attention.ts)
   w.gameTime += dt;
   w.step++;
 }
@@ -833,7 +844,7 @@ Aturannya di GDD 1.3.2.1 dan 10.2.11 (upgrade alat dan kapasitas terminal). Defi
 
 Aturannya di GDD 7.3 dan 7.4. Semua di thread utama (`ui/`, `audio/`, `main.tsx`); sim dan format save tidak berubah.
 
-1. **Gaya.** `ui/theme.css` memegang semua warna, radius, bayangan, dan ukuran huruf sebagai variabel CSS (`--fg`, `--fg-muted`, `--accent`, `--warning`, `--danger`, dan lainnya). Light mode, huruf sans-serif sistem, kontras rendah, satu aksen biru. Bagian bersama: `.card` (inspector, panel desain), `.screen` (layar penuh), tombol `#root button` (biasa, `aria-pressed` = aksen lembut, `.primary` / `.action-button` = aksen penuh, `.close-button`), `.data-table`, `.muted`, `.num`, `.text-danger`, `.text-warning`, `.text-ok`. Panel tidak menulis warna sendiri. Ikon garis di `ui/icons.tsx` (SVG kecil, `currentColor`), termasuk ikon cuaca (`WEATHER_ICON_NAME`).
+1. **Gaya.** `ui/theme.css` memegang semua warna, radius, bayangan, dan ukuran huruf sebagai variabel CSS (`--fg`, `--fg-muted`, `--accent`, `--warning`, `--danger`, dan lainnya). Light mode, huruf Roboto (paket `@fontsource-variable/roboto`, di-import di `game.tsx`, ikut di build sehingga tidak meminta ke server font), kontras rendah, satu aksen biru, permukaan kaca (`--glass`) dengan sudut membulat. Pilihan kecil (kecepatan) memakai `.segmented`: lintasan abu-abu dengan pilihan aktif terangkat putih. Bagian bersama: `.card` (inspector, panel desain), `.screen` (layar penuh), tombol `#root button` (biasa, `aria-pressed` = aksen lembut, `.primary` / `.action-button` = aksen penuh, `.close-button`), `.data-table`, `.muted`, `.num`, `.text-danger`, `.text-warning`, `.text-ok`. Panel tidak menulis warna sendiri. Ikon garis di `ui/icons.tsx` (SVG kecil, `currentColor`), termasuk ikon cuaca (`WEATHER_ICON_NAME`).
 2. **Tata letak** (`ui/App.tsx`): bar atas penuh selebar layar; peringatan besar (reputasi, cuaca) di bawahnya; mode desain: panel rencana di kiri dan bilah alat di bawah (`ui/panels/DesignToolbar.tsx`, kategori Umum, Laut, Darat, Jalan, Uji); layar penuh di tengah; inspector (kapal, alat, yard) di kanan; notifikasi di pojok kanan bawah.
 3. **Bar atas** (`ui/hud/TopBar.tsx`), tiga kelompok: tanggal, jam, dan kecepatan (Spasi, 1, 2, 3); uang (`formatMoneyShort`), reputasi, cuaca, antrean kapal di anchorage, dan peringatan "tanpa jalan"; menu layar penuh (dengan badge tawaran dan alat rusak) dan tombol mode desain. Antrean dihitung `ui/anchorage.ts` (`anchorageQueue`: kapal `anchored`, yang paling cepat pergi lebih dulu; `queueUrgent`: oranye bila ada yang pergi kurang dari `WARN_LEFT_S` = 4 jam tanpa tugboat). Tooltip-nya berisi tiap kapal, lama menunggu, dan sisa waktu. Klik memilih kapal paling mendesak.
 4. **Layar penuh.** Kontrak, Alat, Perawatan, dan Keuangan memakai `ui/panels/ScreenFrame.tsx`: latar redup (klik menutup), kartu besar, judul, pengantar singkat, ×, dan Escape. Store memakai satu field `screen` (`'contracts' | 'equipment' | 'maintenance' | 'finance' | null`) dan `toggleScreen`, jadi hanya satu layar terbuka. Layar tidak tampil di mode desain. Inspector tetap di atas latar redup, jadi baris alat yang diklik langsung terlihat detailnya.
@@ -1597,6 +1608,15 @@ Aturannya di GDD 3.5.4.2.
 1. **Alat dari dealer terlihat datang** lewat jalan kota: lihat bagian 8 butir 6. `rules.json deliveries.roadApproachM` 1500. Test `sim/systems/gate.test.ts` ("is seen coming").
 2. **Alat dari kapal pengirim tidak menumpuk** alat yang sudah ditugaskan tetapi belum berangkat: `quayParking.ts quayParkSpot` dan `units.ts freeSpot` kini menghitung semua alat darat, termasuk yang `traveling` tanpa `parkAt` (di posisinya sekarang). Test `sim/systems/deliveries.test.ts`.
 3. **Durasi sandar** kapal pengirim dan **alat terlihat di geladak** sudah dikerjakan di sesi 3 dan 4 (`ShipView.berthS`, `models/deckCargo.ts`).
+
+#### Kecepatan nyata, tinggi alat, galeri alat, dan UI baru (22 Des 2026, save versi 29)
+
+1. **Kecepatan** (GDD 3.2). `Speed` = `0 | 1 | 60 | 300 | 600` (detik game per detik nyata), `SPEEDS` dan `DEFAULT_SPEED` (60) di `shared/protocol.ts`. `TIME_SCALE` dihapus: `Clock.stepsFor` dan jam crane di `render/layers/movers.ts` langsung memakai `speed`. Tombol 1 sampai 4 di bar atas. Save versi 29: migrasi 28 ke 29 mengubah kecepatan lama 1, 5, 10 menjadi 60, 300, 600. Kembali ke kecepatan bawaan: lihat bagian 6.
+2. **Tinggi alat** (GDD 7.1.9). `shared/levels.ts` memegang tinggi permukaan tiap struktur (`STRUCTURE_LEVELS`, `driveTopY`, `QUAY_TOP_Y`, `YARD_TOP_Y`); `render/models/structureLevels.ts` mengekspor ulang. Sim: truk di bawah HMC, tutup palka di dermaga, dan spreader HMC parkir memakai `QUAY_TOP_Y` (`truckTarget(..., groundY)`, `travelY`, `coverOnQuayTarget`); tumpukan CY, truk di lajur CY, dan spreader alat yard memakai `YARD_TOP_Y` (`yardTierBaseY`, `obstacleTopY`, `parkedKey`). Render: `render/surface.ts` (`SurfaceIndex`, sel 64 m, potongan cembung dari `shapePieces`) memberi tinggi struktur tertinggi di bawah titik, atau tanah. Truk, HMC, RTG, reach stacker, dan kotak pengganti berdiri di situ; tinggi kait = `key.y` sim dikurangi tinggi dasar alat, jadi spreader tetap tepat di container. Container di CY digambar di atas `YARD_TOP_Y`, tutup palka di dermaga di atas `QUAY_TOP_Y`.
+3. **Galeri alat** (GDD 7.3.7). `ui/equipmentCatalog.ts`: `EQUIPMENT_GROUPS` (Quay Cranes, Yard Equipment, Internal Vehicles, Tug Services) dan `specRows`. `ui/panels/EquipmentPanel.tsx`: tab Katalog, Pesanan, Armada; kartu per kelompok dengan gambar model; panel detail dengan model 3D, spesifikasi, harga, jumlah, dan Beli. Gambar dan model datang dari `render/equipmentViewer.ts` lewat `bridge/modelViewer.ts` (`provideModelViewer` di `renderer.ts`, `getModelViewer` di UI): `thumbnail(item)` (PNG 360 x 240, disimpan per id) dan `mount(canvas, item)` (WebGLRenderer sendiri, OrbitControls, demo gerak yang sama dengan galeri aset). Model per item dari `models/index.ts equipmentEntry` (RTG selebar footprint). Kamera di-fit ke sudut bounding box model (untuk tampilan hidup: gabungan semua pose demo). Scene penampil tidak memakai fog, karena shader fog game (`edgeFog.ts`) menghitung jarak ke tepi peta; lantainya cakram yang memudar ke warna latar.
+4. **Layar awal** (GDD 7.3.9). Store `startStage` (`'intro' | 'title' | 'setup'`), `ui/panels/StartScreens.tsx`: video `assets/video/intro.mp4` (URL dari `import.meta.env.BASE_URL`; tanpa file atau gagal diputar, langsung ke menu utama; klik, Escape, Enter, atau Spasi melewati), menu utama dengan wordmark Portizen dan tombol Play, lalu `NewGameScreen` (tombol kembali ke menu utama). Setelah kalah, "Game baru" langsung ke pilihan lokasi.
+5. **Panel dev** bisa diciutkan (`DevPanel.tsx`, tertutup di awal, diingat di `localStorage` `port-sim.devPanelOpen`); panel uji performa juga.
+6. **Test.** `sim/attention.test.ts`, `sim/clock.test.ts` (langkah per kecepatan, berhenti saat melambat), `sim/save/serialize.test.ts` (migrasi 28 ke 29), `render/surface.test.ts`, `ui/equipment.test.ts`, `tests/containerLayer.test.ts`, `sim/yardWork.test.ts` (tinggi CY).
 
 ### Aturan baru GDD yang belum ada di kode (22 Des 2026)
 

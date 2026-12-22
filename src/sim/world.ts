@@ -5,7 +5,14 @@
 // ship visits, the ledger, the contracts, the equipment incidents
 // (breakdowns, accidents), the reputation with the Career lose state, and
 // the weather with its own random numbers.
-import type { ContainerChange, PathWarning, SeaWarning, SimEvent, Speed } from '../shared/protocol';
+import {
+  DEFAULT_SPEED,
+  type ContainerChange,
+  type PathWarning,
+  type SeaWarning,
+  type SimEvent,
+  type Speed,
+} from '../shared/protocol';
 import { gameMapOf } from '../shared/map';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
@@ -119,7 +126,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     rng: new Rng(opts.seed),
     gameTime: 0,
     step: 0,
-    speed: 1, // GDD 3.2: the game starts at 1x
+    speed: DEFAULT_SPEED, // GDD 3.2: the game starts at 60x
     money: PRICES.startingMoney,
     ledger: [],
     opCostDue: 0,

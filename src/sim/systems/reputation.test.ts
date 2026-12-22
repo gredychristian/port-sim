@@ -177,7 +177,7 @@ describe('Career: low reputation', () => {
       ]);
       w.events = [];
     }
-    w.speed = 5;
+    w.speed = 300;
     w.gameTime = addGameMonths(0, R.loseAfterMonths, START) - 1;
     reputation(w);
     expect(w.gameOver).toBeNull();

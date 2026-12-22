@@ -10,6 +10,7 @@ import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
 import { startAutosave } from './ui/autosave';
 import { useGameStore } from './ui/store'; // starts listening to snapshots before the sim starts
+import '@fontsource-variable/roboto'; // the HUD font (GDD 7.3), bundled: no request to a font server
 import './ui/theme.css';
 
 // Sounds (docs/architecture.md section 11): sim events, the HUD buttons,

@@ -47,6 +47,7 @@
 //
 // Runs after the job queue, before the vehicles drive (docs/architecture.md section 6).
 import { angleToDir } from '../../shared/geometry';
+import { QUAY_TOP_Y } from '../../shared/levels';
 import type {
   Container,
   ContainerSize,
@@ -477,13 +478,14 @@ function dischargeStep(w: World, job: Job, crane: Unit, c: Container, dt: number
   if (c.loc.at !== 'unit' || c.loc.unitId !== crane.id || !truck || !quay) return;
   // Over the truck where it stands, or (still coming) where it will stand.
   const target = job.truckParked
-    ? truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot)
+    ? truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot, QUAY_TOP_Y)
     : truckTarget(
         truck,
         dischargeTruckSpot(w, quay, crane, truck, job),
         quay.rotation,
         c,
         job.truckSlot,
+        QUAY_TOP_Y,
       );
   placeHalf(w, crane, target, job.truckParked === true, opts(job, c.size));
 }
@@ -538,7 +540,7 @@ function loadStep(w: World, job: Job, crane: Unit, c: Container, dt: number): bo
   if (hookBusy(w, crane)) return false;
   if (truck && c.loc.at === 'unit' && c.loc.unitId === truck.id) {
     if (!goTo(w, crane, craneGoal(w, crane, job), dt)) return false;
-    const target = truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot);
+    const target = truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot, QUAY_TOP_Y);
     startHalf(w, crane, 'pick', target, opts(job, c.size));
     return false;
   }

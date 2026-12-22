@@ -25,22 +25,6 @@ export function deliveryText(item: EquipmentItem): string {
   }
 }
 
-/** The main numbers of an item. */
-export function specText(item: EquipmentItem): string {
-  const s = item.specs;
-  const parts: string[] = [];
-  if (s.movesPerHour) parts.push(`${s.movesPerHour} moves/jam`);
-  if (s.outreachM) parts.push(`jangkauan ${s.outreachM} m`);
-  if (s.maxLiftT) parts.push(`angkat ${s.maxLiftT} t`);
-  if (s.stackTiers) parts.push(`tumpuk ${s.stackTiers} tier`);
-  if (s.spanRows) parts.push(`${s.spanRows} row`);
-  if (s.teuCapacity) parts.push(`${s.teuCapacity} TEU`);
-  if (s.maxSpeedKmh) parts.push(`${String(s.maxSpeedKmh).replace('.', ',')} km/jam`);
-  if (s.speedKn) parts.push(`${s.speedKn} knot`);
-  if (s.bollardPullT) parts.push(`tarik ${s.bollardPullT} t`);
-  return parts.join(', ');
-}
-
 /** What a post points to, in words: the quay's or container yard's name. */
 export function postText(post: UnitPost | null, structures: readonly Structure[]): string {
   if (!post) return 'Belum ditugaskan';

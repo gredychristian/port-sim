@@ -18,7 +18,7 @@ import {
 import { getSelectedId, onFocus, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import { sampleHeight, type Heightmap } from '../shared/terrain/heightmap';
-import type { ContainerFlow, Vec2 } from '../shared/types';
+import type { ContainerFlow, ContainerSpec, Vec2 } from '../shared/types';
 import { createCameraControls } from './camera';
 import { createDesignView } from './designView';
 import { createEdgeFog, setEdgeFogOn } from './edgeFog';
@@ -26,6 +26,9 @@ import { createFpsCounter, type FpsCounter } from './fps';
 import { createBuildPreviewLayer } from './layers/buildPreview';
 import { createContainerLayer } from './layers/containers';
 import { createMoverLayer } from './layers/movers';
+import { createEquipmentViewer } from './equipmentViewer';
+import { provideModelViewer } from '../bridge/modelViewer';
+import { SurfaceIndex } from './surface';
 import { createPathMarkLayer } from './layers/pathMarks';
 import { createShipLayer } from './layers/ships';
 import { createSunShadow, markShadows, shadowsAllowed } from './shadows';
@@ -78,7 +81,8 @@ export function createRenderer(container: HTMLElement): Renderer {
   const terrain = createTerrain();
   scene.add(terrain.object);
 
-  const movers = createMoverLayer();
+  const surface = new SurfaceIndex(); // what the land units stand on
+  const movers = createMoverLayer(surface);
   // A hatch cover on a crane hangs under its spreader.
   const ships = createShipLayer((id, out) => movers.spreaderMatrix(id, out));
   // Containers on trucks and cranes go where the movers hold them; those on board in the ship's group.
@@ -105,7 +109,12 @@ export function createRenderer(container: HTMLElement): Renderer {
   let pathPoints: Vec2[] = [];
   let seaPoints: Vec2[] = [];
   const showWarnings = () => pathMarks.setWarnings([...pathPoints, ...seaPoints]);
+  // The equipment screen's 3D models (bridge/modelViewer.ts).
+  let containerSpec: ContainerSpec | null = null;
+  const viewer = createEquipmentViewer(() => containerSpec);
+  provideModelViewer(viewer);
   const stopFullState = onFullState((full) => {
+    containerSpec = full.containerSpec;
     if (!full.map) {
       console.warn(`Peta "${full.mapId}" tidak dikenal: hanya laut yang digambar.`);
     }
@@ -116,6 +125,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     structures.setWorld(full.map, full.buildRules);
     structures.setModels(full.structureModels);
     structures.setStructures(full.structures);
+    surface.setStructures(full.structures);
     preview.setWorld(full.map, full.buildRules);
     pathPoints = full.pathWarnings.map((w) => w.at);
     seaPoints = full.seaWarnings.map((w) => w.at);
@@ -129,7 +139,10 @@ export function createRenderer(container: HTMLElement): Renderer {
   const stopSnapshot = onSnapshot((s) => {
     if (s.yardBlocks) containers.setBlocks(s.yardBlocks);
     containers.applyChanges(s.containerChanges);
-    if (s.structures) structures.setStructures(s.structures);
+    if (s.structures) {
+      structures.setStructures(s.structures);
+      surface.setStructures(s.structures);
+    }
     if (s.terrain) {
       terrain.setTerrain(s.terrain);
       setGround(s.terrain);
@@ -304,6 +317,8 @@ export function createRenderer(container: HTMLElement): Renderer {
     dispose() {
       cancelAnimationFrame(frameId);
       stopFullState();
+      provideModelViewer(null);
+      viewer.dispose();
       stopSnapshot();
       stopSelection();
       stopFocus();

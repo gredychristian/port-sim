@@ -53,8 +53,9 @@ function HowToPlay() {
           anchorage dijemput tugboat secara otomatis. Klik kapalnya untuk melihat statusnya.
         </li>
         <li>
-          <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>{' '}
-          kecepatan 1x, 5x, 10x. Pakai 10x saat menunggu.
+          <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> sampai <kbd>4</kbd> kecepatan
+          1x (waktu nyata), 60x (bawaan), 300x, 600x. Kecepatan kembali ke 60x saat ada kapal
+          datang, kontrak baru, atau alat rusak.
         </li>
       </ol>
       <p className="muted">
@@ -125,10 +126,21 @@ export function NewGameScreen() {
   };
 
   return (
-    <div className="screen-backdrop">
+    <div className="screen-backdrop start-backdrop">
       <div className="screen-card new-game" role="dialog" aria-label="Game baru">
         <div className="new-game-main">
-          <h1>Game baru</h1>
+          <div className="new-game-head">
+            <button
+              type="button"
+              className="close-button"
+              title="Kembali ke menu utama"
+              aria-label="Kembali ke menu utama"
+              onClick={() => useGameStore.setState({ startStage: 'title' })}
+            >
+              <Icon name="chevronLeft" />
+            </button>
+            <h1>Game baru</h1>
+          </div>
 
           {autosaved && (
             <>

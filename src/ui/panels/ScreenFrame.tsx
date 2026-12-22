@@ -16,6 +16,8 @@ export function ScreenFrame(props: {
   screen: Screen;
   title: string;
   intro?: ReactNode;
+  /** Wider than the other screens (the equipment catalog with its 3D view). */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const open = useGameStore((s) => s.screen === props.screen && !s.designMode);
@@ -23,7 +25,11 @@ export function ScreenFrame(props: {
   return (
     <>
       <div className="screen-dim" onClick={close} />
-      <section className="screen" role="dialog" aria-label={props.title}>
+      <section
+        className={props.wide ? 'screen screen-wide' : 'screen'}
+        role="dialog"
+        aria-label={props.title}
+      >
         <header className="screen-head">
           <h2>{props.title}</h2>
           <button type="button" className="close-button" title="Tutup (Esc)" onClick={close}>

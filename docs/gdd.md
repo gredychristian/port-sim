@@ -100,12 +100,13 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 
 ### 3.2 Waktu dan kecepatan
 
-1. Pilihan kecepatan: pause, 1x, 5x, dan 10x. Game dimulai di 1x.
-2. Skala waktu: 1x = 60 kali waktu nyata (1 detik nyata = 1 menit game, 1 hari game = 24 menit nyata). 5x = 300 kali, 10x = 600 kali.
-3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 1x, 2 sampai 5 menit di 5x, dan 1 sampai 2,5 menit di 10x.
+1. Pilihan kecepatan: pause, 1x, 60x, 300x, dan 600x. Angkanya adalah kelipatan waktu nyata yang sebenarnya. Game dimulai di 60x (kecepatan bawaan).
+2. Skala waktu: 1x = waktu nyata (1 detik nyata = 1 detik game), untuk pemain yang ingin menikmati gerak alat dan kapal dengan kecepatan aslinya. 60x = 1 detik nyata = 1 menit game (1 hari game = 24 menit nyata). 300x = 1 detik nyata = 5 menit game, 600x = 1 detik nyata = 10 menit game.
+3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 60x, 2 sampai 5 menit di 300x, dan 1 sampai 2,5 menit di 600x.
 4. Kecepatan alat dan kendaraan tetap memakai angka nyata (meter per detik, moves per jam). Yang dipadatkan hanya jam game.
-5. Siklus visual siang dan malam (setelah MVP) mengikuti jam game, jadi satu hari game = 24 menit nyata di 1x.
+5. Siklus visual siang dan malam (setelah MVP) mengikuti jam game, jadi satu hari game = 24 menit nyata di 60x.
 6. Opsi "siang terus": tampilan selalu siang, tetapi mekanisme malam tetap berjalan.
+7. Saat ada hal yang butuh perhatian pemain, kecepatan berapa pun (termasuk 1x) kembali ke kecepatan bawaan 60x: kapal tiba di anchorage, kapal hampir kena denda atau hampir pergi, kapal pergi, tawaran kontrak baru, alat tiba, alat rusak atau kecelakaan, peringatan reputasi, peringatan cuaca, dan dermaga yang tidak bisa dicapai kapal. Game yang sedang pause tetap pause.
 
 ### 3.3 Alur container
 
@@ -355,19 +356,20 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 6. Container di kapal terlihat nyata, baik di geladak maupun di dalam palka: jumlah dan tumpukannya sesuai muatan saat itu, dan berkurang atau bertambah satu per satu saat bongkar muat. Urutan kerja per bay mengikuti praktik nyata: container geladak di atas tutup palka dibongkar dulu, crane mengangkat tutup palka dan menaruhnya di dermaga, lalu mengambil atau memasukkan container di dalam palka. Setelah palka selesai, tutup palka dipasang kembali sebelum container geladak dimuat. Kapal hanya boleh pergi bila semua tutup palka sudah tertutup.
 7. Bayangan matahari pada container, alat, kapal, dan bangunan agar tidak terlihat mengambang. Bayangan hanya digambar di area dekat titik pandang kamera, mati sendiri saat kamera jauh dan di mode desain, dan bisa dimatikan untuk laptop yang berat dengan `?shadows=0` di alamat game.
 8. Peralihan warna terrain (laut dangkal, pasir, rumput, bukit, beton tanah yang diratakan) halus, tidak bertangga mengikuti grid heightmap. Ini hanya soal tampilan: data heightmap dan aturan daratan di sim tidak berubah.
+9. Alat dan kendaraan berdiri di permukaan bangunan di bawahnya (dek dermaga, lantai container yard, jalan, gate, pool truk), bukan di tanah atau terrain, sehingga roda tidak tenggelam. Di luar bangunan mereka berdiri di tanah yang diratakan. Container di container yard dan tutup palka di dermaga juga berdiri di permukaan bangunannya.
 
 ### 7.2 Kamera dan kontrol
 
 1. Kamera dan kontrol seperti Google Earth: zoom dari skala kota sampai skala satu container, putar, dan miringkan.
 2. Mouse (sementara, dievaluasi saat playtest): klik kiri lalu seret untuk geser peta, klik kiri tanpa bergerak untuk memilih objek di bawah kursor, klik tengah lalu seret untuk memutar dan memiringkan kamera, scroll untuk zoom ke arah kursor, klik kanan untuk membatalkan pilihan.
-3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3 untuk kecepatan.
+3. Keyboard: WASD geser kamera, Q dan E putar, Spasi untuk pause, angka 1, 2, 3, 4 untuk kecepatan 1x, 60x, 300x, 600x.
 4. Kamera awal: game baru mulai di titik mulai milik peta (disimpan di data peta), yaitu daratan dekat pantai dengan laut, garis pantai, dan jalan kota terlihat, sehingga mode desain langsung menampilkan tempat membangun dermaga. Setelah load, kamera langsung ke terminal pemain (tengah semua bangunan).
 
 ### 7.3 UI dan HUD
 
 1. Gaya: minimalis seperti Microsoft Flight Simulator, Euro Truck Simulator 2, dan aplikasi web/desktop modern. Tidak norak dan tidak terlihat seperti template AI.
 2. Aturan visual:
-   1. Huruf sans-serif.
+   1. Huruf sans-serif: Roboto, ikut di file game (tidak diambil dari server font).
    2. Warna lembut dengan kontras rendah, satu warna aksen.
    3. Light mode untuk saat ini. Dark mode setelah MVP.
    4. Ikon sederhana bergaris (outline).
@@ -378,8 +380,11 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
    3. Peringatan alur terminal di kanan bawah, di atas notifikasi: tetap tampil selama alur container (kapal, dermaga, CY, gate) belum lengkap, dan hilang sendiri setelah diperbaiki. Isinya: dermaga, CY impor, CY ekspor, gate, atau jalan yang belum ada; tempat yang belum tersambung jalan (beserta alasannya); dermaga tanpa HMC; CY tanpa RTG atau reach stacker; dan belum ada truk terminal. Kartu yang sama juga menampilkan hambatan kerja: kapal sandar yang masih punya pekerjaan tetapi tidak ada container naik atau turun selama 30 menit game (nama kapal dan alasannya, misalnya menunggu truk terminal, menunggu alat CY, CY impor penuh untuk 40 ft, HMC terhalang alat rusak, angin, atau menunggu ekspor dari truk luar), dan alat yang rusak sampai selesai diperbaiki. Baris hambatan hilang sendiri setelah pekerjaan jalan lagi. Klik satu baris untuk memilih objeknya. Kartu ini bisa diciutkan, dan tidak tampil sebelum pemain membangun apa pun (panduan langkah awal yang memandu).
 5. Menu bangun: bilah bawah dengan kategori (laut, yard, jalan, gedung, alat). Alat uji (Kotak uji) hanya ada di build pengembangan, seperti panel dev.
 6. Panel kanan: detail objek yang diklik (inspector). Setiap objek (alat, kendaraan, kapal, dermaga, blok yard, gate, gedung) punya nama default berupa jenis objek diikuti nomor urut, bukan merek, misalnya HMC 1, Truk 3, Dermaga 1, Blok Yard 2. Panel menampilkan berurutan: Nama, Jenis objek, lalu Merek. Pemain bisa mengganti nama (rename), dan nama baru tersimpan di save. Panel kapal menampilkan lama sandar dengan label "Durasi sandar" tepat di bawah Status (juga untuk kapal pengirim alat), dan alasan bila kapal belum dijemput tugboat atau pekerjaannya tertahan. Panel HMC, RTG, reach stacker, dan truk menulis apa yang sedang dikerjakan atau ditunggu (misalnya "Menunggu tugas", "Menunggu HMC 2", "Menunggu diangkat di CY 1"). Panel CY ekspor menampilkan jumlah container per kapal tujuan.
-7. Layar penuh terpisah: keuangan, kontrak, perawatan alat, dan statistik (setelah MVP).
+7. Layar penuh terpisah: keuangan, kontrak, alat, perawatan alat, dan statistik (setelah MVP).
+   1. Layar Alat berupa galeri katalog yang dikelompokkan: Quay Cranes (HMC, nanti STS), Yard Equipment (RTG, reach stacker, nanti RMG dan straddle carrier), Internal Vehicles (truk terminal), dan Tug Services (tugboat). Tiap alat tampil sebagai kartu dengan gambar model 3D-nya, nama, merek, dan harga. Alat yang dipilih tampil di panel detail dengan model 3D yang bisa diputar dan di-zoom (sedang bekerja, misalnya boom HMC berputar), spesifikasi, cara dan lama pengiriman, harga, biaya operasi, jumlah, dan tombol Beli. Pesanan dan armada ada di tab sendiri.
 8. Tombol "Laporkan masalah" di layar Game baru dan bar atas: menyalin versi game, peta, mode, tanggal game, browser, dan ukuran layar ke clipboard, lalu mengingatkan pemain untuk melampirkan file save. Tidak ada yang dikirim ke server.
+9. Urutan saat game dibuka: video intro (bisa dilewati dengan klik atau tombol), lalu menu utama berisi wordmark Portizen dengan huruf sans dan tombol Play di bawahnya, lalu layar pilih lokasi dan mode game. Tanpa file video, menu utama langsung tampil.
+10. Panel alat dev (hanya build pengembangan) bisa diciutkan menjadi satu bar kecil dan dibuka lagi, supaya tidak menutupi layar saat menguji.
 
 ### 7.4 Audio
 

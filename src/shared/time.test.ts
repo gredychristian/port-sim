@@ -3,7 +3,6 @@ import {
   SECONDS_PER_DAY,
   SECONDS_PER_HOUR,
   SIM_DT,
-  TIME_SCALE,
   addGameMonths,
   formatGameClock,
   formatDuration,
@@ -15,11 +14,10 @@ import {
 const START: GameStartDate = { year: 2027, month: 1, day: 1, hour: 6, minute: 0 };
 
 describe('time', () => {
-  it('uses a fixed 1 second step and 60x scale at 1x', () => {
+  it('uses a fixed 1 second step', () => {
     expect(SIM_DT).toBe(1);
-    expect(TIME_SCALE).toBe(60);
-    // 1 game day = 24 real minutes at 1x (GDD 3.2).
-    expect(SECONDS_PER_DAY / TIME_SCALE / 60).toBe(24);
+    // 1 game day = 24 real minutes at the default 60x (GDD 3.2).
+    expect(SECONDS_PER_DAY / 60 / 60).toBe(24);
   });
 
   it('returns the start date at gameTime 0', () => {

@@ -28,7 +28,7 @@ import {
   type ReachStackerItem,
 } from '../models/reachStacker';
 import { buildRtgModel, hasRtgModel, poseRtg, type RtgItem, type RtgLayout } from '../models/rtg';
-import { LAND_HEIGHT_M } from './terrain';
+import { SurfaceIndex } from '../surface';
 
 /** Where a machine's spreader is this frame (its bottom middle, world), and its yaw. */
 export interface YardHook {
@@ -74,7 +74,10 @@ interface Drawn {
   model: string; // which model it is a copy of (the RTG's per span)
 }
 
-export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawer {
+export function createYardMachineDrawer(
+  group: THREE.Object3D,
+  surface: SurfaceIndex = new SurfaceIndex(),
+): YardMachineDrawer {
   const material = modelMaterial();
   let rtgItems = new Map<string, RtgItem>();
   let rsItems = new Map<string, { item: ReachStackerItem; lods: ModelLods }>();
@@ -185,6 +188,7 @@ export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawe
       if (!view) return null;
       const { key, body } = poseOf(view, x, z, heading, t, snapTime);
       const m = view.motion;
+      const groundY = surface.topAt(body.x, body.z); // the yard slab, a road, or the land
       let d: Drawn;
       let hook: YardHook;
       let reachM: number; // for the LOD box
@@ -199,7 +203,7 @@ export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawe
         // The sim's left is the model's -z.
         poseRtg(d.parts, item, model.layout, {
           trolleyZ: -key.z,
-          hookY: key.y - LAND_HEIGHT_M,
+          hookY: key.y - groundY,
           yaw: key.yaw - key.heading,
           size: m.spreader,
         });
@@ -213,7 +217,7 @@ export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawe
         d = drawn.get(id) ?? copy(id, rs.item.id, rs.lods);
         const pose = {
           reach: key.x,
-          hookY: key.y - LAND_HEIGHT_M,
+          hookY: key.y - groundY,
           yaw: key.yaw - key.heading,
           size: m.spreader,
         };
@@ -221,7 +225,7 @@ export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawe
         // The spreader hangs under the boom tip (the same spot, unless the boom is all in).
         const s = rs.item.reachStackerModel;
         const at = spreaderAt(body, { heading: key.heading, x: b.tipX, z: 0 });
-        const y = b.tipY - s.head.dropM - s.spreader.heightM + LAND_HEIGHT_M;
+        const y = b.tipY - s.head.dropM - s.spreader.heightM + groundY;
         hook = { x: at.x, y, z: at.z, yaw: key.yaw };
         reachM = Math.max(s.chassis.rearM, b.tipX + 7);
         heightM = Math.max(b.tipY + 1, 5);
@@ -229,7 +233,7 @@ export function createYardMachineDrawer(group: THREE.Object3D): YardMachineDrawe
         return null;
       }
       d.seen = frameNo;
-      d.root.position.set(body.x, LAND_HEIGHT_M, body.z);
+      d.root.position.set(body.x, groundY, body.z);
       d.root.rotation.y = key.heading;
       const lod: Lod = designView
         ? 1

@@ -36,7 +36,7 @@ import {
   yardSlotCenter,
 } from '../shared/geometry';
 import type { YardMachineView } from '../shared/protocol';
-import { GROUND_M } from '../shared/terrain/heightmap';
+import { YARD_TOP_Y } from '../shared/levels';
 import type {
   Container,
   CraneCycle,
@@ -147,7 +147,7 @@ export function workHeading(u: Unit, rotation: number): number {
  * stacks them (shared/geometry.ts stackHeightM).
  */
 export function yardTierBaseY(stack: readonly Container[], tier: number): number {
-  return GROUND_M + stackHeightM(stack.filter((o) => o.loc.at === 'yard' && o.loc.tier < tier));
+  return YARD_TOP_Y + stackHeightM(stack.filter((o) => o.loc.at === 'yard' && o.loc.tier < tier));
 }
 
 /** Containers of a stack, bottom first. */
@@ -189,14 +189,14 @@ export function stackTarget(w: World, s: YardStack, c: Container, put: boolean):
 export function jobTruckTarget(w: World, job: Job, c: Container): YardTarget | null {
   if (job.truckId === undefined) return null;
   const truck = w.units.find((u) => u.id === job.truckId);
-  if (truck) return truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot);
+  if (truck) return truckTarget(truck, truck.pos, truck.heading, c, job.truckSlot, YARD_TOP_Y);
   if (!job.truckPos) return null;
   const heading = job.truckHeading ?? 0;
   const d = angleToDir(heading);
   const off = rules.gateTrucks.truckModel.loadForwardM;
   return {
     at: { x: job.truckPos.x + d.x * off, z: job.truckPos.z + d.z * off },
-    y: GROUND_M + rules.gateTrucks.deckHeightM + containerHeightM(c),
+    y: YARD_TOP_Y + rules.gateTrucks.deckHeightM + containerHeightM(c),
     yaw: heading,
   };
 }
@@ -215,11 +215,11 @@ function obstacleTopY(
   c0: number,
   c1: number,
 ): number {
-  let top = GROUND_M;
+  let top = YARD_TOP_Y;
   const truck = truckAcross(shape, block, rules.yard);
   const halfTruck = rules.yard.truckSideM - rules.yard.truckLineM;
   if (truck.line + halfTruck >= c0 && truck.line - halfTruck <= c1) {
-    top = Math.max(top, GROUND_M + TRUCK_DECK_M + HIGH_CUBE_HEIGHT_M);
+    top = Math.max(top, YARD_TOP_Y + TRUCK_DECK_M + HIGH_CUBE_HEIGHT_M);
   }
   const stacks = new Map<string, Container[]>();
   for (const c of w.containers.values()) {
@@ -242,7 +242,7 @@ function obstacleTopY(
     const hl = CONTAINER_LENGTH_M[high.size] / 2;
     const hw = CONTAINER_WIDTH_M / 2;
     if (a + hl < a0 || a - hl > a1 || c + hw < c0 || c - hw > c1) continue;
-    top = Math.max(top, GROUND_M + stackHeightM(list));
+    top = Math.max(top, YARD_TOP_Y + stackHeightM(list));
   }
   return top;
 }
@@ -258,7 +258,7 @@ function parkedKey(w: World, u: Unit): YardKey {
       ...base,
       x: s.frontM + 1.5,
       z: 0,
-      y: GROUND_M + 0.6,
+      y: YARD_TOP_Y + 0.6,
       yaw: u.heading + Math.PI / 2,
     };
   }
@@ -271,7 +271,7 @@ function parkedKey(w: World, u: Unit): YardKey {
     if (Math.cos(u.heading - at.shape.rotation) < 0) z = -z;
   }
   const lift = model?.kind === 'rtg' ? model.spec.liftHeightM : 10;
-  return { ...base, x: 0, z, y: GROUND_M + lift * 0.75, yaw: u.heading };
+  return { ...base, x: 0, z, y: YARD_TOP_Y + lift * 0.75, yaw: u.heading };
 }
 
 /**

@@ -21,7 +21,7 @@ import { EquipmentPanel } from './panels/EquipmentPanel';
 import { FinancePanel } from './panels/FinancePanel';
 import { GameOverScreen } from './panels/GameOverScreen';
 import { MaintenancePanel } from './panels/MaintenancePanel';
-import { NewGameScreen } from './panels/NewGameScreen';
+import { StartScreens } from './panels/StartScreens';
 import { ShipPanel } from './panels/ShipPanel';
 import { StructurePanel } from './panels/StructurePanel';
 import { UnitPanel } from './panels/UnitPanel';
@@ -35,8 +35,8 @@ export function App() {
   const gameId = useGameStore((s) => s.gameId);
   const selectedId = useGameStore((s) => s.selectedId);
   useDesignKeys();
-  // The new game screen first (not in the perf test): no HUD before a game starts.
-  if (newGameOpen && !perf) return <NewGameScreen />;
+  // The intro, the title, and the new game screen first (not in the perf test): no HUD before a game starts.
+  if (newGameOpen && !perf) return <StartScreens />;
   // Each part in its own error boundary: one that fails does not take the
   // other menus down. They try again in a new game (or, for the selection
   // panels, when something else is selected).

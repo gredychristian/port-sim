@@ -1,10 +1,13 @@
-// Equipment screen (GDD 3.5 and 7.3): buy equipment, see the orders on
-// their way, and the units the player owns. Opened with the "Alat" button
-// of the top bar. Buying sends buyEquipment; the sim pays, and the units
-// come after their lead time (by road through a gate, by carrier, or
-// sailing in). A click on a unit selects it: the unit panel on the right
-// posts it (assignUnit).
-import { useState } from 'react';
+// Equipment screen (GDD 3.5 and 7.3): the catalog as a gallery, grouped
+// (equipmentCatalog.ts EQUIPMENT_GROUPS), each item with a still picture of
+// its 3D model; the chosen item's model drawn live in the detail pane (turn
+// and zoom it, bridge/modelViewer.ts), its numbers, price, and the buy
+// button. Two more tabs: the orders on their way, and the units the player
+// owns. Buying sends buyEquipment; the sim pays, and the units come after
+// their lead time (by road through a gate, by carrier, or sailing in). A
+// click on a unit selects it: the unit panel on the right posts it.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { getModelViewer } from '../../bridge/modelViewer';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
 import { KIND_LABEL } from '../../shared/naming';
@@ -13,15 +16,72 @@ import type { OrderView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
 import type { EquipmentItem } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
-import { deliveryText, itemName, postText, specText, unitStatus } from '../equipment';
+import { deliveryText, itemName, postText, unitStatus } from '../equipment';
+import { EQUIPMENT_GROUPS, specRows } from '../equipmentCatalog';
+import { Icon } from '../icons';
 import { useGameStore } from '../store';
 import { ScreenFrame } from './ScreenFrame';
 
-function BuyRow({ item }: { item: EquipmentItem }) {
+type Tab = 'catalog' | 'orders' | 'fleet';
+
+/** The still picture of an item's model, made once by the renderer. */
+function useThumbnail(item: EquipmentItem): string | null {
+  return useMemo(() => getModelViewer()?.thumbnail(item) ?? null, [item]);
+}
+
+function CatalogCard(props: { item: EquipmentItem; selected: boolean; onSelect: () => void }) {
+  const { item } = props;
+  const thumb = useThumbnail(item);
+  const prices = useGameStore((s) => s.prices);
+  const price = prices ? equipmentPrice(prices, item.id) : null;
+  return (
+    <button
+      type="button"
+      className="catalog-card"
+      aria-pressed={props.selected}
+      onClick={props.onSelect}
+    >
+      <span className="catalog-thumb">
+        {thumb ? <img src={thumb} alt="" draggable={false} /> : <Icon name="crane" />}
+      </span>
+      <span className="catalog-card-body">
+        <span className="catalog-card-name">{item.model}</span>
+        <span className="catalog-card-brand">
+          {item.brand} · {KIND_LABEL[item.kind]}
+        </span>
+        <span className="catalog-card-price num">{price ? formatMoney(price.price) : '…'}</span>
+      </span>
+    </button>
+  );
+}
+
+/** The chosen item's model, live: turn with a drag, zoom with the wheel. */
+function ModelStage({ item }: { item: EquipmentItem }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const live = getModelViewer() !== null;
+  useEffect(() => {
+    const viewer = getModelViewer();
+    if (!canvas.current || !viewer) return;
+    return viewer.mount(canvas.current, item);
+  }, [item]);
+  return (
+    <div className="model-stage">
+      <canvas ref={canvas} />
+      {live && (
+        <div className="model-stage-hint">
+          <Icon name="orbit" /> Seret untuk memutar, scroll untuk zoom
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BuyBox({ item }: { item: EquipmentItem }) {
   const [count, setCount] = useState(1);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const prices = useGameStore((s) => s.prices);
+  const money = useGameStore((s) => s.money);
   const price = prices ? equipmentPrice(prices, item.id) : null;
 
   const buy = async () => {
@@ -35,22 +95,31 @@ function BuyRow({ item }: { item: EquipmentItem }) {
     );
   };
 
+  const total = price ? price.price * count : null;
   return (
-    <tr>
-      <td>
-        <strong>{itemName(item)}</strong>
-        <div className="muted">{KIND_LABEL[item.kind]}</div>
-      </td>
-      <td>
-        {specText(item)}
-        <div className="muted">{deliveryText(item)}</div>
-      </td>
-      <td className="num">
-        {price ? formatMoney(price.price) : '…'}
-        {price && <div className="muted">{formatMoney(price.opCostPerHour)}/jam saat jalan</div>}
-      </td>
-      <td>
-        <div className="row-actions">
+    <div className="buy-box">
+      <div className="buy-box-price">
+        <div>
+          <div className="muted">Harga per unit</div>
+          <div className="buy-box-amount num">{price ? formatMoney(price.price) : '…'}</div>
+        </div>
+        {price && (
+          <div className="buy-box-op">
+            <div className="muted">Biaya operasi</div>
+            <div className="num">{formatMoney(price.opCostPerHour)}/jam</div>
+          </div>
+        )}
+      </div>
+      <div className="buy-box-row">
+        <div className="stepper">
+          <button
+            type="button"
+            aria-label="Kurangi"
+            disabled={count <= 1}
+            onClick={() => setCount((n) => Math.max(1, n - 1))}
+          >
+            −
+          </button>
           <input
             type="number"
             min={1}
@@ -59,13 +128,88 @@ function BuyRow({ item }: { item: EquipmentItem }) {
             aria-label={`Jumlah ${itemName(item)}`}
             onChange={(e) => setCount(Math.max(1, Math.round(Number(e.target.value) || 1)))}
           />
-          <button type="button" className="primary" disabled={busy} onClick={() => void buy()}>
-            Beli
+          <button type="button" aria-label="Tambah" onClick={() => setCount((n) => n + 1)}>
+            +
           </button>
         </div>
-        {message && <div className={message.ok ? 'text-ok' : 'text-danger'}>{message.text}</div>}
-      </td>
-    </tr>
+        <button
+          type="button"
+          className="primary buy-box-button"
+          disabled={busy}
+          onClick={() => void buy()}
+        >
+          Beli {total !== null && <span className="num">{formatMoney(total)}</span>}
+        </button>
+      </div>
+      {total !== null && total > money && (
+        <div className="text-warning buy-box-note">Uang tidak cukup untuk jumlah ini.</div>
+      )}
+      {message && (
+        <div className={`buy-box-note ${message.ok ? 'text-ok' : 'text-danger'}`}>
+          {message.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemDetail({ item }: { item: EquipmentItem }) {
+  return (
+    <aside className="catalog-detail">
+      <ModelStage item={item} />
+      <div className="catalog-detail-body">
+        <div className="eyebrow">
+          {item.brand} · {KIND_LABEL[item.kind]}
+        </div>
+        <h2 className="catalog-detail-name">{item.model}</h2>
+        <p className="muted catalog-detail-delivery">{deliveryText(item)}</p>
+        <dl className="spec-grid">
+          {specRows(item).map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <BuyBox key={item.id} item={item} />
+      </div>
+    </aside>
+  );
+}
+
+function Catalog() {
+  const equipment = useGameStore((s) => s.equipment);
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const chosen = equipment.find((i) => i.id === chosenId) ?? equipment[0];
+  if (!chosen) return <div className="muted">Katalog alat belum dimuat.</div>;
+  return (
+    <div className="catalog">
+      <div className="catalog-groups">
+        {EQUIPMENT_GROUPS.map((group) => {
+          const items = equipment.filter((i) => group.kinds.includes(i.kind));
+          if (items.length === 0) return null;
+          return (
+            <section key={group.label} className="catalog-group">
+              <header className="catalog-group-head">
+                <h3>{group.label}</h3>
+                <span className="muted">{group.note}</span>
+              </header>
+              <div className="catalog-grid">
+                {items.map((item) => (
+                  <CatalogCard
+                    key={item.id}
+                    item={item}
+                    selected={item.id === chosen.id}
+                    onSelect={() => setChosenId(item.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+      <ItemDetail item={chosen} />
+    </div>
   );
 }
 
@@ -75,88 +219,116 @@ function orderStatus(o: OrderView, gameTime: number): string {
   return left > 0 ? `Batch berikutnya dalam ${formatDuration(left)}` : 'Sedang dikirim';
 }
 
+function Orders() {
+  const equipment = useGameStore((s) => s.equipment);
+  const orders = useGameStore((s) => s.fleet.orders);
+  const gameTime = useGameStore((s) => s.gameTime);
+  if (orders.length === 0) {
+    return <div className="empty-state">Tidak ada pesanan yang belum dikirim.</div>;
+  }
+  return (
+    <table className="data-table">
+      <thead>
+        <tr>
+          <th>Pesanan</th>
+          <th>Dikirim</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {orders.map((o) => {
+          const item = equipment.find((i) => i.id === o.equipmentId);
+          return (
+            <tr key={o.id}>
+              <td>
+                {o.count} × {item ? itemName(item) : o.equipmentId}
+              </td>
+              <td className="num">
+                {o.sent} dari {o.count} unit
+              </td>
+              <td className={o.held ? 'text-danger' : undefined}>{orderStatus(o, gameTime)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function Fleet() {
+  const equipment = useGameStore((s) => s.equipment);
+  const units = useGameStore((s) => s.fleet.units);
+  const structures = useGameStore((s) => s.structures);
+  const selectedId = useGameStore((s) => s.selectedId);
+  if (units.length === 0) {
+    return <div className="empty-state">Belum punya alat. Beli di tab Katalog.</div>;
+  }
+  return (
+    <table className="data-table selectable">
+      <thead>
+        <tr>
+          <th>Alat</th>
+          <th>Status</th>
+          <th>Tempat tugas</th>
+        </tr>
+      </thead>
+      <tbody>
+        {units.map((u) => {
+          const item = equipment.find((i) => i.id === u.equipmentId);
+          return (
+            <tr
+              key={u.id}
+              className={u.id === selectedId ? 'selected' : undefined}
+              title="Klik untuk memilih alat ini"
+              onClick={() => setSelectedId(u.id)}
+            >
+              <td>
+                {u.name}
+                <div className="muted">{KIND_LABEL[u.kind]}</div>
+              </td>
+              <td>{unitStatus(u, u.kind)}</td>
+              <td>{item?.kind === 'tug' ? '' : postText(u.post, structures)}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 export function EquipmentPanel() {
   const open = useGameStore((s) => s.screen === 'equipment');
   const designMode = useGameStore((s) => s.designMode);
-  const equipment = useGameStore((s) => s.equipment);
-  const fleet = useGameStore((s) => s.fleet);
-  const structures = useGameStore((s) => s.structures);
-  const gameTime = useGameStore((s) => s.gameTime);
-  const selectedId = useGameStore((s) => s.selectedId);
+  const orderCount = useGameStore((s) => s.fleet.orders.length);
+  const unitCount = useGameStore((s) => s.fleet.units.length);
+  const [tab, setTab] = useState<Tab>('catalog');
   if (!open || designMode) return null;
 
-  const itemOf = (id: string) => equipment.find((i) => i.id === id);
-
+  const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: 'catalog', label: 'Katalog' },
+    { id: 'orders', label: 'Pesanan', count: orderCount },
+    { id: 'fleet', label: 'Armada', count: unitCount },
+  ];
   return (
-    <ScreenFrame screen="equipment" title="Alat">
-      <h3>Beli</h3>
-      <table className="data-table">
-        <thead>
-          <tr>
-            <th>Alat</th>
-            <th>Spesifikasi dan pengiriman</th>
-            <th>Harga per unit</th>
-            <th>Jumlah</th>
-          </tr>
-        </thead>
-        <tbody>
-          {equipment.map((item) => (
-            <BuyRow key={item.id} item={item} />
-          ))}
-        </tbody>
-      </table>
-
-      <h3>Pesanan</h3>
-      {fleet.orders.length === 0 ? (
-        <div className="muted">Tidak ada pesanan yang belum dikirim.</div>
-      ) : (
-        <table className="data-table">
-          <tbody>
-            {fleet.orders.map((o) => {
-              const item = itemOf(o.equipmentId);
-              return (
-                <tr key={o.id}>
-                  <td>
-                    {o.count} × {item ? itemName(item) : o.equipmentId}
-                  </td>
-                  <td>
-                    {o.sent} dari {o.count} unit dikirim
-                  </td>
-                  <td className={o.held ? 'text-danger' : undefined}>{orderStatus(o, gameTime)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-
-      <h3>Armada</h3>
-      {fleet.units.length === 0 ? (
-        <div className="muted">Belum punya alat.</div>
-      ) : (
-        <table className="data-table selectable">
-          <tbody>
-            {fleet.units.map((u) => {
-              const item = itemOf(u.equipmentId);
-              return (
-                <tr
-                  key={u.id}
-                  className={u.id === selectedId ? 'selected' : undefined}
-                  title="Klik untuk memilih alat ini"
-                  onClick={() => setSelectedId(u.id)}
-                >
-                  <td>
-                    {u.name}
-                    <div className="muted">{KIND_LABEL[u.kind]}</div>
-                  </td>
-                  <td>{unitStatus(u, u.kind)}</td>
-                  <td>{item?.kind === 'tug' ? '' : postText(u.post, structures)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+    <ScreenFrame screen="equipment" title="Alat" wide>
+      <div className="tabs" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            className="tab"
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+            {t.count !== undefined && t.count > 0 && <span className="tab-count">{t.count}</span>}
+          </button>
+        ))}
+      </div>
+      {tab === 'catalog' && <Catalog />}
+      {tab === 'orders' && <Orders />}
+      {tab === 'fleet' && <Fleet />}
     </ScreenFrame>
   );
 }

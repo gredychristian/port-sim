@@ -8,9 +8,6 @@
 /** Game seconds per sim step. The step is fixed so results are the same on any computer. */
 export const SIM_DT = 1;
 
-/** At 1x, 1 real second = 60 game seconds (1 game day = 24 real minutes). */
-export const TIME_SCALE = 60;
-
 export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const SECONDS_PER_DAY = 86400;

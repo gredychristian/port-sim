@@ -58,7 +58,7 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     {
       id: 'buy',
       title: 'Beli alat',
-      hint: 'Buka layar Alat. Contoh yang cukup untuk kapal pertama: 1 HMC, 2 alat yard (reach stacker atau RTG, satu per container yard), 4 truk internal, dan 1 tugboat. Alat dikirim dulu, dan HMC yang paling lama datang. Sambil menunggu, pakai kecepatan 10x (tombol 3).',
+      hint: 'Buka layar Alat. Contoh yang cukup untuk kapal pertama: 1 HMC, 2 alat yard (reach stacker atau RTG, satu per container yard), 4 truk internal, dan 1 tugboat. Alat dikirim dulu, dan HMC yang paling lama datang. Sambil menunggu, pakai kecepatan 600x (tombol 4).',
       done: owned(['hmc']) && owned(YARD_KINDS) && owned(['terminalTruck']) && owned(['tug']),
     },
     {

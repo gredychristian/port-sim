@@ -46,8 +46,17 @@ import type { PathProblemReason } from './roadGraph';
 import type { Heightmap, Rect } from './terrain/heightmap';
 import type { GameStartDate } from './time';
 
-/** 0 = pause. 1x = 60 times real time (see time.ts). */
-export type Speed = 0 | 1 | 5 | 10;
+/**
+ * How many game seconds pass per real second (GDD 3.2): 0 = pause, 1 = real
+ * time, 60 = the default (1 real second = 1 game minute), 300, and 600.
+ */
+export type Speed = 0 | 1 | 60 | 300 | 600;
+
+/** Every speed, slowest first. */
+export const SPEEDS: readonly Speed[] = [0, 1, 60, 300, 600];
+
+/** The speed a game starts at, and the one the sim falls back to when something needs the player (GDD 3.2). */
+export const DEFAULT_SPEED = 60;
 
 /** Player commands. One type per action (discriminated union on `type`). */
 export type Command =

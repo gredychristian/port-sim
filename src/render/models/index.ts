@@ -21,14 +21,15 @@ import { CONTAINER_FALLBACK, NO_TINT, TRUCK } from '../palette';
 import type { ModelLods } from './build';
 import { buildContainerModel } from './container';
 import { buildFeederShipModel, feederHeightM, hasShipModel } from './feederShip';
-import { buildHmcModel, hasHmcModel, hmcHeightM, poseHmc } from './hmc';
+import { buildHmcModel, hasHmcModel, hmcHeightM, poseHmc, type HmcItem } from './hmc';
 import {
   buildReachStackerModel,
   hasReachStackerModel,
   poseReachStacker,
   reachStackerHeightM,
+  type ReachStackerItem,
 } from './reachStacker';
-import { buildRtgModel, hasRtgModel, poseRtg } from './rtg';
+import { buildRtgModel, hasRtgModel, poseRtg, type RtgItem } from './rtg';
 import { buildGateModel } from './gate';
 import { buildTruckPoolModel } from './truckPool';
 import { buildQuayModel, buildTrestleModel } from './quay';
@@ -38,7 +39,7 @@ import { STRUCTURE_LEVELS } from './structureLevels';
 import { buildYardBlockModel } from './yardBlock';
 import { YARD_USE } from '../palette';
 import { buildTruckModel, setWheelTurn } from './truck';
-import { buildTugboatModel, hasTugModel, tugHeightM } from './tugboat';
+import { buildTugboatModel, hasTugModel, tugHeightM, type TugItem } from './tugboat';
 
 /** The data the models are built from. */
 export interface ModelSpecs {
@@ -174,6 +175,121 @@ function truckEntry(
   };
 }
 
+/** An HMC, with a slow demo: slew round, luff in and out, the hook down and up, 20 ft and 40 ft. */
+function hmcEntry(item: HmcItem): GalleryEntry {
+  const lods = buildHmcModel(item);
+  const outreach = item.specs.outreachM ?? 0;
+  return {
+    name: `${item.brand} ${item.model} (${item.id})`,
+    sizeM: {
+      length: item.footprint.lengthM,
+      width: item.footprint.widthM,
+      height: hmcHeightM(item),
+    },
+    lods,
+    copies: [{ color: NO_TINT }],
+    showParts: true,
+    animate: (parts, t) => {
+      const k = (Math.sin(t * 0.5) + 1) / 2;
+      poseHmc(parts, item, {
+        slew: t * 0.15,
+        radius: outreach * (0.25 + 0.7 * k),
+        hookY: 4 + 18 * ((Math.cos(t * 0.8) + 1) / 2),
+        yaw: Math.PI / 2,
+        size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
+      });
+    },
+  };
+}
+
+/** An RTG spanM wide (leg to leg), with a slow demo: the trolley across, the spreader down and up. */
+function rtgEntry(item: RtgItem, spanM: number, suffix = ''): GalleryEntry {
+  const lods = buildRtgModel(item, spanM);
+  const l = lods.layout;
+  const reach = l.spanM / 2 - item.rtgModel.leg.widthM - 1.5;
+  return {
+    name: `${item.brand} ${item.model} (${item.id})${suffix}`,
+    sizeM: { length: l.lengthM, width: 2 * Math.max(-l.minZ, l.maxZ), height: l.heightM },
+    lods,
+    copies: [{ color: NO_TINT }],
+    showParts: true,
+    animate: (parts, t) => {
+      poseRtg(parts, item, l, {
+        trolleyZ: reach * Math.sin(t * 0.3),
+        hookY: 1 + (item.rtgModel.liftHeightM - 1) * ((Math.cos(t * 0.7) + 1) / 2),
+        yaw: 0,
+        size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
+      });
+    },
+  };
+}
+
+/** A reach stacker, with a slow demo: the boom out and in, the spreader down and up (across). */
+function reachStackerEntry(item: ReachStackerItem, c: ContainerSpec): GalleryEntry {
+  const m = item.reachStackerModel;
+  const far = m.boom.maxExtensionM; // how far past its front the demo reaches
+  return {
+    name: `${item.brand} ${item.model} (${item.id})`,
+    sizeM: {
+      length: 2 * (m.frontM + far + c.widthM),
+      width: c.lengthM[40],
+      height: reachStackerHeightM(item),
+    },
+    lods: buildReachStackerModel(item),
+    copies: [{ color: NO_TINT }],
+    showParts: true,
+    animate: (parts, t) => {
+      const k = (Math.sin(t * 0.4) + 1) / 2;
+      poseReachStacker(parts, item, {
+        reach: m.frontM + 1.5 + far * k,
+        hookY: 0.6 + 12 * ((Math.cos(t * 0.55) + 1) / 2),
+        yaw: Math.PI / 2,
+        size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
+      });
+    },
+  };
+}
+
+function tugEntry(item: TugItem): GalleryEntry {
+  return {
+    name: `${item.brand} ${item.model} (${item.id})`,
+    sizeM: {
+      length: item.footprint.lengthM,
+      width: item.footprint.widthM,
+      height: tugHeightM(item),
+    },
+    lods: buildTugboatModel(item),
+    copies: [{ color: NO_TINT }],
+  };
+}
+
+/**
+ * One item of the equipment catalog as a model, for the equipment screen's
+ * viewer (render/equipmentViewer.ts): null for an item without a model
+ * spec. An RTG is drawn as wide as its footprint.
+ */
+export function equipmentEntry(item: EquipmentItem, c: ContainerSpec): GalleryEntry | null {
+  if (hasHmcModel(item)) return hmcEntry(item);
+  if (hasRtgModel(item)) return rtgEntry(item, item.footprint.widthM);
+  if (hasReachStackerModel(item)) return reachStackerEntry(item, c);
+  if (hasTugModel(item)) return tugEntry(item);
+  if (item.kind === 'terminalTruck' && item.truckModel) {
+    const boxes = { 20: buildContainerModel(c, 20), 40: buildContainerModel(c, 40) };
+    const deck = item.specs.deckHeightM ?? 0;
+    return truckEntry(
+      `${item.brand} ${item.model}`,
+      item.truckModel,
+      deck,
+      [TRUCK.terminal],
+      [],
+      boxes,
+      c,
+      CONTAINER_FALLBACK,
+    );
+  }
+  return null;
+}
+
 export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
   const c = specs.container;
   const c20 = buildContainerModel(c, 20);
@@ -215,80 +331,15 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       { name: `${cls.name}: palka terbuka`, sizeM, lods, copies: [{ color: NO_TINT }] },
     ];
   });
-  const cranes = specs.equipment.filter(hasHmcModel).map((item): GalleryEntry => {
-    const lods = buildHmcModel(item);
-    const outreach = item.specs.outreachM ?? 0;
-    return {
-      name: `${item.brand} ${item.model} (${item.id})`,
-      sizeM: {
-        length: item.footprint.lengthM,
-        width: item.footprint.widthM,
-        height: hmcHeightM(item),
-      },
-      lods,
-      copies: [{ color: NO_TINT }],
-      showParts: true,
-      // A slow demo: slew round, luff in and out, the hook down and up, 20 ft and 40 ft.
-      animate: (parts, t) => {
-        const k = (Math.sin(t * 0.5) + 1) / 2;
-        poseHmc(parts, item, {
-          slew: t * 0.15,
-          radius: outreach * (0.25 + 0.7 * k),
-          hookY: 4 + 18 * ((Math.cos(t * 0.8) + 1) / 2),
-          yaw: Math.PI / 2,
-          size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
-        });
-      },
-    };
-  });
-  const rtgs = specs.equipment.filter(hasRtgModel).map((item): GalleryEntry => {
+  const cranes = specs.equipment.filter(hasHmcModel).map(hmcEntry);
+  const rtgs = specs.equipment.filter(hasRtgModel).map((item) => {
     // As wide as a block of its spanRows rows needs (over the truck and the rows).
     const rows = item.specs.spanRows ?? 6;
-    const lods = buildRtgModel(item, rtgSpanM(rows, specs.yard, item.rtgModel));
-    const l = lods.layout;
-    const reach = l.spanM / 2 - item.rtgModel.leg.widthM - 1.5;
-    return {
-      name: `${item.brand} ${item.model} (${item.id}): ${rows} baris`,
-      sizeM: { length: l.lengthM, width: 2 * Math.max(-l.minZ, l.maxZ), height: l.heightM },
-      lods,
-      copies: [{ color: NO_TINT }],
-      showParts: true,
-      // A slow demo: the trolley across, the spreader down and up, 40 ft and 20 ft.
-      animate: (parts, t) => {
-        poseRtg(parts, item, l, {
-          trolleyZ: reach * Math.sin(t * 0.3),
-          hookY: 1 + (item.rtgModel.liftHeightM - 1) * ((Math.cos(t * 0.7) + 1) / 2),
-          yaw: 0,
-          size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
-        });
-      },
-    };
+    return rtgEntry(item, rtgSpanM(rows, specs.yard, item.rtgModel), `: ${rows} baris`);
   });
-  const stackers = specs.equipment.filter(hasReachStackerModel).map((item): GalleryEntry => {
-    const m = item.reachStackerModel;
-    const far = m.boom.maxExtensionM; // how far past its front the demo reaches
-    return {
-      name: `${item.brand} ${item.model} (${item.id})`,
-      sizeM: {
-        length: 2 * (m.frontM + far + c.widthM),
-        width: c.lengthM[40],
-        height: reachStackerHeightM(item),
-      },
-      lods: buildReachStackerModel(item),
-      copies: [{ color: NO_TINT }],
-      showParts: true,
-      // A slow demo: the boom out and in, the spreader down and up (across), 40 ft and 20 ft.
-      animate: (parts, t) => {
-        const k = (Math.sin(t * 0.4) + 1) / 2;
-        poseReachStacker(parts, item, {
-          reach: m.frontM + 1.5 + far * k,
-          hookY: 0.6 + 12 * ((Math.cos(t * 0.55) + 1) / 2),
-          yaw: Math.PI / 2,
-          size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
-        });
-      },
-    };
-  });
+  const stackers = specs.equipment
+    .filter(hasReachStackerModel)
+    .map((item) => reachStackerEntry(item, c));
   // The structures, at sizes a player might draw.
   const sm = specs.structureModels;
   const lv = STRUCTURE_LEVELS;
@@ -388,16 +439,7 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       details,
     ),
   ];
-  const tugs = specs.equipment.filter(hasTugModel).map((item): GalleryEntry => ({
-    name: `${item.brand} ${item.model} (${item.id})`,
-    sizeM: {
-      length: item.footprint.lengthM,
-      width: item.footprint.widthM,
-      height: tugHeightM(item),
-    },
-    lods: buildTugboatModel(item),
-    copies: [{ color: NO_TINT }],
-  }));
+  const tugs = specs.equipment.filter(hasTugModel).map(tugEntry);
   return [
     ...trucks,
     ...cranes,

@@ -50,13 +50,12 @@ import {
   type YardMachineView,
 } from '../../shared/protocol';
 import { CONTAINER_WIDTH_M } from '../../shared/geometry';
-import { TIME_SCALE } from '../../shared/time';
 import type { CraneKey, EquipmentItem, GateTruckRules } from '../../shared/types';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildHmcModel, hasHmcModel, poseHmc, type HmcItem } from '../models/hmc';
 import { hasTugModel } from '../models/tugboat';
-import { LAND_HEIGHT_M } from './terrain';
+import { SurfaceIndex } from '../surface';
 import { createTruckDrawer, type TruckModelInput } from './trucks';
 import { createTugDrawer } from './tugs';
 import { createYardMachineDrawer } from './yardMachines';
@@ -173,7 +172,7 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
-/** A box part, its geometry moved so the object's origin is at (0, baseY, 0). */
+/** A box part, its geometry moved by `at` from the object's origin (on the ground). */
 function boxPart(
   length: number,
   height: number,
@@ -187,7 +186,7 @@ function boxPart(
 }
 
 interface KindLook {
-  baseY: number; // y of the object's origin
+  onLand: boolean; // stands on the top under it (render/surface.ts); false: on the sea (y = 0)
   parts: { geometry: THREE.BufferGeometry; material: THREE.Material; mesh: THREE.InstancedMesh }[];
   count: number; // objects of this kind in the current frame
   ids: number[]; // object id of each instance in the current frame (for pick)
@@ -256,19 +255,19 @@ function looks(truckDeckM: number): Map<number, KindLook> {
       OWNER_CHASSIS_COLOR,
     ),
   ];
-  const make = (baseY: number, parts: ReturnType<typeof boxPart>[]): KindLook => ({
-    baseY,
+  const make = (onLand: boolean, parts: ReturnType<typeof boxPart>[]): KindLook => ({
+    onLand,
     count: 0,
     ids: [],
     parts: parts.map((p) => ({ ...p, mesh: newMesh(p.geometry, p.material, 16) })),
   });
   return new Map([
-    [MoverKind.truck, make(LAND_HEIGHT_M, truck)],
-    [MoverKind.tug, make(0, tug)],
-    [MoverKind.reachStacker, make(LAND_HEIGHT_M, rs)],
-    [MoverKind.hmc, make(LAND_HEIGHT_M, hmc)],
-    [MoverKind.rtg, make(LAND_HEIGHT_M, rtg)],
-    [MoverKind.externalTruck, make(LAND_HEIGHT_M, owner)],
+    [MoverKind.truck, make(true, truck)],
+    [MoverKind.tug, make(false, tug)],
+    [MoverKind.reachStacker, make(true, rs)],
+    [MoverKind.hmc, make(true, hmc)],
+    [MoverKind.rtg, make(true, rtg)],
+    [MoverKind.externalTruck, make(true, owner)],
   ]);
 }
 
@@ -279,14 +278,14 @@ function newMesh(geometry: THREE.BufferGeometry, material: THREE.Material, size:
   return mesh;
 }
 
-export function createMoverLayer(): MoverLayer {
+export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): MoverLayer {
   let kinds = looks(DEFAULT_TRUCK_DECK_M);
   const group = new THREE.Group();
   group.name = 'movers';
   for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
-  const trucks = createTruckDrawer(group); // the detailed trucks (setEquipment)
+  const trucks = createTruckDrawer(group, surface); // the detailed trucks (setEquipment)
   const tugs = createTugDrawer(group); // the detailed tugboats (setEquipment)
-  const yardMachines = createYardMachineDrawer(group); // the detailed RTGs, reach stackers
+  const yardMachines = createYardMachineDrawer(group, surface); // the detailed RTGs, reach stackers
 
   // The detailed HMC (setEquipment), and the cranes drawn with it.
   let hmc: { item: HmcItem; lods: ModelLods } | null = null;
@@ -334,7 +333,7 @@ export function createMoverLayer(): MoverLayer {
 
   /** The game time the cranes are drawn at this frame. */
   const craneClock = (nowMs: number): number => {
-    const ahead = ((nowMs - clock.atMs) / 1000) * TIME_SCALE * clock.speed;
+    const ahead = ((nowMs - clock.atMs) / 1000) * clock.speed;
     const t = clock.snapTime + Math.min(Math.max(0, ahead), clock.stepS * 1.5);
     clock.last = Math.max(clock.last, t); // never back (a snapshot a little behind the guess)
     return clock.last;
@@ -371,13 +370,14 @@ export function createMoverLayer(): MoverLayer {
         key = { ...last, angle: last.angle + turn, yaw: last.yaw + turn };
       }
     }
-    c.root.position.set(x, LAND_HEIGHT_M, z);
+    const groundY = surface.topAt(x, z); // the quay deck
+    c.root.position.set(x, groundY, z);
     c.root.rotation.y = heading;
     if (!key) return;
     const { tipX } = poseHmc(c.parts, hmc.item, {
       slew: key.angle - heading,
       radius: key.radius,
-      hookY: key.y - LAND_HEIGHT_M,
+      hookY: key.y - groundY,
       yaw: key.yaw - key.angle,
       size: m!.spreader,
     });
@@ -562,7 +562,8 @@ export function createMoverLayer(): MoverLayer {
           if (hook) hooks.set(d[o]!, hook);
           continue;
         }
-        pos.set(x, k.baseY, z);
+        // Land units on the top under them (render/surface.ts); tugboats on the sea.
+        pos.set(x, k.onLand ? surface.topAt(x, z) : 0, z);
         rot.setFromAxisAngle(up, heading);
         matrix.compose(pos, rot, one);
         const i = next.get(d[o + 1]!) ?? 0;
@@ -646,7 +647,7 @@ export function createMoverLayer(): MoverLayer {
       // The model's +x turned by heading points to (cos, -sin) on the ground.
       carryPos.set(
         poses[at]! + Math.cos(heading) * spot.forwardM + Math.cos(yaw) * alongM,
-        k.baseY + spot.upM,
+        (k.onLand ? surface.topAt(poses[at]!, poses[at + 1]!) : 0) + spot.upM,
         poses[at + 1]! - Math.sin(heading) * spot.forwardM - Math.sin(yaw) * alongM,
       );
       carryRot.setFromAxisAngle(up, yaw);

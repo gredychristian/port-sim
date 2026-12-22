@@ -23,15 +23,36 @@ function runFor(realMs: number, speed: Speed): number {
 describe('SimLoop', () => {
   it.each([
     [0, 0],
-    [1, 60],
-    [5, 300],
-    [10, 600],
+    [1, 1],
+    [60, 60],
+    [300, 300],
+    [600, 600],
   ] as const)('at %ix, 1 real second runs %i steps', (speed, expected) => {
     expect(runFor(1000, speed)).toBe(expected);
   });
 
-  it('runs 1 game hour per real minute at 1x', () => {
-    expect(runFor(60_000, 1)).toBe(3600);
+  it('runs 1 game hour per real minute at 60x, and real time at 1x', () => {
+    expect(runFor(60_000, 60)).toBe(3600);
+    expect(runFor(60_000, 1)).toBe(60);
+  });
+
+  it('stops the steps of a tick when the sim slows down in it', () => {
+    let speed: Speed = 600;
+    let steps = 0;
+    let now = 0;
+    const loop = new SimLoop({
+      now: () => now,
+      getSpeed: () => speed,
+      step: () => {
+        steps++;
+        if (steps === 3) speed = 60; // something needed the player
+      },
+      afterTick: () => {},
+    });
+    now += TICK_MS; // 30 steps owed at 600x
+    expect(loop.tick()).toBe(3);
+    now += TICK_MS; // 3 steps owed at 60x
+    expect(loop.tick()).toBe(3);
   });
 
   it('sends one snapshot per tick, even when paused', () => {
@@ -54,25 +75,25 @@ describe('SimLoop', () => {
 describe('Clock', () => {
   it('never runs more than MAX_STEPS_PER_TICK in one tick', () => {
     const clock = new Clock();
-    expect(clock.stepsFor(1000, 10)).toBe(MAX_STEPS_PER_TICK);
+    expect(clock.stepsFor(1000, 600)).toBe(MAX_STEPS_PER_TICK);
   });
 
   it('drops the debt when far behind instead of piling it up', () => {
     const clock = new Clock();
-    clock.stepsFor(1000, 10); // 600 owed, 200 run, 400 left -> dropped
-    expect(clock.stepsFor(0, 10)).toBe(0);
+    clock.stepsFor(1000, 600); // 600 owed, 200 run, 400 left -> dropped
+    expect(clock.stepsFor(0, 600)).toBe(0);
   });
 
   it('keeps a small debt for the next tick', () => {
     const clock = new Clock();
-    clock.stepsFor(1000, 5); // 300 owed, 200 run, 100 left -> kept
-    expect(clock.stepsFor(0, 5)).toBe(100);
+    clock.stepsFor(1000, 300); // 300 owed, 200 run, 100 left -> kept
+    expect(clock.stepsFor(0, 300)).toBe(100);
   });
 
   it('carries fractions over between ticks', () => {
     const clock = new Clock();
-    // 10 ms at 1x = 0.6 steps each tick.
-    const steps = Array.from({ length: 5 }, () => clock.stepsFor(10, 1));
+    // 10 ms at 60x = 0.6 steps each tick.
+    const steps = Array.from({ length: 5 }, () => clock.stepsFor(10, 60));
     expect(steps.reduce((a, b) => a + b, 0)).toBe(3);
   });
 });

@@ -27,7 +27,7 @@ import { chassisSlotOffsetM } from '../shared/chassis';
 import { HIGH_CUBE_HEIGHT_M, angleToDir, containerHeightM } from '../shared/geometry';
 import type { CraneView } from '../shared/protocol';
 import { hatchTopY, isDeckTier, shipTopM, slotXZ, stowBaseY } from '../shared/shipStowage';
-import { GROUND_M } from '../shared/terrain/heightmap';
+import { QUAY_TOP_Y } from '../shared/levels';
 import type {
   ChassisSlot,
   Container,
@@ -97,9 +97,9 @@ export function coverThicknessM(cls: ShipClass): number {
   return cls.model?.hatchCoverM ?? 0;
 }
 
-/** The terminal truck's deck: where a container stands on it, world height. */
-export function truckDeckY(truck: Unit): number {
-  return GROUND_M + (equipmentItem(truck.equipmentId)?.specs.deckHeightM ?? 0);
+/** The terminal truck's deck: where a container stands on it, world height, the truck on groundY. */
+export function truckDeckY(truck: Unit, groundY: number): number {
+  return groundY + (equipmentItem(truck.equipmentId)?.specs.deckHeightM ?? 0);
 }
 
 /**
@@ -108,12 +108,16 @@ export function truckDeckY(truck: Unit): number {
  * full cover stacks, by rules.json jobs.hookClearanceM.
  */
 export function travelY(w: World, quayId: number | undefined): number {
-  let top = GROUND_M + TRUCK_DECK_M + HIGH_CUBE_HEIGHT_M; // a loaded truck
+  let top = QUAY_TOP_Y + TRUCK_DECK_M + HIGH_CUBE_HEIGHT_M; // a loaded truck
   for (const ship of w.ships) {
     if (ship.berthId !== quayId) continue;
     const cls = shipClassOf(ship.classId);
     if (!cls) continue;
-    top = Math.max(top, shipTopY(cls), GROUND_M + rules.quay.coverStackMax * coverThicknessM(cls));
+    top = Math.max(
+      top,
+      shipTopY(cls),
+      QUAY_TOP_Y + rules.quay.coverStackMax * coverThicknessM(cls),
+    );
   }
   return top + HIGH_CUBE_HEIGHT_M + rules.jobs.hookClearanceM;
 }
@@ -186,13 +190,14 @@ export function truckTarget(
   at: Vec2,
   yaw: number,
   c: Container,
-  slot?: ChassisSlot,
+  slot: ChassisSlot | undefined,
+  groundY: number,
 ): HookTarget {
   const off = chassisSlotOffsetM(slot);
   const dir = angleToDir(yaw);
   return {
     at: { x: at.x + dir.x * off, z: at.z + dir.z * off },
-    y: truckDeckY(truck) + containerHeightM(c),
+    y: truckDeckY(truck, groundY) + containerHeightM(c),
     yaw,
   };
 }
@@ -209,7 +214,7 @@ export function coverOnQuayTarget(
 ): HookTarget {
   return {
     at: spot.pos,
-    y: GROUND_M + (spot.level + 1) * coverThicknessM(cls),
+    y: QUAY_TOP_Y + (spot.level + 1) * coverThicknessM(cls),
     yaw: spot.heading,
   };
 }
@@ -224,7 +229,7 @@ function parkedKey(w: World, crane: Unit): CraneKey {
     t: w.gameTime,
     angle,
     radius: (hmc?.outreachM ?? 0) * 0.4,
-    y: GROUND_M + (hmc?.spec.tower.heightM ?? 0), // the spreader up by the cabin
+    y: QUAY_TOP_Y + (hmc?.spec.tower.heightM ?? 0), // the spreader up by the cabin
     yaw: crane.heading,
   };
 }

@@ -20,7 +20,7 @@ import { chooseLod, type Lod } from '../lod';
 import { modelMaterial } from '../models/build';
 import { buildTruckGeometry, type TruckGeometry } from '../models/truck';
 import { TRUCK } from '../palette';
-import { LAND_HEIGHT_M } from './terrain';
+import { SurfaceIndex } from '../surface';
 
 /** The curvature is averaged over about this much driving. */
 const SMOOTH_M = 4;
@@ -42,6 +42,7 @@ export interface TruckState {
   x: number;
   z: number;
   heading: number;
+  y: number; // the top it stands on (render/surface.ts)
   odoM: number; // distance driven (backwards counts down): the wheels' roll
   curvature: number; // 1 / m, + turning left (counter-clockwise from above)
   articulation: number; // the tractor's turn against the chassis, radians
@@ -152,7 +153,10 @@ export function colorIndex(id: number, n: number): number {
   return (Math.imul(id, 2654435761) >>> 0) % n;
 }
 
-export function createTruckDrawer(parent: THREE.Object3D): TruckDrawer {
+export function createTruckDrawer(
+  parent: THREE.Object3D,
+  surface: SurfaceIndex = new SurfaceIndex(),
+): TruckDrawer {
   const material = modelMaterial();
   const rigs = new Map<number, Rig>();
   const states = new Map<number, TruckState>();
@@ -198,6 +202,7 @@ export function createTruckDrawer(parent: THREE.Object3D): TruckDrawer {
       x,
       z,
       heading,
+      y: surface.topAt(x, z),
       odoM: 0,
       curvature: 0,
       articulation: 0,
@@ -281,15 +286,16 @@ export function createTruckDrawer(parent: THREE.Object3D): TruckDrawer {
       const rig = rigs.get(kind);
       if (!rig) return;
       const s = advance(id, kind, x, z, heading, rig);
+      s.y = surface.topAt(x, z);
       const l = rig.geo.layout;
       if (designView) s.lod = 1;
       else if (camPos) {
-        const d = Math.hypot(camPos.x - x, camPos.y - LAND_HEIGHT_M, camPos.z - z);
+        const d = Math.hypot(camPos.x - x, camPos.y - s.y, camPos.z - z);
         s.lod = chooseLod(Math.max(0, d - l.lengthM / 2), s.lod);
       }
       // The chassis at the sim's pose; the tractor turned about the kingpin.
       rot.setFromAxisAngle(up, heading);
-      base.compose(pos.set(x, LAND_HEIGHT_M, z), rot, one);
+      base.compose(pos.set(x, s.y, z), rot, one);
       const a = s.articulation;
       art.makeRotationY(a).setPosition(l.kingpin * (1 - Math.cos(a)), 0, l.kingpin * Math.sin(a));
       tractor.multiplyMatrices(base, art);
@@ -325,11 +331,7 @@ export function createTruckDrawer(parent: THREE.Object3D): TruckDrawer {
       const f = l.load + alongM;
       rot.setFromAxisAngle(up, s.heading);
       m.compose(
-        pos.set(
-          s.x + Math.cos(s.heading) * f,
-          LAND_HEIGHT_M + l.deckM,
-          s.z - Math.sin(s.heading) * f,
-        ),
+        pos.set(s.x + Math.cos(s.heading) * f, s.y + l.deckM, s.z - Math.sin(s.heading) * f),
         rot,
         one,
       );

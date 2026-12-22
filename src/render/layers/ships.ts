@@ -35,7 +35,7 @@ import { buildDeckModel, deckSlots, type DeckModel } from '../models/deckCargo';
 import { buildFeederShipModel, buildWaterplane, hasShipModel } from '../models/feederShip';
 import { MARK, SHIP } from '../palette';
 import { WATER_CUT_ORDER, waterCutMaterial } from '../waterCut';
-import { LAND_HEIGHT_M } from './terrain';
+import { QUAY_TOP_Y } from '../../shared/levels';
 
 const HIGHLIGHT_COLOR = MARK.highlight; // selected ship
 /** Stand-in hull height above the water, as a part of the draft. */
@@ -378,7 +378,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       const closedAt = (d.model as Detailed).covers[p]!.position;
       if (h?.state === 'onQuay' && h.pos) {
         if (cover.parent !== group) group.add(cover);
-        cover.position.set(h.pos.x, LAND_HEIGHT_M + h.level * thick, h.pos.z);
+        cover.position.set(h.pos.x, QUAY_TOP_Y + h.level * thick, h.pos.z);
         cover.rotation.set(0, h.heading ?? 0, 0);
         return;
       }

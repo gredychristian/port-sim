@@ -18,6 +18,7 @@ import type {
   ShipsData,
   StructureModelsData,
 } from './shared/types';
+import '@fontsource-variable/roboto';
 import './ui/theme.css';
 
 const container: ContainerSpec = containersJson;

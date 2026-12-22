@@ -2,7 +2,7 @@
 // item, the moving parts, two LODs, and a pose that hangs the spreader
 // where the sim's hook is. And the movers layer drawing a crane's motion:
 // the load hangs under the spreader, and never changes hands before the
-// snapshot that moves it (at 10x too).
+// snapshot that moves it (at 600x too).
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import equipmentJson from '../src/data/equipment.json';
@@ -154,14 +154,14 @@ describe('movers layer: an HMC at work', () => {
     expect(root.position.y).toBe(LAND_HEIGHT_M);
   });
 
-  it('at 10x waits at the latch until the snapshot shows the load changed hands', () => {
+  it('at 600x waits at the latch until the snapshot shows the load changed hands', () => {
     const l = layer();
     l.push(movers, 0);
-    l.pushCranes([{ id: crane, motion }], 40, 10, 0); // 10x: 600 game s per real s
+    l.pushCranes([{ id: crane, motion }], 40, 600, 0); // 600 game s per real s
     l.update(40); // 24 game s on: past the latch (54), but the sim has not latched yet
     expect(at(l).y).toBeCloseTo(10, 6);
     // The next snapshot: latched (latchAt null), the clock runs on.
-    l.pushCranes([{ id: crane, motion: { ...motion, latchAt: null } }], 70, 10, 50);
+    l.pushCranes([{ id: crane, motion: { ...motion, latchAt: null } }], 70, 600, 50);
     l.update(50);
     expect(at(l).y).toBeCloseTo(10 + (30 - 10) * (16 / 18), 4);
     l.update(500);

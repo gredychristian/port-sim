@@ -20,3 +20,10 @@ Terrain di preset peta `src/data/maps/` dibuat oleh `tools/geo/` (`npm run geo:b
 - Ketinggian daratan: NOAA National Centers for Environmental Information (2022), ETOPO 2022 Global Relief Model, resolusi 60 arc-second (DOI: [10.25921/fd45-gt74](https://doi.org/10.25921/fd45-gt74)).
 - Lisensi: domain publik (data pemerintah Amerika Serikat).
 - Kedalaman laut dari ETOPO tidak dipakai. Laut di game selalu 15 m.
+
+## Huruf
+
+### Roboto
+
+- Huruf HUD dan menu: Roboto oleh Christian Robertson (Google), versi variable dari paket npm [`@fontsource-variable/roboto`](https://fontsource.org/fonts/roboto), ikut di build game.
+- Lisensi: [SIL Open Font License 1.1](https://openfontlicense.org/). Teks lisensinya ada di `node_modules/@fontsource-variable/roboto/LICENSE`.

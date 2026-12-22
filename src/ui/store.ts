@@ -16,17 +16,18 @@ import { isDesignMode, onDesignMode, setDesignMode } from '../bridge/design';
 import { getSelectedId, onSelection } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import type { Plan } from '../shared/plan';
-import type {
-  ContractsView,
-  FinanceView,
-  FleetView,
-  PathWarning,
-  SeaWarning,
-  ShipView,
-  Speed,
-  TerminalUpgradeView,
-  ExportStockView,
-  WeatherView,
+import {
+  DEFAULT_SPEED,
+  type ContractsView,
+  type FinanceView,
+  type FleetView,
+  type PathWarning,
+  type SeaWarning,
+  type ShipView,
+  type Speed,
+  type TerminalUpgradeView,
+  type ExportStockView,
+  type WeatherView,
 } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
 import type {
@@ -69,6 +70,9 @@ export interface Resizing {
 }
 
 /** The last reputation warning (Career), shown until the player closes it. */
+/** Before a game (panels/StartScreens.tsx): the intro video, the title screen, the new game screen. */
+export type StartStage = 'intro' | 'title' | 'setup';
+
 /** The full screens (GDD 7.3): only one is shown at a time. */
 export type Screen = 'contracts' | 'equipment' | 'maintenance' | 'finance';
 
@@ -80,6 +84,8 @@ export interface ReputationAlert {
 export interface GameState {
   gameId: number; // counts the games started or loaded (a new world): resets the HUD error boundaries
   newGameOpen: boolean; // the new game screen is shown (pick the site and the mode)
+  /** What the start shows while newGameOpen (panels/StartScreens.tsx): the intro video, the title, then the new game screen. */
+  startStage: StartStage;
   mapId: string | null; // the site of the game (map preset id), for the save file name
   fileBusy: boolean; // a save or load is running (ui/saveLoad.ts)
   startDate: GameStartDate | null; // null until the sim has started
@@ -154,6 +160,7 @@ export interface GameState {
 export const useGameStore = create<GameState>()(() => ({
   gameId: 0,
   newGameOpen: true,
+  startStage: 'intro',
   mapId: null,
   fileBusy: false,
   startDate: null,
@@ -162,8 +169,8 @@ export const useGameStore = create<GameState>()(() => ({
   attribution: [],
   containerCount: 0,
   gameTime: 0,
-  speed: 1,
-  lastRunningSpeed: 1,
+  speed: DEFAULT_SPEED,
+  lastRunningSpeed: DEFAULT_SPEED,
   money: 0,
   reputation: 0,
   licenseRevokeAt: null,

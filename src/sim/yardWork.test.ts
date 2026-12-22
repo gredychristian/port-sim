@@ -9,7 +9,7 @@ import { liftS } from './rail';
 import { stackIn, laneSpot } from './systems/yard';
 import { YARD, addUnit, terminal } from './testing/terminal';
 import type { World } from './world';
-import { GROUND_M } from '../shared/terrain/heightmap';
+import { YARD_TOP_Y } from '../shared/levels';
 import { jobTruckTarget, stackTarget, yardTierBaseY, type YardTarget } from './yardWork';
 import { containerHeightM } from './craneWork';
 
@@ -197,14 +197,14 @@ describe('yard machines move containers in half cycles (GDD 7.1.5)', () => {
     const stack = { blockId: yardId, bay, row: 1 };
     // Picking the standard one: its top is on the high cube under it.
     expect(stackTarget(w, stack, mid, false)!.y).toBeCloseTo(
-      GROUND_M + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M,
+      YARD_TOP_Y + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M,
       6,
     );
     // A high cube put on top: on both, at their own heights.
     const next = put(w, yardId, 40, bay, 3, 1);
     next.highCube = true;
     expect(stackTarget(w, stack, next, true)!.y).toBeCloseTo(
-      GROUND_M + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M + HIGH_CUBE_HEIGHT_M,
+      YARD_TOP_Y + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M + HIGH_CUBE_HEIGHT_M,
       6,
     );
   });

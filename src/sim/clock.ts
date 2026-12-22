@@ -9,7 +9,8 @@
 // The parts here take the time and the work as parameters (no worker,
 // no timers inside Clock), so they can be tested in Node.
 import type { Speed } from '../shared/protocol';
-import { SIM_DT, TIME_SCALE } from '../shared/time';
+import { SIM_DT } from '../shared/time';
+import { slowDownForEvents } from './attention';
 import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
 import { contracts } from './systems/contracts';
@@ -40,8 +41,9 @@ export class Clock {
 
   /** Steps to run now, after realMs real milliseconds at this speed. */
   stepsFor(realMs: number, speed: Speed): number {
-    // Multiply before dividing so 50 ms at 5x is exactly 15 steps.
-    this.debt += (realMs * TIME_SCALE * speed) / (1000 * SIM_DT);
+    // speed = game seconds per real second. Multiply before dividing so
+    // 50 ms at 300x is exactly 15 steps.
+    this.debt += (realMs * speed) / (1000 * SIM_DT);
     // The tiny epsilon stops float rounding (0.6 + 0.6 + ... = 2.9999...)
     // from losing a step.
     const steps = Math.min(Math.floor(this.debt + 1e-9), MAX_STEPS_PER_TICK);
@@ -72,11 +74,19 @@ export class SimLoop {
   /** One loop pass. Returns the number of steps run. Called by start(), or directly in tests. */
   tick(): number {
     const now = this.hooks.now();
-    const steps = this.clock.stepsFor(now - this.last, this.hooks.getSpeed());
+    const speed = this.hooks.getSpeed();
+    const steps = this.clock.stepsFor(now - this.last, speed);
     this.last = now;
-    for (let i = 0; i < steps; i++) this.hooks.step();
+    let run = 0;
+    while (run < steps) {
+      this.hooks.step();
+      run++;
+      // The sim slowed down (something needs the player, attention.ts):
+      // the rest of this tick's steps were owed at the old speed.
+      if (this.hooks.getSpeed() !== speed) break;
+    }
     this.hooks.afterTick();
-    return steps;
+    return run;
   }
 
   start(): void {
@@ -97,6 +107,7 @@ export class SimLoop {
 
 /** One sim step of SIM_DT game seconds. */
 export function stepWorld(w: World): void {
+  const eventsBefore = w.events.length;
   // Fixed system order (docs/architecture.md section 6). Do not reorder:
   // the order changes the result: weather, ships, tugs, units, jobs,
   // cranes, vehicles, yard, gate, deliveries, contracts, maintenance,
@@ -117,6 +128,7 @@ export function stepWorld(w: World): void {
   maintenance(w, SIM_DT); // after every system that moves units: wear, services, faults
   economy(w, SIM_DT); // after every system that pays or earns
   reputation(w); // last: what closed or happened this step, then the Career lose rules
+  slowDownForEvents(w, eventsBefore); // not a game system: back to the default speed when something needs the player
   w.gameTime += SIM_DT;
   w.step++;
 }

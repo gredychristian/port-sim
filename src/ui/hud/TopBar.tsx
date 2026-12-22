@@ -15,7 +15,7 @@
 // the menu labels hide (theme.css, .hud-label) and the buttons show their
 // icon, with the label as tooltip. Its height is measured and set as the
 // CSS --top, so every panel and screen starts below it.
-// Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 = 1x / 5x / 10x,
+// Keyboard (GDD 7.2): Space = pause/resume, 1 / 2 / 3 / 4 = 1x / 60x / 300x / 600x,
 // B = design mode (handled in ../design.ts), Escape closes a screen.
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { setSelectedId } from '../../bridge/selection';
@@ -33,12 +33,13 @@ import { WEATHER_LABEL, stoppedText } from '../weather';
 
 const SPEEDS: { speed: Speed; label: ReactNode; title: string }[] = [
   { speed: 0, label: <Icon name="pause" />, title: 'Pause (Spasi)' },
-  { speed: 1, label: '1x', title: '1x (tombol 1)' },
-  { speed: 5, label: '5x', title: '5x (tombol 2)' },
-  { speed: 10, label: '10x', title: '10x (tombol 3)' },
+  { speed: 1, label: '1x', title: '1x: waktu nyata, 1 detik = 1 detik game (tombol 1)' },
+  { speed: 60, label: '60x', title: '60x: 1 detik = 1 menit game, kecepatan bawaan (tombol 2)' },
+  { speed: 300, label: '300x', title: '300x: 1 detik = 5 menit game (tombol 3)' },
+  { speed: 600, label: '600x', title: '600x: 1 detik = 10 menit game (tombol 4)' },
 ];
 
-const KEY_SPEEDS: Record<string, Speed> = { Digit1: 1, Digit2: 5, Digit3: 10 };
+const KEY_SPEEDS: Record<string, Speed> = { Digit1: 1, Digit2: 60, Digit3: 300, Digit4: 600 };
 
 const SCREENS: { screen: Screen; label: string; icon: IconName; title: string }[] = [
   {

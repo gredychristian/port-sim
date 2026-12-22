@@ -35,7 +35,12 @@ export type IconName =
   | 'box'
   | 'download'
   | 'upload'
-  | 'flag';
+  | 'flag'
+  | 'chevronDown'
+  | 'chevronUp'
+  | 'chevronLeft'
+  | 'bug'
+  | 'orbit';
 
 /** Path data per icon (SVG "d" strings, 24 x 24 box). */
 const PATHS: Record<IconName, string[]> = {
@@ -86,6 +91,23 @@ const PATHS: Record<IconName, string[]> = {
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M4 19h16'],
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M4 19h16'],
   flag: ['M5 21V4', 'M5 4h12l-2.5 4 2.5 4H5'],
+  chevronDown: ['M6 9l6 6 6-6'],
+  chevronUp: ['M6 15l6-6 6 6'],
+  chevronLeft: ['M15 6l-6 6 6 6'],
+  bug: [
+    'M8 8a4 4 0 0 1 8 0v2H8z',
+    'M7 10h10v5a5 5 0 0 1-10 0z',
+    'M12 10v10',
+    'M3 13h4',
+    'M17 13h4',
+    'M4 19l3-2',
+    'M20 19l-3-2',
+  ],
+  orbit: [
+    'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+    'M3 12c0-3 4-5 9-5s9 2 9 5-4 5-9 5',
+    'M15 17l-3 0 2 2',
+  ],
 };
 
 /** The weather icon of each weather state. */

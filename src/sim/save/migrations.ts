@@ -205,7 +205,14 @@ export const migrations: Record<number, Migration> = {
   // the anchorage (units[].tugTask.kind 'return'). Older saves have none:
   // nothing to change.
   27: (s) => ({ ...s, version: 28 }),
+  // Version 29: the speed is the number of game seconds per real second
+  // (1x is real time now). The old 1x, 5x, and 10x were 60, 300, and 600
+  // times real time.
+  28: (s) => ({ ...s, speed: OLD_SPEEDS[Number(s.speed)] ?? s.speed, version: 29 }),
 };
+
+/** Version 28 -> 29: the old speed numbers (multiples of 60x) as game seconds per real second. */
+const OLD_SPEEDS: Readonly<Record<number, number>> = { 0: 0, 1: 60, 5: 300, 10: 600 };
 
 /** Version 25 -> 26: berthed carriers get cargo.nextAt, as the old saves worked it out. */
 function nextUnloads(s: RawSave): RawSave {

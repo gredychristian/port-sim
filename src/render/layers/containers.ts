@@ -48,7 +48,7 @@ import { modelMaterial, type ModelLods } from '../models/build';
 import { buildContainerModel } from '../models/container';
 import { CONTAINER_FALLBACK, MARK } from '../palette';
 import type { ShipCargoHost } from './ships';
-import { LAND_HEIGHT_M } from './terrain';
+import { YARD_TOP_Y } from '../../shared/levels';
 
 const FALLBACK_COLOR = new THREE.Color(CONTAINER_FALLBACK);
 const HIGHLIGHT_COLOR = new THREE.Color(MARK.highlight); // selected container
@@ -383,8 +383,8 @@ export function createContainerLayer(
         box: {
           minX: ix * CELL_M,
           maxX: (ix + 1) * CELL_M,
-          minY: LAND_HEIGHT_M,
-          maxY: LAND_HEIGHT_M + CELL_HEIGHT_M,
+          minY: YARD_TOP_Y,
+          maxY: YARD_TOP_Y + CELL_HEIGHT_M,
           minZ: iz * CELL_M,
           maxZ: (iz + 1) * CELL_M,
         },
@@ -497,7 +497,7 @@ export function createContainerLayer(
     const p = yardSlotCenter(block, c.loc.bay, c.loc.row, c.size);
     const k = `${c.loc.blockId}:${c.loc.bay}:${c.loc.row}`;
     // The model's pivot is the middle of its bottom.
-    pos.set(p.x, LAND_HEIGHT_M + yardBaseM(k, c.loc.tier), p.z);
+    pos.set(p.x, YARD_TOP_Y + yardBaseM(k, c.loc.tier), p.z); // on the yard slab, as the sim stacks them
     rot.setFromAxisAngle(up, block.rotation);
     scale.set(1, heightScale(c), 1);
     matrix.compose(pos, rot, scale);

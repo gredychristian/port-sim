@@ -54,7 +54,7 @@ export function GuidePanel() {
       <p className="guide-foot muted">
         {now === null
           ? 'Terminal pertama sudah melayani kapal. Terima kontrak lain, rawat alat di layar Perawatan, dan beli upgrade dari panel alat.'
-          : 'Spasi: pause. 1, 2, 3: kecepatan 1x, 5x, 10x. B: mode desain. Geser peta: seret klik kiri. Putar: seret klik tengah.'}
+          : 'Spasi: pause. 1 sampai 4: kecepatan 1x (waktu nyata), 60x, 300x, 600x. B: mode desain. Geser peta: seret klik kiri. Putar: seret klik tengah.'}
       </p>
     </section>
   );

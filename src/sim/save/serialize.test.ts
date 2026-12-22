@@ -36,7 +36,7 @@ function playedWorld(): World {
   const w = createWorld({ mapId: 'surabaya', mode: 'career', seed: 12345 });
   for (let i = 0; i < 500; i++) stepWorld(w);
   for (let i = 0; i < 7; i++) w.rng.next();
-  w.speed = 5;
+  w.speed = 300;
   w.nextId = 42;
   w.money = -1_500_000;
   w.ledger = [
@@ -244,7 +244,7 @@ describe('save', () => {
       seed: 12345,
       gameTime: 500,
       step: 500,
-      speed: 5,
+      speed: 300,
       nextId: 42,
       economy: {
         money: -1_500_000,
@@ -1425,5 +1425,20 @@ describe('version 24: driving off the road to a spot', () => {
     const data = JSON.parse(saveWorld(w, SAVED_AT));
     data.units.find((u: Unit) => u.parkAt).parkAt = { x: 'a', z: 0 };
     expect(() => loadWorld(JSON.stringify(data))).toThrow('parkAt.x');
+  });
+});
+
+describe('version 29: the speed in game seconds per real second', () => {
+  it('loads a version 28 save: the old 1x, 5x, and 10x become 60x, 300x, and 600x', () => {
+    const json = saveWorld(playedWorld(), SAVED_AT);
+    for (const [old, now] of [
+      [0, 0],
+      [1, 60],
+      [5, 300],
+      [10, 600],
+    ] as const) {
+      const v28 = { ...JSON.parse(json), version: 28, speed: old };
+      expect(loadWorld(JSON.stringify(v28)).speed).toBe(now);
+    }
   });
 });

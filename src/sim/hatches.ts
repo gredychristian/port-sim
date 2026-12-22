@@ -38,7 +38,7 @@
 import { angleToDir } from '../shared/geometry';
 import { maxHookRadiusM, minHookRadiusM } from '../shared/craneMotion';
 import { bay40Of, bay40X, hasStowage, hatchCoverM, isDeckTier } from '../shared/shipStowage';
-import { GROUND_M } from '../shared/terrain/heightmap';
+import { QUAY_TOP_Y } from '../shared/levels';
 import type { ContainerSize, Hatch, RulesData, Ship, ShipClass, Unit, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import { hmcSpecOf, travelY } from './craneWork';
@@ -230,7 +230,7 @@ export function quayCoverSpot(w: World, ship: Ship, p: number, crane: Unit): Cov
   // Where the crane stands to take the cover off, and how far its hook reaches.
   const from = alongOf(quay, craneAt(w, quay, crane, bayCenter(ship, cls, p)));
   const across = lanes.coverM - lanes.craneM;
-  const hookHeight = travelY(w, quay.id) - GROUND_M;
+  const hookHeight = travelY(w, quay.id) - QUAY_TOP_Y;
   const reach = maxHookRadiusM(hmc.spec, hmc.outreachM, hookHeight);
   const near = minHookRadiusM(hmc.spec, hmc.outreachM);
   let best: { along: number; level: number; d: number; stack: boolean } | null = null;
