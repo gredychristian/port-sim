@@ -229,6 +229,8 @@ export function takeUnit(u: Unit, job: Job): void {
  * slots): slot = its half of the chassis when it carries two 20 ft.
  */
 export function takeTruck(truck: Unit, job: Job, slot?: ChassisSlot): void {
+  // Its first job: a pool slot it was on its way to is dropped (systems/jobs.ts).
+  if (truck.truckJobs === undefined) delete truck.parkAt;
   truck.state = 'working';
   truck.truckJobs = [...(truck.truckJobs ?? []), job.id];
   job.truckId = truck.id;

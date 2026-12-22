@@ -78,6 +78,7 @@ describe('SLOTS', () => {
         'shipArrivedAnchorage',
         'shipBerthed',
         'shipLeftAngry',
+        'shipWaitWarning',
         'terrainChanged',
         'weatherChanged',
         'weatherWarning',

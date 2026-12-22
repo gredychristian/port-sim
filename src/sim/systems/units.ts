@@ -25,7 +25,7 @@
 // the vehicles drive. No random numbers here.
 import { angleToDir, pointInPolygon, rectCorners } from '../../shared/geometry';
 import { MOVER_STRIDE, type CommandResult } from '../../shared/protocol';
-import { reachable, targetNode } from '../../shared/roadGraph';
+import { reachable, serviceNodes, targetNode } from '../../shared/roadGraph';
 import type {
   EquipmentKind,
   RectShape,
@@ -151,9 +151,17 @@ export function freeSpot(w: World, u: Unit, area: RectShape, from: Vec2): Vec2 {
 export function startNode(w: World, p: Vec2): number | null {
   const tol = rules.road.joinToleranceM;
   for (const s of w.structures) {
-    if (s.type !== 'quay' && s.type !== 'yardBlock' && s.type !== 'gate') continue;
+    if (
+      s.type !== 'quay' &&
+      s.type !== 'yardBlock' &&
+      s.type !== 'gate' &&
+      s.type !== 'truckPool'
+    ) {
+      continue;
+    }
     if (!inside(s, p)) continue;
-    const node = targetNode(w.roadGraph, s, tol);
+    // Out of a yard block by its one-way exit (any road that touches it, without one).
+    const node = serviceNodes(w.roadGraph, s, tol).leave ?? targetNode(w.roadGraph, s, tol);
     if (node !== null) return node;
   }
   let best: number | null = null;
@@ -190,7 +198,7 @@ function destination(w: World, u: Unit): Destination | null {
     return best;
   }
   const area = postArea(w, u.post);
-  const node = area ? targetNode(w.roadGraph, area, tol) : null;
+  const node = area ? serviceNodes(w.roadGraph, area, tol).arrive : null;
   return area && node !== null ? { node, area } : null;
 }
 
@@ -305,8 +313,14 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
     stopTrip(u);
     return { ok: true };
   }
-  const goal = targetNode(w.roadGraph, area, rules.road.joinToleranceM);
-  if (goal === null) return no(`Belum ada jalan ke ${place} ini.`);
+  const goal = serviceNodes(w.roadGraph, area, rules.road.joinToleranceM).arrive;
+  if (goal === null) {
+    return no(
+      post.at === 'yard'
+        ? 'Belum ada jalan satu arah yang masuk ke container yard ini.'
+        : `Belum ada jalan ke ${place} ini.`,
+    );
+  }
   const from = startNode(w, v ? v.pos : u.pos);
   if (from === null || !reachable(w.roadGraph, [from], 'forward')[goal]) {
     return no(`Tidak ada jalan dari tempat alat ini ke ${place} itu.`);

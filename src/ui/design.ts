@@ -125,11 +125,11 @@ export function shapeLabel(shape: StructureShape | StructureType): string {
   return KIND_LABEL[typeof shape === 'string' ? shape : shape.type];
 }
 
-type DrawTool = 'quay' | 'trestle' | 'yardBlock';
+type DrawTool = 'quay' | 'trestle' | 'yardBlock' | 'truckPool';
 
 /** Tools that draw a rectangle with three clicks. */
 export function isDrawTool(tool: PlanTool): tool is DrawTool {
-  return tool === 'quay' || tool === 'trestle' || tool === 'yardBlock';
+  return tool === 'quay' || tool === 'trestle' || tool === 'yardBlock' || tool === 'truckPool';
 }
 
 /** Use of a new container yard; the player changes it in the 3D view. */
@@ -181,7 +181,7 @@ function moreSnapTargets(s: GameState): MoreSnapTargets & { outlines: Vec2[][] }
   return {
     roads: roadPathsOf(shapes),
     outlines: shapes
-      .filter((x) => x.type === 'yardBlock' || x.type === 'quay')
+      .filter((x) => x.type === 'yardBlock' || x.type === 'quay' || x.type === 'truckPool')
       .map((x) => shapePolygon(x)),
     trestles: shapes.flatMap((x) => {
       if (x.type !== 'trestle') return [];
@@ -194,7 +194,7 @@ function moreSnapTargets(s: GameState): MoreSnapTargets & { outlines: Vec2[][] }
 /** The road from a to b (curved toward bend), its ends fitted to the yards and quays they touch. */
 function roadBetween(s: GameState, a: Vec2, b: Vec2, bend?: Vec2) {
   const [fa, fb] = fitRoadEnds(a, b, s.roadWidthM, moreSnapTargets(s).outlines, bend);
-  return roadFromPoints(fa, fb, s.roadWidthM, s.roadOneWay, bend);
+  return roadFromPoints(fa, fb, s.roadWidthM, s.roadOneWay, bend, s.roadLanes);
 }
 
 /** Sides of everything that stands after the plan, but `skip` (what is being resized). */
@@ -477,6 +477,7 @@ export const draftOf = memo(
     s.fixedAngleDeg,
     s.roadWidthM,
     s.roadOneWay,
+    s.roadLanes,
     s.roadCurve,
     s.gateAngleDeg,
     s.plan,
@@ -815,8 +816,16 @@ export function setRoadWidth(widthM: number): void {
   if (Number.isFinite(widthM)) set({ roadWidthM: Math.round(widthM) });
 }
 
+/** One lane each way (false) or one-way (true) for the next road drawn. */
 export function setRoadOneWay(roadOneWay: boolean): void {
-  set({ roadOneWay });
+  set({ roadOneWay, roadLanes: 1 });
+}
+
+/** The next road drawn has four lanes, two each way: at least as wide as that needs. */
+export function setRoadFourLane(): void {
+  const s = get();
+  const min = s.buildRules?.road.fourLaneMinWidthM ?? 0;
+  set({ roadOneWay: false, roadLanes: 2, roadWidthM: Math.max(s.roadWidthM, min) });
 }
 
 /** Turn of the next gate placed, in degrees. */

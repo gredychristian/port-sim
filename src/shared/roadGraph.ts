@@ -34,6 +34,13 @@
 // from the city to it and leave again. A quay or yard block is fine when
 // trucks can drive to it from a good gate and back. Roads may be one-way,
 // so both directions are searched (BFS).
+//
+// A container yard has one-way truck circulation (GDD 4.3.3): only one-way
+// roads serve it. Trucks come in by a one-way road that leads to the block
+// (its service point has an edge arriving) and leave by one that leads
+// away from it (an edge leaving): two roads, an entry ending at the block
+// and an exit starting there, or one one-way road running along it. Two-way
+// roads that touch a block do not serve it (serviceNodes).
 import { convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
 import { closestOnPath, cumulative, pathCrossings, pathPieces, rectEnds, roadPath } from './road';
 import type { GameMap, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
@@ -48,6 +55,7 @@ export interface RoadLink {
   path: Vec2[]; // center line, a to b: two points when straight
   widthM: number;
   oneWay: boolean; // drive only from a to b
+  lanes?: 2; // two lanes each way (RoadShape.lanes)
   pieces: Vec2[][]; // convex pieces it covers on the ground
 }
 
@@ -64,6 +72,13 @@ export interface RoadEdge {
   lengthM: number; // along the road (the curve, on a curved road)
   widthM: number; // of the road piece it lies on
   oneWay: boolean; // no edge back: vehicles drive in the middle
+  /**
+   * On a four-lane road each lane is an edge of its own: 0 = the lane next
+   * to the middle line, 1 = the outer lane; `twin` = the other lane's edge,
+   * between the same two nodes the same way. Missing on other roads.
+   */
+  lane?: 0 | 1;
+  twin?: number;
   /** Along a curve: the points from node `from` to node `to`, and their distances (cumulative). */
   path?: Vec2[];
   cum?: number[];
@@ -96,6 +111,7 @@ export function linkOf(shape: StructureShape): RoadLink | null {
         path,
         widthM: shape.widthM,
         oneWay: shape.oneWay,
+        ...(shape.lanes === 2 && !shape.oneWay ? { lanes: 2 as const } : {}),
         pieces,
       };
     }
@@ -132,7 +148,12 @@ export function linkOf(shape: StructureShape): RoadLink | null {
 
 /** True for the shapes trucks must be able to reach: quays, yard blocks, and gates. */
 export function isPathTarget(shape: StructureShape): boolean {
-  return shape.type === 'quay' || shape.type === 'yardBlock' || shape.type === 'gate';
+  return (
+    shape.type === 'quay' ||
+    shape.type === 'yardBlock' ||
+    shape.type === 'gate' ||
+    shape.type === 'truckPool'
+  );
 }
 
 interface Point {
@@ -268,11 +289,12 @@ export function buildRoadGraph(
   const out: number[][] = nodes.map(() => []);
   const inn: number[][] = nodes.map(() => []);
   /** An edge; inner = the link's own points between the two nodes (a curve), in driving order. */
-  const addEdge = (from: number, to: number, link: RoadLink, inner: Vec2[]) => {
+  const addLane = (from: number, to: number, link: RoadLink, inner: Vec2[], lane?: 0 | 1) => {
     const a = nodes[from]!.pos;
     const b = nodes[to]!.pos;
     out[from]!.push(edges.length);
     inn[to]!.push(edges.length);
+    const own = lane === undefined ? {} : { lane };
     if (inner.length === 0) {
       edges.push({
         from,
@@ -280,6 +302,7 @@ export function buildRoadGraph(
         lengthM: Math.hypot(b.x - a.x, b.z - a.z),
         widthM: link.widthM,
         oneWay: link.oneWay,
+        ...own,
       });
       return;
     }
@@ -291,9 +314,22 @@ export function buildRoadGraph(
       lengthM: cum[cum.length - 1]!,
       widthM: link.widthM,
       oneWay: link.oneWay,
+      ...own,
       path,
       cum,
     });
+  };
+  /** The edge (or, on a four-lane road, the two twin lane edges) from one node to the next. */
+  const addEdge = (from: number, to: number, link: RoadLink, inner: Vec2[]) => {
+    if (link.lanes !== 2) {
+      addLane(from, to, link, inner);
+      return;
+    }
+    const inside = edges.length;
+    addLane(from, to, link, inner, 0);
+    addLane(from, to, link, inner, 1);
+    edges[inside]!.twin = inside + 1;
+    edges[inside + 1]!.twin = inside;
   };
   const graphLinks = byLink.map((idxs, i) => {
     const link = links[i]!;
@@ -429,13 +465,50 @@ export function targetNode(graph: RoadGraph, shape: StructureShape, tolM: number
   return best;
 }
 
+/** Where vehicles come to a target (arrive) and where they leave it from (leave). */
+export interface ServiceNodes {
+  arrive: number | null;
+  leave: number | null;
+}
+
+/**
+ * The service nodes of a target. A quay or gate: its targetNode both ways.
+ * A yard block: of the one-way roads that touch it, the node of each
+ * nearest the block's center; the nearest of those with an edge arriving
+ * is where trucks come in, the nearest with an edge leaving where they go
+ * out (see the top of this file). null where there is none.
+ */
+export function serviceNodes(graph: RoadGraph, shape: StructureShape, tolM: number): ServiceNodes {
+  if (shape.type !== 'yardBlock') {
+    const node = targetNode(graph, shape, tolM);
+    return { arrive: node, leave: node };
+  }
+  const poly = rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
+  const dist = (n: number) => {
+    const p = graph.nodes[n]!.pos;
+    return Math.hypot(p.x - shape.center.x, p.z - shape.center.z);
+  };
+  let arrive: number | null = null;
+  let leave: number | null = null;
+  for (const { link, nodes } of graph.links) {
+    if (!link.oneWay || !linkTouches(link, poly, tolM)) continue;
+    let node: number | null = null;
+    for (const n of nodes) if (node === null || dist(n) < dist(node)) node = n;
+    if (node === null) continue;
+    if (graph.in[node]!.length > 0 && (arrive === null || dist(node) < dist(arrive))) arrive = node;
+    if (graph.out[node]!.length > 0 && (leave === null || dist(node) < dist(leave))) leave = node;
+  }
+  return { arrive, leave };
+}
+
 /**
  * Why trucks cannot use a target:
  * - noRoad: no road touches it;
  * - noCity: a gate that trucks cannot reach from the city roads, or leave back to them;
+ * - noYardIn / noYardOut: a yard block without a one-way road leading in / out;
  * - noGate: a quay or yard block that trucks cannot reach from a good gate, or leave back to it.
  */
-export type PathProblemReason = 'noRoad' | 'noCity' | 'noGate';
+export type PathProblemReason = 'noRoad' | 'noCity' | 'noYardIn' | 'noYardOut' | 'noGate';
 
 export interface PathProblem<T> {
   tag: T; // what the caller gave to name the target
@@ -456,7 +529,11 @@ export function pathProblems<T>(
 ): PathProblem<T>[] {
   const list = targets
     .filter((t) => isPathTarget(t.shape))
-    .map((t) => ({ ...t, node: targetNode(graph, t.shape, tolM) }));
+    .map((t) => ({
+      ...t,
+      node: targetNode(graph, t.shape, tolM),
+      ...serviceNodes(graph, t.shape, tolM),
+    }));
 
   const entries = graph.nodes.flatMap((n, i) => (n.entry ? [i] : []));
   const fromCity = reachable(graph, entries, 'forward');
@@ -474,7 +551,9 @@ export function pathProblems<T>(
     let reason: PathProblemReason | null = null;
     if (t.node === null) reason = 'noRoad';
     else if (t.shape.type === 'gate') reason = goodGate(t.node) ? null : 'noCity';
-    else if (!fromGate[t.node] || !toGate[t.node]) reason = 'noGate';
+    else if (t.arrive === null) reason = 'noYardIn';
+    else if (t.leave === null) reason = 'noYardOut';
+    else if (!fromGate[t.arrive] || !toGate[t.leave]) reason = 'noGate';
     if (reason) problems.push({ tag: t.tag, at: { ...t.shape.center }, reason });
   }
   return problems;

@@ -68,6 +68,7 @@ export const STRUCTURE = {
   yardBlock: 0x8c8f93,
   road: 0x4a4d51,
   gate: 0x6d7f91,
+  truckPool: 0x5a5e63, // a lot a little lighter than the roads
   roadMark: 0xe9e8e2,
   yardLane: 0x6b6e72,
   yardGrid: 0xe6e6e2,
@@ -184,6 +185,8 @@ export const REACH_STACKER = {
   cylinder: 0xa7abae, // polished steel
   head: 0x5d6670,
   spreader: 0xcdb15a, // faded yellow
+  beacon: 0xc8843a, // the amber light on the cab roof
+  lamp: 0xd6d2c2, // work lamps
 } as const;
 
 /**

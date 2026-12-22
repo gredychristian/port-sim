@@ -23,6 +23,7 @@ export const NAME_LABEL: Record<EquipmentKind | StructureType, string> = {
   yardBlock: 'Blok Yard',
   road: 'Jalan',
   gate: 'Gate',
+  truckPool: 'Pool Truk',
   testBox: 'Kotak Uji',
 };
 
@@ -38,6 +39,7 @@ export const KIND_LABEL: Record<EntityKind, string> = {
   yardBlock: 'Container yard',
   road: 'Jalan',
   gate: 'Gate',
+  truckPool: 'Pool truk',
   testBox: 'Kotak uji',
   ship: 'Kapal container', // the carrier of bought equipment: its class name instead
 };

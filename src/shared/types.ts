@@ -665,6 +665,7 @@ export interface RulesData {
   yard: YardRules;
   road: RoadRules;
   gate: GateRules;
+  truckPool: TruckPoolRules;
   traffic: TrafficRules;
   ships: ShipRules;
   quay: QuayRules;
@@ -963,12 +964,24 @@ export interface StructureModelsData {
     dashM: number;
     gapM: number;
     edgeInsetM: number; // the edge lines, in from the road's sides
+    /** A four-lane road's middle: two solid lines this wide, gapM apart. */
+    middle: { widthM: number; gapM: number };
     arrow: { spacingM: number; lengthM: number; widthM: number; headM: number };
   };
   gate: {
     laneM: number;
-    canopy: { clearM: number; depthM: number; fasciaM: number; columnM: number };
-    wall: { thicknessM: number; heightM: number };
+    /** A wing across the gate on one pillar: under the middle at clearM, rising riseM to its edges. */
+    canopy: {
+      clearM: number;
+      lengthM: number;
+      middleM: number;
+      edgeM: number;
+      riseM: number;
+      overhangM: number;
+    };
+    /** The one pillar (base and top widths) and the spine under the canopy. */
+    pillar: { baseM: number; topM: number; spineM: number };
+    curb: { thicknessM: number; heightM: number };
     island: { widthM: number; heightM: number; insetM: number };
     booth: { lengthM: number; widthM: number; heightM: number };
     barrier: { postM: number; postHeightM: number; armM: number; openDeg: number };
@@ -1006,6 +1019,8 @@ export interface TugRules {
 export interface ShipRules {
   /** A ship waits at anchor at most this long (game hours), then leaves for another port. */
   maxAnchorWaitH: number;
+  /** Hours before an anchored ship gets late (its SLA wait) or leaves: a warning (shipWaitWarning). */
+  waitWarnH: number;
   /** Distance between two anchor spots in the anchorage, meters. */
   anchorSpacingM: number;
   /** Water between a berthed ship's side and the quay front, meters. */
@@ -1063,6 +1078,7 @@ export interface BuildCosts {
   yardPerM2: number; // yard block: paved ground with the slot grid painted on
   roadPerM2: number;
   gatePerM2: number; // a gate has one fixed size (rules.json gate), so in effect one price
+  truckPoolPerM2: number; // paved lot with lane lines
   /** Share of the build cost paid back for the area a resize takes off a quay or container yard. */
   resizeRefundShare: number;
 }
@@ -1135,11 +1151,23 @@ export interface ContractPrices {
  * The parts of rules.json and prices.json the design mode needs (sent to
  * the UI in FullState).
  */
-export type BuildRules = Pick<RulesData, 'build' | 'berth' | 'yard' | 'road' | 'gate'> &
+export type BuildRules = Pick<
+  RulesData,
+  'build' | 'berth' | 'yard' | 'road' | 'gate' | 'truckPool'
+> &
   Pick<PricesData, 'buildCost'> & {
     /** Narrowest quay: all its lanes (shared/quayLanes.ts), from rules.json quay and equipment.json. */
     quayMinWidthM: number;
+    /** The longest terminal truck (equipment.json footprint): a truck pool slot's length. */
+    truckLengthM: number;
   };
+
+/** The truck pool's parking (rules.json truckPool, shared/truckPool.ts). */
+export interface TruckPoolRules {
+  laneM: number; // width of one parking lane
+  gapM: number; // between two trucks one behind the other
+  edgeM: number; // kept clear along the lot's edges
+}
 
 /** Limits on what may be built (rules.json build). */
 export interface BuildLimits {
@@ -1184,6 +1212,7 @@ export interface YardRules {
 export interface RoadRules {
   minWidthM: number;
   maxWidthM: number;
+  fourLaneMinWidthM: number; // a four-lane road (RoadShape.lanes) is at least this wide
   /**
    * Road pieces closer than this (meters, past the edge of the other
    * piece) count as joined in the road graph, and so does a road and the
@@ -1589,6 +1618,22 @@ export interface RoadShape extends RectShape {
   type: 'road';
   oneWay: boolean;
   bend?: Vec2;
+  /**
+   * 2: a four-lane road, two lanes each way, with a solid double line in
+   * the middle (two-way only, at least rules.json road.fourLaneMinWidthM
+   * wide). Missing: one lane each way, or one lane on a one-way road.
+   */
+  lanes?: 2;
+}
+
+/**
+ * A truck pool (GDD 3.5.1): a paved lot where the terminal trucks wait
+ * between jobs, parked one behind another in lanes along lengthM, all
+ * facing the same way (rotation): they drive out forward. The slots come
+ * from the shape (shared/truckPool.ts); only the shape is saved.
+ */
+export interface TruckPoolShape extends RectShape {
+  type: 'truckPool';
 }
 
 /**
@@ -1601,7 +1646,7 @@ export interface GateShape extends RectShape {
 
 /** The shape of something that can be built. */
 export type StructureShape =
-  TestBoxShape | QuayShape | TrestleShape | YardBlockShape | RoadShape | GateShape;
+  TestBoxShape | QuayShape | TrestleShape | YardBlockShape | RoadShape | GateShape | TruckPoolShape;
 
 export type StructureType = StructureShape['type'];
 

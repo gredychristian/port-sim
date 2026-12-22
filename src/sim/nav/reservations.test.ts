@@ -22,6 +22,16 @@ describe('Reservations', () => {
     expect(r.holdersOf(7)).toEqual([1, 2]);
   });
 
+  it('a joint lets the two lanes of a four-lane road pass side by side', () => {
+    const r = new Reservations(isJoint);
+    expect(r.tryReserve(1, [{ node: 7, from: 6, to: 8, lane: 0 }])).toBe(true);
+    expect(r.tryReserve(2, [{ node: 7, from: 6, to: 8, lane: 1 }])).toBe(true);
+    expect(r.tryReserve(3, [{ node: 7, from: 6, to: 8, lane: 1 }])).toBe(false);
+    expect(r.tryReserve(4, [{ node: 7, from: 6, to: 8 }])).toBe(false);
+    expect(r.tryReserve(5, [{ node: 5, from: 1, to: 2, lane: 0 }])).toBe(true);
+    expect(r.tryReserve(6, [{ node: 5, from: 1, to: 2, lane: 1 }])).toBe(false); // a junction
+  });
+
   it('a U-turn needs the node to itself, even at a joint', () => {
     const r = new Reservations(isJoint);
     expect(r.tryReserve(1, [{ node: 7, from: 6, to: 6 }])).toBe(true);

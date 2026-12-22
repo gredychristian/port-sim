@@ -198,6 +198,9 @@ export const migrations: Record<number, Migration> = {
   // its next unit comes off (cargo.nextAt). Older saves counted from its
   // berthing, one unit every 2 game hours: that time is kept.
   25: (s) => ({ ...nextUnloads(s), version: 26 }),
+  // Version 27: structures may be truck pools, and a road may have two
+  // lanes each way (lanes: 2). Older saves have neither: nothing to change.
+  26: (s) => ({ ...s, version: 27 }),
 };
 
 /** Version 25 -> 26: berthed carriers get cargo.nextAt, as the old saves worked it out. */

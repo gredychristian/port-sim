@@ -9,6 +9,7 @@ import type { Job, JobStage, Unit } from '../shared/types';
 import { hatchOfCrane } from './hatches';
 import { keptDischarge, loadsOf } from './systems/cranes';
 import { cranesStopped } from './systems/weather';
+import { poolAt, usablePools } from './truckPools';
 import type { World } from './world';
 
 /** The order of a job's stages for a terminal truck: the earliest one leads. */
@@ -36,10 +37,19 @@ function blockOf(w: World, j: Job): number | undefined {
   return c?.loc.at === 'yard' ? c.loc.blockId : undefined;
 }
 
+/** An idle truck: on its way home to a truck pool, parked there, or waiting where it is. */
+function homeTask(w: World, u: Unit): string {
+  const onRoad = w.vehicles.some((v) => v.id === u.id);
+  const pool = u.parkAt ? poolAt(w, u.parkAt) : onRoad ? undefined : poolAt(w, u.pos);
+  if (pool) return u.parkAt ? `Pulang ke ${pool.name}` : `Parkir di ${pool.name}, menunggu tugas`;
+  if (onRoad && usablePools(w).length > 0) return 'Pulang ke pool truk';
+  return 'Menunggu tugas';
+}
+
 function truckTask(w: World, u: Unit): string {
   const jobs = (u.truckJobs ?? []).flatMap((id) => w.jobs.filter((j) => j.id === id));
   const mine = jobs.filter((j) => j.kind === 'discharge' || j.kind === 'load');
-  if (mine.length === 0) return 'Menunggu tugas';
+  if (mine.length === 0) return homeTask(w, u);
   const kind = mine[0]!.kind as 'discharge' | 'load';
   const order = TRUCK_STAGES[kind];
   const rank = (j: Job) => {

@@ -13,6 +13,8 @@ import { applyPlan } from '../build';
 import { loadWorld, saveWorld } from '../save/serialize';
 import { buildSnapshot } from '../snapshot';
 import { createWorld, type World } from '../world';
+import { serviceNodes } from '../../shared/roadGraph';
+import { startNode } from '../systems/units';
 import { built } from '../../shared/testing/built';
 
 // Land is x 0..2000, z -2000..0; a city road runs north-south at x = 100.
@@ -53,6 +55,21 @@ const yard: YardBlockShape = {
   use: 'import',
 };
 
+/** The yard's one-way loop off the access road: in west, along its far side, out east (GDD 4.3.3). */
+const oneWay = (ax: number, az: number, bx: number, bz: number): RoadShape => ({
+  type: 'road',
+  center: { x: (ax + bx) / 2, z: (az + bz) / 2 },
+  rotation: Math.atan2(az - bz, bx - ax),
+  lengthM: Math.hypot(bx - ax, bz - az),
+  widthM: 10,
+  oneWay: true,
+});
+const loop: RoadShape[] = [
+  oneWay(210, -1000, 210, -1050),
+  oneWay(210, -1050, 450, -1050),
+  oneWay(450, -1050, 450, -1000),
+];
+
 function world(): World {
   const w = createWorld({ mapId: 'test', mode: 'sandbox', seed: 1 });
   w.map = MAP;
@@ -84,6 +101,9 @@ describe('road graph in the world', () => {
     applyPlan(w, { items: build(yard) });
     buildSnapshot(w);
     applyPlan(w, { items: build(access) });
+    expect(w.pathWarnings.map((x) => x.reason)).toEqual(['noYardIn']); // a two-way road only
+    expect(pathEvents(buildSnapshot(w))).toEqual([]);
+    applyPlan(w, { items: build(...loop) });
     expect(w.pathWarnings.map((x) => x.reason)).toEqual(['noGate']);
     expect(pathEvents(buildSnapshot(w))).toEqual([]);
     applyPlan(w, { items: build(gate) });
@@ -93,14 +113,39 @@ describe('road graph in the world', () => {
 
   it('demolishing the road brings the warning back, with a new event', () => {
     const w = world();
-    applyPlan(w, { items: build(gate, access, yard) });
+    applyPlan(w, { items: build(gate, access, yard, ...loop) });
     expect(w.pathWarnings).toEqual([]);
     buildSnapshot(w);
-    applyPlan(w, { items: [{ key: ++key, action: 'demolish', structureId: 101 }] });
+    applyPlan(w, {
+      items: [101, 103, 104, 105].map((structureId) => ({
+        key: ++key,
+        action: 'demolish' as const,
+        structureId,
+      })),
+    });
     expect(w.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[102, 'noRoad']]);
     expect(buildSnapshot(w).events).toEqual([
       { type: 'pathInvalid', targetId: 102, at: yard.center },
     ]);
+  });
+
+  it('a yard block with a one-way road in and another out: units come by one, leave by the other', () => {
+    const w = world();
+    const north = yard.center.z - yard.widthM / 2 - 5; // a road along the block's far side
+    const spurIn = oneWay(210, -1000, 210, north);
+    const inRoad = oneWay(210, north, 330, north); // ends at the block
+    const outRoad = oneWay(330, north, 450, north); // starts there
+    const spurOut = oneWay(450, north, 450, -1000);
+    // The two halves only touch end to end: make them two roads with their own nodes.
+    applyPlan(w, { items: build(gate, access, yard, spurIn, inRoad, outRoad, spurOut) });
+    expect(w.pathWarnings).toEqual([]);
+    const s = serviceNodes(w.roadGraph, yard, rules.road.joinToleranceM);
+    expect(s.arrive).not.toBeNull();
+    expect(s.leave).not.toBeNull();
+    // A unit standing in the block sets off from the exit, never back onto the two-way access road.
+    expect(startNode(w, yard.center)).toBe(s.leave);
+    const at = w.roadGraph.nodes[s.leave!]!.pos;
+    expect(at.z).toBeCloseTo(north, 6);
   });
 
   it('rebuilds the graph only when road pieces change', () => {
@@ -154,7 +199,7 @@ describe('road graph in the world', () => {
     // The access road (ends and the yard's service point) and the one-way road.
     expect(loaded.roadGraph.nodes).toHaveLength(5);
     expect(loaded.roadGraph.edges).toHaveLength(5);
-    expect(loaded.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[1, 'noGate']]);
+    expect(loaded.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[1, 'noYardIn']]);
     expect(loaded.events).toEqual([]); // nothing is new after a load
   });
 });

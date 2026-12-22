@@ -241,11 +241,12 @@ describe('gate model', () => {
     }
   });
 
-  it('covers its footprint with the canopy (its edge band just outside)', () => {
+  it('spans every lane with one wing canopy, past both sides, on the slab as long as the gate', () => {
     const m = buildGateModel(size, spec, LV);
     const b = bounds(m.lod0);
     expect(b.max.x - b.min.x).toBeLessThan(size.lengthM + 0.5);
     expect(b.max.x - b.min.x).toBeGreaterThanOrEqual(size.lengthM);
+    expect(b.max.z).toBeCloseTo(size.widthM / 2 + spec.gate.canopy.overhangM, 6);
     expect(b.max.y).toBeGreaterThan(LV.landY + spec.gate.canopy.clearM);
     expect(triangleCount(m.lod1)).toBeLessThan(triangleCount(m.lod0));
   });
@@ -378,7 +379,7 @@ describe('structures layer: detailed in 3D, plain in the design view', () => {
 });
 
 describe('gallery', () => {
-  it('shows the quay, trestle, yard blocks, gate, and roads', () => {
+  it('shows the quay, trestle, yard blocks, gate, truck pool, and roads', () => {
     const names = galleryEntries({
       container: containersJson as ContainerSpec,
       lines: [],
@@ -387,9 +388,11 @@ describe('gallery', () => {
       gateTrucks: rules.gateTrucks,
       yard: rules.yard,
       gate: rules.gate,
+      truckPool: rules.truckPool,
+      truckLengthM: 12,
       structureModels: spec,
     }).map((e) => e.name);
-    for (const n of ['Dermaga', 'Trestle', 'Blok yard', 'Gate', 'Jalan']) {
+    for (const n of ['Dermaga', 'Trestle', 'Blok yard', 'Gate', 'Pool truk', 'Jalan']) {
       expect(names.some((x) => x.startsWith(n))).toBe(true);
     }
   });

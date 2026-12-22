@@ -343,11 +343,12 @@ function step(w: World, quay: Quay, truck: Unit, t: QuayTrip, dt: number): void 
   want = Math.min(want, aheadM(loop, t.tau, goal));
   // Never closer than the gap to the one in front in the same lane. A truck
   // pulling out of the truck lane is in the passing lane before it reaches
-  // the one standing in front of it.
+  // the one standing in front of it; it keeps the gap to the ones already in
+  // the passing lane ahead of it from the start (it merges behind them).
   const leaving = t.stop === null;
   for (const [, o] of others) {
     const sameLane =
-      (inPass(loop, t) && inPass(loop, o)) ||
+      ((leaving || inPass(loop, t)) && inPass(loop, o)) ||
       (!leaving && inTruckLane(loop, t) && inTruckLane(loop, o));
     if (!sameLane) continue;
     const d = aheadM(loop, t.tau, o.tau);

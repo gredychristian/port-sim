@@ -59,6 +59,7 @@ import {
   roadPath,
 } from './road';
 import { formatMoney, formatNumber } from './units';
+import { poolLayout } from './truckPool';
 import { yardLayout } from './yard';
 import type {
   BuildCosts,
@@ -146,6 +147,7 @@ const COST_PER_M2: Record<StructureType, keyof BuildCosts> = {
   yardBlock: 'yardPerM2',
   road: 'roadPerM2',
   gate: 'gatePerM2',
+  truckPool: 'truckPoolPerM2',
 };
 
 const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
@@ -482,6 +484,12 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       if (shape.widthM < minWidthM || shape.widthM > maxWidthM) {
         return `Lebar jalan harus ${minWidthM} sampai ${maxWidthM} m.`;
       }
+      if (shape.lanes !== undefined) {
+        if (shape.lanes !== 2) return 'Jumlah lajur jalan tidak dikenal.';
+        if (shape.oneWay) return 'Jalan 4 lajur selalu dua arah.';
+        const min = ctx.rules.road.fourLaneMinWidthM;
+        if (shape.widthM < min) return `Jalan 4 lajur paling sempit ${formatNumber(min)} m.`;
+      }
       if (roadLengthM(shape) < minLengthM - 1e-6) {
         return `Jalan terlalu pendek: paling pendek ${formatNumber(minLengthM)} m.`;
       }
@@ -502,6 +510,14 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
         return `Ukuran gate harus ${lengthM} × ${widthM} m.`;
       }
       if (map && !isPolygonOnLand(map, poly)) return 'Gate harus seluruhnya di atas daratan.';
+      return null;
+    }
+    case 'truckPool': {
+      const { lanes, perLane } = poolLayout(shape, ctx.rules.truckPool, ctx.rules.truckLengthM);
+      if (lanes < 1 || perLane < 1) {
+        return 'Pool truk terlalu kecil: harus muat paling sedikit satu truk.';
+      }
+      if (map && !isPolygonOnLand(map, poly)) return 'Pool truk harus seluruhnya di atas daratan.';
       return null;
     }
   }

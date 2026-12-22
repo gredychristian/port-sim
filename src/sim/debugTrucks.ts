@@ -12,7 +12,7 @@
 // rather than jump to the middle of the block.
 //
 // The numbers below belong to this tool, not to the game rules.
-import { targetNode } from '../shared/roadGraph';
+import { serviceNodes } from '../shared/roadGraph';
 import type { RectShape, RulesData, Vec2 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import {
@@ -40,7 +40,8 @@ const RETRY_S = 30;
  * at; for a yard block its area, to park inside its edge instead.
  */
 export interface DebugTarget {
-  node: number;
+  node: number; // where trucks come to it
+  leave: number; // where they leave it from (a yard block's exit road)
   spot: Vec2;
   area?: RectShape;
 }
@@ -67,10 +68,10 @@ export function debugTargets(w: World): { gates: DebugTarget[]; yards: DebugTarg
   const yards: DebugTarget[] = [];
   for (const s of w.structures) {
     if (warned.has(s.id) || (s.type !== 'gate' && s.type !== 'yardBlock')) continue;
-    const node = targetNode(w.roadGraph, s, rules.road.joinToleranceM);
-    if (node === null) continue;
-    if (s.type === 'gate') gates.push({ node, spot: { ...s.center } });
-    else yards.push({ node, spot: { ...s.center }, area: s });
+    const { arrive: node, leave } = serviceNodes(w.roadGraph, s, rules.road.joinToleranceM);
+    if (node === null || leave === null) continue;
+    if (s.type === 'gate') gates.push({ node, leave, spot: { ...s.center } });
+    else yards.push({ node, leave, spot: { ...s.center }, area: s });
   }
   return { gates, yards };
 }
@@ -131,6 +132,7 @@ export function debugTrucksStep(w: World): void {
     } else if (v.state === 'parked' && w.gameTime >= (truck.waitUntil ?? 0)) {
       // Back on the road toward the other end, once there is room.
       const target = pick(w, truck.toYard ? gates : yards);
+      v.parkNode = truck.target.leave; // out by the place's exit
       if (unparkVehicle(w, v, target.node)) {
         truck.toYard = !truck.toYard;
         truck.target = target;

@@ -8,10 +8,16 @@ import linesJson from '../src/data/shipping-lines.json';
 import shipsJson from '../src/data/ships.json';
 import { createContainerLayer } from '../src/render/layers/containers';
 import { createShipLayer } from '../src/render/layers/ships';
+import { WATER_CUT_ORDER, WATER_CUT_REF } from '../src/render/waterCut';
 import { triangleCount } from '../src/render/models/build';
-import { buildFeederShipModel, hasShipModel } from '../src/render/models/feederShip';
+import {
+  buildFeederShipModel,
+  buildWaterplane,
+  hasShipModel,
+  hullPoint,
+} from '../src/render/models/feederShip';
 import type { FullState, ShipView } from '../src/shared/protocol';
-import { bay40X, hatchCoverM, slotXZ, stowBaseY } from '../src/shared/shipStowage';
+import { bay40X, hatchCoverM, hatchOpeningM, slotXZ, stowBaseY } from '../src/shared/shipStowage';
 import type {
   Container,
   ContainerLoc,
@@ -63,6 +69,62 @@ describe('feeder model', () => {
     expect(n0).toBeLessThan(6000);
     expect(n1).toBeLessThan(n0 / 3);
     expect(n1).toBeLessThan(1000);
+  });
+
+  it('keeps every hold (walls, cell guides, coaming) inside the hull, the bow ones too', () => {
+    const m = feeder.model;
+    const st = feeder.stowage;
+    const open = hatchOpeningM(st);
+    const along = (hatchCoverM(st).lengthM - open.lengthM) / 2;
+    const out = Math.min(st.hatchMarginM, along);
+    const hw = open.widthM / 2 + st.hatchMarginM; // the coaming's outside
+    const heights = [m.doubleBottomM, feeder.draftM + m.bootTopM, m.depthM];
+    for (let p = 0; p < st.bays40; p++) {
+      const cx = bay40X(feeder, p);
+      for (const x of [cx - open.lengthM / 2 - out, cx + open.lengthM / 2 + out]) {
+        for (const y of heights) {
+          const h = hullPoint(feeder, x, y);
+          expect(h.x, `bay ${p} x ${x} y ${y}`).toBeCloseTo(x, 6); // not past the stem or stern
+          expect(h.hw, `bay ${p} x ${x} y ${y}`).toBeGreaterThan(hw);
+        }
+      }
+    }
+  });
+
+  it('has a waterplane at the waterline inside the hull, drawn first into the stencil only', () => {
+    const g = buildWaterplane(feeder);
+    g.computeBoundingBox();
+    const b = g.boundingBox!;
+    expect(b.min.y).toBeCloseTo(feeder.draftM, 6);
+    expect(b.max.y).toBeCloseTo(feeder.draftM, 6);
+    expect(b.max.z).toBeLessThan(feeder.beamM / 2);
+    expect(b.max.x - b.min.x).toBeLessThanOrEqual(feeder.lengthM);
+    const layer = createShipLayer();
+    layer.setWorld([feeder], lines.lines);
+    layer.push(
+      [
+        {
+          id: 7,
+          classId: feeder.id,
+          lineId: 'x',
+          pos: { x: 0, z: 0 },
+          heading: 0,
+          hatches: [],
+        } as unknown as ShipView,
+      ],
+      0,
+    );
+    layer.update(0, new THREE.PerspectiveCamera(), false);
+    const cuts: THREE.Mesh[] = [];
+    layer.object.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.renderOrder === WATER_CUT_ORDER) cuts.push(o);
+    });
+    expect(cuts).toHaveLength(1);
+    const mat = cuts[0]!.material as THREE.Material;
+    expect(mat.colorWrite).toBe(false);
+    expect(mat.depthWrite).toBe(false);
+    expect(mat.stencilRef).toBe(WATER_CUT_REF);
+    layer.dispose();
   });
 
   it('uses only position, normal, and color, non-indexed', () => {

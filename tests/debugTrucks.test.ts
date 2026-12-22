@@ -15,6 +15,7 @@ import { stepWorld } from '../src/sim/clock';
 import { addDebugTrucks, clearDebugTrucks, debugTrips, parkSpotIn } from '../src/sim/debugTrucks';
 import { vehicleSpec, type Vehicle } from '../src/sim/systems/vehicles';
 import { createWorld, type World } from '../src/sim/world';
+import { oneWayLoop, yardLoop } from '../src/sim/testing/terminal';
 
 const L = vehicleSpec('terminal-truck').lengthM;
 
@@ -50,12 +51,11 @@ function terminal(): World {
     { type: 'gate', center: { x: 115, z: -1000 }, rotation: 0, ...rules.gate },
     road(130, -1000, 1330, -1000),
     road(930, -1000, 930, -1400),
-    yard(330, -1025),
-    yard(330, -975),
-    yard(630, -1025),
-    yard(630, -975),
-    yard(1150, -975),
+    ...[yard(330, -1025), yard(330, -975), yard(630, -1025), yard(630, -975), yard(1150, -975)]
+      // Each block with its one-way loop off the main road (GDD 4.3.3).
+      .flatMap((b) => [b, ...yardLoop(b, -1000)]),
     yard(955, -1250, Math.PI / 2),
+    ...oneWayLoop(yard(955, -1250, Math.PI / 2), 25), // off the side road at x = 930
   ];
   const items = shapes.map((shape, i): PlanItem => ({ key: i + 1, action: 'build', shape }));
   const result = applyPlan(w, { items });

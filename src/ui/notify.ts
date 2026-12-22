@@ -7,6 +7,7 @@
 // under new structures was flattened: nothing to tell), and gameOver (it
 // has its own full screen, panels/GameOverScreen.tsx).
 import { KIND_LABEL } from '../shared/naming';
+import { formatDuration } from '../shared/time';
 import type { ShipView, SimEvent, UnitView } from '../shared/protocol';
 import type { ContractOffer, ShipClass, ShippingLine, Structure } from '../shared/types';
 import { WEATHER_LABEL } from './weather';
@@ -93,6 +94,23 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
         text: ship?.cargo ? 'Membawa alat pesanan.' : 'Tugboat menjemput begitu ada yang bebas.',
         action: { select: e.shipId },
       };
+    }
+    case 'shipWaitWarning': {
+      const ship = look.ships.find((s) => s.id === e.shipId);
+      const why = ship?.workHeld ? ` ${ship.workHeld}` : '';
+      return e.kind === 'sla'
+        ? {
+            tone: 'warning',
+            title: `${shipName(e.shipId, look)} hampir kena denda`,
+            text: `Sudah lama menunggu di anchorage. Denda keterlambatan mulai dalam ${formatDuration(e.inS)}.${why}`,
+            action: { select: e.shipId },
+          }
+        : {
+            tone: 'danger',
+            title: `${shipName(e.shipId, look)} hampir pergi`,
+            text: `Kapal pergi ke pelabuhan lain dalam ${formatDuration(e.inS)} bila belum dijemput tugboat.${why}`,
+            action: { select: e.shipId },
+          };
     }
     case 'shipLeftAngry':
       return {

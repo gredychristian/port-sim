@@ -17,7 +17,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Command, CommandResult, SimEvent } from '../src/shared/protocol';
 import type { PlanItem } from '../src/shared/plan';
-import type { StructureShape, Unit, UnitPost, Vec2 } from '../src/shared/types';
+import type { StructureShape, Unit, UnitPost, Vec2, YardBlockShape } from '../src/shared/types';
+import { angleToDir } from '../src/shared/geometry';
 import rules from '../src/data/rules.json';
 import { stepWorld } from '../src/sim/clock';
 import { applyCommand } from '../src/sim/commands';
@@ -25,6 +26,7 @@ import { loadPlayableWorld, saveWorld } from '../src/sim/save/serialize';
 import { buildSnapshot } from '../src/sim/snapshot';
 import { dealerEntry } from '../src/sim/systems/gate';
 import { createWorld, type World } from '../src/sim/world';
+import { oneWayLoop } from '../src/sim/testing/terminal';
 
 interface Site {
   mapId: string;
@@ -79,25 +81,24 @@ function layout({ M, t, n, city }: Site): StructureShape[] {
   const roadEnd = 300; // meters inland
   const gateLen = rules.gate.lengthM;
   const beyondGate = at(M, n, roadEnd + gateLen + 20);
+  const yards = [25, -25].map((side, i): YardBlockShape => ({
+    type: 'yardBlock',
+    center: at(at(M, n, 160), t, side),
+    rotation: angle(n),
+    lengthM: 200,
+    widthM: 40,
+    use: i === 0 ? 'import' : 'export',
+  }));
+  // Each yard's one-way loop off the road (GDD 4.3.3): the road's middle across the block.
+  const loop = (b: YardBlockShape) => {
+    const d = angleToDir(b.rotation);
+    const across = (M.x - b.center.x) * d.z - (M.z - b.center.z) * d.x;
+    return oneWayLoop(b, across, 15);
+  };
   return [
     { type: 'quay', center: at(M, n, -20), rotation: angle(t), lengthM: 300, widthM: 60 },
     road(at(M, n, 10), at(M, n, roadEnd)),
-    {
-      type: 'yardBlock',
-      center: at(at(M, n, 130), t, 25),
-      rotation: angle(n),
-      lengthM: 200,
-      widthM: 40,
-      use: 'import',
-    },
-    {
-      type: 'yardBlock',
-      center: at(at(M, n, 130), t, -25),
-      rotation: angle(n),
-      lengthM: 200,
-      widthM: 40,
-      use: 'export',
-    },
+    ...yards,
     {
       type: 'gate',
       center: at(M, n, roadEnd + gateLen / 2),
@@ -106,13 +107,15 @@ function layout({ M, t, n, city }: Site): StructureShape[] {
     },
     road(at(M, n, roadEnd + gateLen), beyondGate),
     road(beyondGate, city),
+    ...yards.flatMap(loop),
   ];
 }
 
 /** Sends a command as the UI does; fails the test when it is refused. */
 function send(w: World, cmd: Command): CommandResult & { ok: true } {
   const result = applyCommand(w, cmd);
-  if (!result.ok) throw new Error(`${cmd.type} ditolak: ${result.reason}`);
+  if (!result.ok)
+    throw new Error(`${cmd.type} ditolak: ${result.reason} ${JSON.stringify(result.issues ?? [])}`);
   return result;
 }
 

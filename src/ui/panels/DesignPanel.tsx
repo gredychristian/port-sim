@@ -40,6 +40,7 @@ import {
   setFixedAngleDeg,
   setGateAngleDeg,
   setRoadCurve,
+  setRoadFourLane,
   setRoadOneWay,
   setRoadWidth,
   shapeLabel,
@@ -79,6 +80,8 @@ function hintFor(tool: PlanTool, clicked: number, curve: boolean, resizing: bool
     trestle: 'Klik titik awal trestle di daratan.',
     yardBlock:
       'Klik titik awal sisi panjang container yard. Sisi pertama ini menjadi jalur alat. Impor atau ekspor diatur nanti di tampilan 3D.',
+    truckPool:
+      'Klik titik awal sisi panjang pool truk. Truk parkir berbaris menghadap arah garis ini (dari titik awal ke titik akhir) dan keluar di ujung akhirnya.',
   }[tool];
   const steps = [
     start,
@@ -133,6 +136,7 @@ function itemLabel(item: PlanItem, structures: readonly Structure[]): string {
         s.type === 'yardBlock' ? flowLabel(s.use) : null,
         s.type === 'road' && s.bend ? 'lengkung' : null,
         s.type === 'road' && s.oneWay ? 'satu arah' : null,
+        s.type === 'road' && s.lanes === 2 ? '4 lajur' : null,
       ].filter((x) => x !== null);
       const extra = extras.length > 0 ? ` (${extras.join(', ')})` : '';
       return `${shapeLabel(s)}${extra} ${meters(lengthOf(s))} × ${meters(s.widthM)}`;
@@ -354,6 +358,7 @@ function AngleOptions() {
 function RoadOptions() {
   const width = useGameStore((s) => s.roadWidthM);
   const oneWay = useGameStore((s) => s.roadOneWay);
+  const four = useGameStore((s) => s.roadLanes === 2);
   const curve = useGameStore((s) => s.roadCurve);
   const limits = useGameStore((s) => s.buildRules?.road);
   const [text, setText] = useState(String(width));
@@ -377,7 +382,12 @@ function RoadOptions() {
         m
       </label>
       <span className="design-use" role="group" aria-label="Arah jalan">
-        <button type="button" aria-pressed={!oneWay} onClick={() => setRoadOneWay(false)}>
+        <button
+          type="button"
+          aria-pressed={!oneWay && !four}
+          title="Satu lajur tiap arah"
+          onClick={() => setRoadOneWay(false)}
+        >
           Dua arah
         </button>
         <button
@@ -387,6 +397,17 @@ function RoadOptions() {
           onClick={() => setRoadOneWay(true)}
         >
           Satu arah
+        </button>
+        <button
+          type="button"
+          aria-pressed={four}
+          title={`Dua lajur tiap arah, marka ganda tegas di tengah. Paling sempit ${limits?.fourLaneMinWidthM ?? ''} m`}
+          onClick={() => {
+            setRoadFourLane();
+            setText(String(useGameStore.getState().roadWidthM));
+          }}
+        >
+          4 lajur
         </button>
       </span>
       <span className="design-use" role="group" aria-label="Bentuk jalan">
@@ -521,7 +542,13 @@ function FocusBlock(props: {
         {focus.shape.type === 'road' && (
           <>
             <dt>Arah</dt>
-            <dd>{focus.shape.oneWay ? 'Satu arah' : 'Dua arah'}</dd>
+            <dd>
+              {focus.shape.oneWay
+                ? 'Satu arah'
+                : focus.shape.lanes === 2
+                  ? 'Dua arah, 4 lajur'
+                  : 'Dua arah'}
+            </dd>
           </>
         )}
         {focus.shape.type === 'road' && focus.shape.bend && (

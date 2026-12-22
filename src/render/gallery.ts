@@ -67,6 +67,7 @@ export function createGallery(
   sceneEl: HTMLElement,
   hudEl: HTMLElement,
   entries: GalleryEntry[],
+  view?: { fit?: boolean; from?: [number, number, number] },
 ): Gallery {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -250,7 +251,16 @@ export function createGallery(
   // From the north, where the sun lights the sides, a little to the west
   // so the doors (-x) show too; the whole row in view.
   camera.position.set(-12, 18, -42);
-  if (rowM > MIN_GRID_M) camera.position.multiplyScalar(rowM / 90); // the whole row in view
+  if (rowM > MIN_GRID_M)
+    camera.position.multiplyScalar(rowM / 90); // the whole row in view
+  else if (view?.fit) {
+    // Few models (?only=): close enough that they fill the view.
+    const big = Math.max(
+      ...entries.map((e) => Math.max(e.sizeM.length, e.sizeM.width, e.sizeM.height)),
+    );
+    camera.position.multiplyScalar(Math.max(0.15, (big * 2.2) / 47));
+  }
+  if (view?.from) camera.position.set(...view.from);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.3, 0);
   controls.enableDamping = true;

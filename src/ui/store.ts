@@ -48,7 +48,8 @@ import { currentStep, guideSteps } from './guide';
 import { addNotices, noticeOf, type Notice, type ShownNotice } from './notify';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
-export type PlanTool = 'select' | 'quay' | 'trestle' | 'yardBlock' | 'road' | 'gate' | 'testBox';
+export type PlanTool =
+  'select' | 'quay' | 'trestle' | 'yardBlock' | 'truckPool' | 'road' | 'gate' | 'testBox';
 
 /** How the direction of a drawn side snaps: 15 degree steps (default), the typed angle, or free. */
 export type AngleMode = 'step' | 'fixed' | 'free';
@@ -143,6 +144,7 @@ export interface GameState {
   fixedAngleDeg: number; // typed angle of the drawn side, degrees, 0 = east, counter-clockwise
   roadWidthM: number; // width of the next road drawn
   roadOneWay: boolean; // the next road drawn is one-way (from its first click to its second)
+  roadLanes: 1 | 2; // lanes each way of the next road drawn (2: a four-lane road, never one-way)
   roadCurve: boolean; // the next road drawn is curved: start, bend point, end
   gateAngleDeg: number; // turn of the next gate placed, degrees, 0 = east, counter-clockwise
   planBusy: boolean; // waiting for the sim's answer to Setujui
@@ -204,6 +206,7 @@ export const useGameStore = create<GameState>()(() => ({
   fixedAngleDeg: 0,
   roadWidthM: 10, // a UI default: two lanes of a terminal road
   roadOneWay: false,
+  roadLanes: 1,
   roadCurve: false,
   gateAngleDeg: 0,
   planBusy: false,

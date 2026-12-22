@@ -32,8 +32,9 @@ import type { EquipmentItem, ShipClass, ShippingLine } from '../../shared/types'
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildDeckModel, deckSlots, type DeckModel } from '../models/deckCargo';
-import { buildFeederShipModel, hasShipModel } from '../models/feederShip';
+import { buildFeederShipModel, buildWaterplane, hasShipModel } from '../models/feederShip';
 import { MARK, SHIP } from '../palette';
+import { WATER_CUT_ORDER, waterCutMaterial } from '../waterCut';
 import { LAND_HEIGHT_M } from './terrain';
 
 const HIGHLIGHT_COLOR = MARK.highlight; // selected ship
@@ -69,6 +70,7 @@ interface Detailed {
   cls: ShipClass;
   lods: ModelLods;
   covers: THREE.Object3D[]; // the hatch cover parts, from the bow
+  waterplane: THREE.BufferGeometry; // keeps the sea out of the hull (render/waterCut.ts)
 }
 
 type ShipModel = StandIn | Detailed;
@@ -170,7 +172,7 @@ function buildModel(c: ShipClass): ShipModel {
   if (!hasShipModel(c)) return buildStandIn(c);
   const lods = buildFeederShipModel(c);
   const covers = Array.from({ length: c.stowage.bays40 }, (_, p) => lods.parts![`hatch${p}`]!);
-  return { kind: 'detailed', cls: c, lods, covers };
+  return { kind: 'detailed', cls: c, lods, covers, waterplane: buildWaterplane(c) };
 }
 
 /** "c" closed, "o" off its hold (lifted or on the quay), one letter per cover. */
@@ -191,6 +193,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
   const cargoMats = new Map<string, THREE.MeshLambertMaterial>(); // by line id
   const fallbackCargoMat = new THREE.MeshLambertMaterial({ color: SHIP.cargo });
   const modelMat = modelMaterial();
+  const waterCutMat = waterCutMaterial();
   const modelHighlightMat = new THREE.MeshLambertMaterial({
     color: HIGHLIGHT_COLOR,
     vertexColors: true,
@@ -270,7 +273,10 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       const near = new THREE.Mesh(m.lods.lod0, selected ? modelHighlightMat : modelMat);
       const far = new THREE.Mesh(m.lods.lod1, selected ? modelHighlightMat : modelMat);
       near.visible = false;
-      g.add(near, far);
+      const cut = new THREE.Mesh(m.waterplane, waterCutMat);
+      cut.renderOrder = WATER_CUT_ORDER;
+      cut.raycast = () => {}; // not a part of the ship to click
+      g.add(near, far, cut);
       const covers = m.covers.map((part) => {
         const copy = part.clone(); // shares the geometry and the material
         copy.userData.shipId = s.id;
@@ -408,6 +414,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       } else {
         m.lods.lod0.dispose();
         m.lods.lod1.dispose();
+        m.waterplane.dispose();
         const first = m.covers[0];
         first?.traverse((o) => {
           if (o instanceof THREE.Mesh) {
@@ -540,6 +547,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       houseMat.dispose();
       fallbackCargoMat.dispose();
       modelMat.dispose();
+      waterCutMat.dispose();
       modelHighlightMat.dispose();
       for (const mat of cargoMats.values()) mat.dispose();
     },

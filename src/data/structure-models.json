@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "quay": {
     "coping": { "widthM": 1, "heightM": 0.2 },
     "edgeLine": { "widthM": 0.3, "insetM": 1.15 },
@@ -45,12 +45,21 @@
     "dashM": 3,
     "gapM": 6,
     "edgeInsetM": 0.4,
+    "middle": { "widthM": 0.2, "gapM": 0.2 },
     "arrow": { "spacingM": 25, "lengthM": 5, "widthM": 1.8, "headM": 2 }
   },
   "gate": {
     "laneM": 6,
-    "canopy": { "clearM": 6.5, "depthM": 0.8, "fasciaM": 0.5, "columnM": 0.6 },
-    "wall": { "thicknessM": 0.4, "heightM": 2.5 },
+    "canopy": {
+      "clearM": 6.5,
+      "lengthM": 16,
+      "middleM": 1.1,
+      "edgeM": 0.25,
+      "riseM": 0.9,
+      "overhangM": 1.5
+    },
+    "pillar": { "baseM": 0.8, "topM": 1.1, "spineM": 0.7 },
+    "curb": { "thicknessM": 0.4, "heightM": 0.3 },
     "island": { "widthM": 1.2, "heightM": 0.35, "insetM": 3 },
     "booth": { "lengthM": 2.4, "widthM": 1.2, "heightM": 2.6 },
     "barrier": { "postM": 0.35, "postHeightM": 1.1, "armM": 0.12, "openDeg": 80 },

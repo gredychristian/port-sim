@@ -1132,6 +1132,9 @@ describe('names in the save (version 19)', () => {
       ['road', 'Jalan 2'],
       ['quay', 'Dermaga 1'],
       ['yardBlock', 'Blok Yard 1'],
+      ['road', 'Jalan 3'], // the yard's one-way loop
+      ['road', 'Jalan 4'],
+      ['road', 'Jalan 5'],
     ]);
     expect(loaded.units.map((u) => [u.kind, u.name])).toEqual([
       ['terminalTruck', 'Truk 1'],
@@ -1149,7 +1152,7 @@ describe('names in the save (version 19)', () => {
       gate: 1,
       hmc: 1,
       quay: 1,
-      road: 2,
+      road: 5,
       'ship:feeder-1000': 2,
       'ship:heavy-lift-carrier': 1,
       terminalTruck: 2,

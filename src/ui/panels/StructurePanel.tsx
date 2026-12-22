@@ -24,6 +24,7 @@ export function StructurePanel() {
         <dd>
           {KIND_LABEL[structure.kind]}
           {structure.type === 'road' && structure.oneWay && ', satu arah'}
+          {structure.type === 'road' && structure.lanes === 2 && ', 4 lajur'}
         </dd>
         <dt>{structure.type === 'road' ? 'Panjang × lebar' : 'Ukuran'}</dt>
         <dd>

@@ -9,13 +9,14 @@
 //   in one way, half the other way, keeping left (as on Indonesian
 //   roads): the lanes on the game's left of +x (-z here) lead toward +x.
 //   Islands split the lanes, with a guard booth in the middle of each.
-// - LOD0: the asphalt slab, low walls closing both long sides, a flat
-//   canopy on columns (on the walls and the islands) with an edge band
-//   and lights under it over each lane, the islands with their booths
-//   (windows all round), a barrier in each lane just past its booth (its
-//   arm raised, so trucks pass under the canopy), and faded white paint: a
-//   stop line at each barrier and an arrow at both ends of each lane;
-// - LOD1: the slab, walls, canopy, columns, islands, and booths.
+// - LOD0: the asphalt slab with low curbs along both long sides (no
+//   walls), one light wing canopy across all lanes balanced on a single
+//   tapered pillar on the middle island (a spine under it along the gate),
+//   lights under it over each lane, the islands with glass booths (but the
+//   pillar's), a barrier in each lane just past its booth (its arm raised,
+//   so trucks pass under the canopy), and faded white paint: a stop line
+//   at each barrier and an arrow at both ends of each lane;
+// - LOD1: the slab, curbs, canopy, spine, pillar, islands, and booths.
 import * as THREE from 'three';
 import type { StructureModelsData } from '../../shared/types';
 import { STRUCTURE_MODEL as C } from '../palette';
@@ -67,7 +68,74 @@ export function gateBarrier(
   return { x, postZ, armM, topY: roadTop + g.barrier.postHeightM + armM * sin };
 }
 
-/** The gate model for a gate of lengthM x widthM. */
+/** A box narrowing from a base (half sizes bx, bz) at y0 to a top (tx, tz) at y1, at (x, z). */
+function taperedPost(
+  x: number,
+  z: number,
+  y0: number,
+  y1: number,
+  base: [number, number],
+  tip: [number, number],
+  color: number,
+): THREE.BufferGeometry {
+  const s = new Surface(color);
+  const at = (h: [number, number], y: number, i: number): Vec3 => {
+    const sx = i === 0 || i === 3 ? -1 : 1;
+    const sz = i < 2 ? -1 : 1;
+    return [x + sx * h[0], y, z + sz * h[1]];
+  };
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const mid = [
+      (at(base, y0, i)[0] + at(base, y0, j)[0]) / 2 - x,
+      0,
+      (at(base, y0, i)[2] + at(base, y0, j)[2]) / 2 - z,
+    ] as Vec3;
+    s.quad(at(base, y0, i), at(base, y0, j), at(tip, y1, j), at(tip, y1, i), mid);
+  }
+  return s.geometry();
+}
+
+/**
+ * The canopy: one thin wing across the whole gate, from x0 to x1 along it,
+ * out to ±half across. Its underside rises from bottom (over the middle)
+ * by rise at the edges, and it thins from middleM to edgeM, so it reads
+ * as a light slab balanced on the one pillar in the middle.
+ */
+function wingRoof(
+  x0: number,
+  x1: number,
+  half: number,
+  bottom: number,
+  g: StructureModelsData['gate']['canopy'],
+  color: number,
+): THREE.BufferGeometry {
+  const s = new Surface(color);
+  const lo = (z: number) => bottom + (g.riseM * Math.abs(z)) / half;
+  const hi = (z: number) => lo(z) + g.middleM - ((g.middleM - g.edgeM) * Math.abs(z)) / half;
+  for (const side of [-1, 1]) {
+    const z = side * half;
+    // Underside and top, middle to edge.
+    s.quad([x0, lo(0), 0], [x1, lo(0), 0], [x1, lo(z), z], [x0, lo(z), z], [0, -1, 0]);
+    s.quad([x0, hi(0), 0], [x1, hi(0), 0], [x1, hi(z), z], [x0, hi(z), z], [0, 1, 0]);
+    // The thin edge along the gate.
+    s.quad([x0, lo(z), z], [x1, lo(z), z], [x1, hi(z), z], [x0, hi(z), z], [0, 0, side]);
+    // Both ends, across.
+    for (const [x, out] of [
+      [x0, -1],
+      [x1, 1],
+    ] as const) {
+      s.quad([x, lo(0), 0], [x, lo(z), z], [x, hi(z), z], [x, hi(0), 0], [out, 0, 0]);
+    }
+  }
+  return s.geometry();
+}
+
+/**
+ * The gate model for a gate of lengthM x widthM: a light wing canopy on a
+ * single pillar in the middle (on the middle island), low curbs along both
+ * sides instead of walls, islands with glass booths and barriers.
+ */
 export function buildGateModel(
   size: { lengthM: number; widthM: number },
   spec: StructureModelsData,
@@ -78,79 +146,103 @@ export function buildGateModel(
   const hw = size.widthM / 2;
   const road = levels.roadTopY;
   const roofBottom = levels.landY + g.canopy.clearM;
-  const roofTop = roofBottom + g.canopy.depthM;
   const lanes = gateLanes(size.widthM, g.laneM);
   const islands = lanes.slice(1).map((l) => l.z0);
+  // The pillar stands on the island nearest the middle (or at a side, with one lane).
+  const pillarZ =
+    islands.length > 0
+      ? islands.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a))
+      : -hw + g.pillar.baseM / 2;
   const islandL = Math.max(g.booth.lengthM, size.lengthM - 2 * g.island.insetM);
-  const col = g.canopy.columnM / 2;
+  const roofL = Math.min(size.lengthM, g.canopy.lengthM);
+  const roofHalf = hw + g.canopy.overhangM;
   const build = (near: boolean) => {
     const parts: THREE.BufferGeometry[] = [];
     parts.push(box([-hl, road - levels.roadSlabM, -hw], [hl, road, hw], C.asphalt, ['ny']));
-    // Walls along both long sides, and a column at each of their ends.
-    const t = g.wall.thicknessM;
+    // Low curbs along both long sides.
+    const t = g.curb.thicknessM;
     for (const z of [-hw + t / 2, hw - t / 2]) {
       parts.push(
-        box([-hl, road, z - t / 2], [hl, road + g.wall.heightM, z + t / 2], C.concreteLight),
+        box([-hl, road, z - t / 2], [hl, road + g.curb.heightM, z + t / 2], C.concreteLight),
       );
-      for (const x of [-hl + col, hl - col]) {
-        parts.push(box([x - col, road, z - col], [x + col, roofBottom, z + col], C.concreteLight));
-      }
     }
-    // The canopy and its edge band.
-    parts.push(box([-hl, roofBottom, -hw], [hl, roofTop, hw], C.roof));
-    const f = 0.15;
-    const fy0 = roofBottom - g.canopy.fasciaM / 2;
-    const fy1 = roofTop + 0.1;
-    parts.push(box([-hl - f, fy0, -hw - f], [hl + f, fy1, -hw], C.fascia));
-    parts.push(box([-hl - f, fy0, hw], [hl + f, fy1, hw + f], C.fascia));
-    parts.push(box([-hl - f, fy0, -hw], [-hl, fy1, hw], C.fascia));
-    parts.push(box([hl, fy0, -hw], [hl + f, fy1, hw], C.fascia));
-    // Islands with a booth and two columns each.
+    // The canopy, and under it a spine along the gate over the pillar.
+    parts.push(wingRoof(-roofL / 2, roofL / 2, roofHalf, roofBottom, g.canopy, C.roof));
+    const sp = g.pillar.spineM / 2;
+    parts.push(
+      box(
+        [-roofL / 2 + 1, roofBottom - sp, pillarZ - sp],
+        [roofL / 2 - 1, roofBottom + 0.05, pillarZ + sp],
+        C.fascia,
+      ),
+    );
+    // The pillar: slender at the island, wider under the spine.
+    const islandTop = road + g.island.heightM;
+    const pb = g.pillar.baseM / 2;
+    const pt = g.pillar.topM / 2;
+    parts.push(
+      taperedPost(
+        0,
+        pillarZ,
+        islandTop,
+        roofBottom - sp,
+        [pb, pb],
+        [pt * 1.6, pt],
+        C.concreteLight,
+      ),
+    );
+    // Islands, a glass booth on each but the pillar's.
     const iw = g.island.widthM / 2;
     const b = g.booth;
     for (const z of islands) {
-      const islandTop = road + g.island.heightM;
       parts.push(
         box([-islandL / 2, road, z - iw], [islandL / 2, islandTop, z + iw], C.concreteLight),
       );
-      parts.push(
-        box(
-          [-b.lengthM / 2, islandTop, z - b.widthM / 2],
-          [b.lengthM / 2, islandTop + b.heightM, z + b.widthM / 2],
-          C.booth,
-        ),
-      );
-      for (const x of [-islandL / 2 + col + 0.3, islandL / 2 - col - 0.3]) {
-        parts.push(
-          box([x - col, islandTop, z - col], [x + col, roofBottom, z + col], C.concreteLight),
-        );
-      }
+      if (z === pillarZ) continue;
+      const bl = b.lengthM / 2;
+      const bw = b.widthM / 2;
+      const top = islandTop + b.heightM;
       if (near) {
-        // Windows all round the booth, and a little roof over it.
-        const wy0 = islandTop + b.heightM * 0.45;
-        const wy1 = islandTop + b.heightM - 0.3;
-        const bl = b.lengthM / 2;
-        const bw = b.widthM / 2;
-        parts.push(box([-bl + 0.2, wy0, z - bw - 0.03], [bl - 0.2, wy1, z - bw], C.window));
-        parts.push(box([-bl + 0.2, wy0, z + bw], [bl - 0.2, wy1, z + bw + 0.03], C.window));
-        parts.push(box([-bl - 0.03, wy0, z - bw + 0.15], [-bl, wy1, z + bw - 0.15], C.window));
-        parts.push(box([bl, wy0, z - bw + 0.15], [bl + 0.03, wy1, z + bw - 0.15], C.window));
+        // A light frame round big panes, a white roof slab.
+        parts.push(box([-bl, islandTop, z - bw], [bl, islandTop + 0.9, z + bw], C.booth));
         parts.push(
           box(
-            [-bl - 0.2, islandTop + b.heightM, z - bw - 0.2],
-            [bl + 0.2, islandTop + b.heightM + 0.12, z + bw + 0.2],
-            C.fascia,
+            [-bl + 0.05, islandTop + 0.9, z - bw + 0.05],
+            [bl - 0.05, top - 0.15, z + bw - 0.05],
+            C.window,
           ),
         );
+        for (const [x, zz] of [
+          [-bl, -bw],
+          [bl, -bw],
+          [-bl, bw],
+          [bl, bw],
+        ] as const) {
+          const sx = Math.sign(x) * 0.06;
+          const sz = Math.sign(zz) * 0.06;
+          parts.push(
+            box(
+              [Math.min(x, x - sx), islandTop + 0.9, Math.min(z + zz, z + zz - sz)],
+              [Math.max(x, x - sx), top - 0.15, Math.max(z + zz, z + zz - sz)],
+              C.booth,
+            ),
+          );
+        }
+        parts.push(
+          box([-bl - 0.25, top - 0.15, z - bw - 0.25], [bl + 0.25, top, z + bw + 0.25], C.booth),
+        );
+      } else {
+        parts.push(box([-bl, islandTop, z - bw], [bl, top, z + bw], C.booth));
       }
     }
     if (near) {
       for (const lane of lanes) {
         // A light strip under the canopy over the lane.
+        const ly = roofBottom + (g.canopy.riseM * Math.abs(lane.z)) / roofHalf;
         parts.push(
           box(
-            [-hl * 0.7, roofBottom - 0.1, lane.z - 0.3],
-            [hl * 0.7, roofBottom, lane.z + 0.3],
+            [-roofL * 0.35, ly - 0.1, lane.z - 0.3],
+            [roofL * 0.35, ly, lane.z + 0.3],
             C.lampGlass,
           ),
         );
@@ -167,12 +259,14 @@ export function buildGateModel(
         for (let i = 0; i < bands; i++) {
           const k0 = (bar.armM * i) / bands;
           const k1 = (bar.armM * (i + 1)) / bands;
-          const pt = (k: number): Vec3 => [
+          const pt3 = (k: number): Vec3 => [
             bar.x,
             postTop + k * Math.sin(angle),
             bar.postZ + across * k * Math.cos(angle),
           ];
-          parts.push(beam(pt(k0), pt(k1), g.barrier.armM, i % 2 === 0 ? C.barrier : C.barrierBand));
+          parts.push(
+            beam(pt3(k0), pt3(k1), g.barrier.armM, i % 2 === 0 ? C.barrier : C.barrierBand),
+          );
         }
         // Paint: a stop line at the barrier, an arrow at both ends of the lane.
         const sx = bar.x - lane.way * (g.barrier.postM + g.stopLineM);

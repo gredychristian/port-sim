@@ -6,21 +6,23 @@
 // reachStackerModel), none is written here.
 //
 // The geometry (lod0 / lod1) is what never moves:
-// - LOD0: the frame on two axles (twin tyres at the front, where the
-//   load is), the deck, the counterweight at the rear, the engine hood,
-//   the cab to one side with its windows, the brackets of the boom foot;
-// - LOD1: the frame, deck, counterweight, hood, cab, and brackets as
-//   boxes, the tyres with fewer sides.
+// - LOD0: a low heavy frame on two axles (twin tyres on the drive axle at
+//   the front, where the load is), fenders over them, the cab in the
+//   middle on the left of the boom (on a pedestal, big windows, steps),
+//   the engine housing behind it, the full-width counterweight closing
+//   the rear, and the tall plates of the boom foot on the housing;
+// - LOD1: the same as boxes, without windows, steps, and lamps, the
+//   tyres with fewer sides.
 //
 // The moving parts (docs/architecture.md "Model 3D prosedural" 7), each
 // a group with an 'lod0' and an 'lod1' child:
 // - boom: pivots at its foot at the rear (rotation.z = luff), the outer
-//   section;
+//   section, deeper at the foot than at the mouth;
 //   - boomInner: the telescopic inner section, inside the boom
 //     (position.x = how far it is out), its tip the pin the head hangs on;
 // - cylinder: the two lift cylinders from the frame to under the boom
 //   (posed between them, scale.x = their length);
-// - head: hangs straight down from the tip, the rotator at its bottom;
+// - head: a short yoke under the tip, the rotator at its bottom;
 // - spreader: under the head, turned to the load's yaw (across the
 //   machine at work), telescoping to 20 ft or 40 ft (models/spreader.ts).
 // poseReachStacker() sets them all from one pose: how far forward the
@@ -37,8 +39,10 @@ import {
   merge,
   modelMaterial,
   painted,
+  Surface,
   tyre,
   type ModelLods,
+  type Vec3,
 } from './build';
 import { buildSpreader, setSpreaderSize } from './spreader';
 
@@ -54,7 +58,7 @@ const ROTATOR_M = 0.5;
 /** The two lift cylinders this far to each side of the middle (clear of the cab). */
 const CYLINDER_Z_M = 0.24;
 
-/** The fixed part: frame, tyres, deck, counterweight, hood, cab, boom brackets. */
+/** The fixed part: frame, tyres, fenders, cab, engine housing, counterweight, boom foot. */
 function body(item: ReachStackerItem, near: boolean): THREE.BufferGeometry {
   const m = item.reachStackerModel;
   const c = m.chassis;
@@ -63,14 +67,15 @@ function body(item: ReachStackerItem, near: boolean): THREE.BufferGeometry {
   const back = -c.rearM;
   const front = m.frontM;
   const cw = m.counterweight;
+  const deck = c.heightM;
+  const cab = m.cab;
+  const b = m.boom;
   const parts: THREE.BufferGeometry[] = [];
-  // The frame between the tyres, the deck over them.
+  // The main frame between the tyres, low and heavy, the length of the machine.
   const frame = hw - 2 * w.widthM - 0.1;
-  parts.push(
-    box([back + cw.lengthM, c.clearanceM, -frame], [front, c.heightM - 0.3, frame], RS.frame),
-  );
-  parts.push(box([back + cw.lengthM, c.heightM - 0.3, -hw], [front - 0.2, c.heightM, hw], RS.body));
-  // Twin tyres at the front, one at each side at the rear.
+  const frameTop = deck - 0.6;
+  parts.push(box([back + 0.3, c.clearanceM, -frame], [front - 0.25, frameTop, frame], RS.frame));
+  // Twin tyres on the drive axle at the front (under the load), one each side at the rear.
   for (const sz of [-1, 1]) {
     for (const k of [0.5, 1.55]) {
       parts.push(
@@ -81,110 +86,179 @@ function body(item: ReachStackerItem, near: boolean): THREE.BufferGeometry {
       ...tyre(w.rearAxleM, sz * (hw - w.widthM / 2), w.rearM, w.widthM, RS.tyre, RS.rim, near),
     );
   }
-  // The counterweight at the rear, lower and higher than the deck.
-  const cy0 = c.heightM - cw.heightM * 0.6;
-  parts.push(box([back, cy0, -hw], [back + cw.lengthM, cy0 + cw.heightM, hw], RS.counterweight));
-  // The engine hood on the side away from the cab, under the boom.
-  const hood = 1.1;
+  // The drive axle across, and the front plate with its bumper.
+  const axleY = w.frontM / 2;
   parts.push(
     box(
-      [back + cw.lengthM, c.heightM, 0.6],
-      [m.cab.forwardM - m.cab.lengthM / 2 - 0.4, c.heightM + hood, hw - 0.1],
-      RS.body,
+      [w.frontAxleM - 0.35, axleY - 0.3, -frame - 0.4],
+      [w.frontAxleM + 0.35, axleY + 0.3, frame + 0.4],
+      RS.frame,
     ),
   );
-  // The cab, to one side of the boom.
-  const cab = m.cab;
-  const cz1 = -(m.boom.widthM / 2);
-  const cz0 = cz1 - cab.widthM;
+  parts.push(
+    box(
+      [front - 0.35, c.clearanceM + 0.15, -frame - 0.5],
+      [front, frameTop + 0.1, frame + 0.5],
+      RS.frame,
+    ),
+  );
+  // Fenders over the front tyres: a top and a front lip.
+  const fx0 = w.frontAxleM - w.frontM / 2 - 0.15;
+  const fx1 = w.frontAxleM + w.frontM / 2 + 0.15;
+  for (const sz of [-1, 1]) {
+    const z0 = sz * hw;
+    const z1 = sz * (hw - 2 * w.widthM - 0.05);
+    const lo = Math.min(z0, z1);
+    const hi = Math.max(z0, z1);
+    parts.push(box([fx0, w.frontM + 0.05, lo], [fx1, w.frontM + 0.2, hi], RS.bodyDark));
+    parts.push(box([fx1 - 0.15, w.frontM * 0.55, lo], [fx1, w.frontM + 0.2, hi], RS.bodyDark));
+  }
+  // The walkway between the fenders and the housing, at the frame's top.
+  const walkX1 = fx0 - 0.05;
+  parts.push(
+    box(
+      [back + cw.lengthM, frameTop, -hw + 0.05],
+      [walkX1, frameTop + 0.2, hw - 0.05],
+      RS.bodyDark,
+    ),
+  );
+  // The cab: in the middle, on the left of the boom, on a pedestal, roof over its edges.
+  const cz1 = -(b.widthM / 2) - 0.1;
+  const cz0 = Math.max(-hw, cz1 - cab.widthM);
   const cx0 = cab.forwardM - cab.lengthM / 2;
   const cx1 = cab.forwardM + cab.lengthM / 2;
-  const top = c.heightM + cab.heightM;
-  parts.push(box([cx0, c.heightM, cz0], [cx1, top, cz1], RS.cab));
-  // The boom foot: two brackets up to the pin.
-  const b = m.boom;
+  const cabFloor = deck - 0.1;
+  const top = deck + cab.heightM;
+  parts.push(
+    box([cx0 + 0.15, frameTop + 0.2, cz0 + 0.15], [cx1 - 0.15, cabFloor, cz1 - 0.15], RS.frame),
+  );
+  parts.push(box([cx0, cabFloor, cz0], [cx1, top, cz1], RS.cab));
+  parts.push(box([cx0 - 0.12, top, cz0 - 0.12], [cx1 + 0.12, top + 0.12, cz1 + 0.12], RS.body));
+  // The engine housing behind the cab, across the machine; higher on the right of the boom.
+  const hx1 = cx0 - 0.25;
+  const hx0 = back + cw.lengthM;
+  const housingTop = deck + 0.9;
+  parts.push(box([hx0, frameTop, -hw + 0.05], [hx1, deck + 0.35, hw - 0.05], RS.body));
+  parts.push(box([hx0, deck + 0.35, b.widthM / 2 + 0.35], [hx1, housingTop, hw - 0.05], RS.body));
+  parts.push(
+    box([hx0, deck + 0.35, -hw + 0.05], [hx1, deck + 0.6, -(b.widthM / 2) - 0.35], RS.body),
+  );
+  // The counterweight closing the rear: full width, from low down to over the housing,
+  // its top edge chamfered.
+  const cy0 = deck - cw.heightM * 0.8;
+  const cy1 = deck + cw.heightM * 0.45;
+  parts.push(box([back, cy0, -hw], [back + cw.lengthM, cy1, hw], RS.counterweight));
+  parts.push(
+    box([back + 0.3, cy1, -hw + 0.2], [back + cw.lengthM, cy1 + 0.3, hw - 0.2], RS.counterweight),
+  );
+  // The boom foot: two tall plates up to the pin, on the housing, and a tube between them.
   for (const sz of [-1, 1]) {
     const z0 = sz * (b.widthM / 2 + 0.05);
-    const z1 = sz * (b.widthM / 2 + 0.3);
+    const z1 = sz * (b.widthM / 2 + 0.35);
     parts.push(
       box(
-        [b.pivotForwardM - 0.6, c.heightM, Math.min(z0, z1)],
-        [b.pivotForwardM + 0.6, b.pivotHeightM + 0.4, Math.max(z0, z1)],
+        [b.pivotForwardM - 0.8, deck + 0.35, Math.min(z0, z1)],
+        [b.pivotForwardM + 0.8, b.pivotHeightM + 0.45, Math.max(z0, z1)],
+        RS.frame,
+      ),
+    );
+  }
+  parts.push(
+    box(
+      [b.pivotForwardM - 0.5, deck + 0.35, -(b.widthM / 2)],
+      [b.pivotForwardM + 0.5, deck + 0.9, b.widthM / 2],
+      RS.frame,
+    ),
+  );
+  // The lift cylinders' feet on the frame, in front of the cab.
+  for (const sz of [-1, 1]) {
+    const z = sz * CYLINDER_Z_M;
+    parts.push(
+      box(
+        [m.cylinder.forwardM - 0.35, frameTop, z - 0.28],
+        [m.cylinder.forwardM + 0.35, m.cylinder.heightM + 0.25, z + 0.28],
         RS.frame,
       ),
     );
   }
   if (near) {
-    // Fenders over the front tyres, a front plate, the cylinders' feet.
-    for (const sz of [-1, 1]) {
-      const z0 = sz * hw;
-      const z1 = sz * (hw - 2 * w.widthM - 0.05);
-      parts.push(
-        box(
-          [w.frontAxleM - w.frontM / 2 - 0.1, w.frontM + 0.02, Math.min(z0, z1)],
-          [w.frontAxleM + w.frontM / 2 + 0.1, w.frontM + 0.12, Math.max(z0, z1)],
-          RS.bodyDark,
-        ),
-      );
-    }
+    // Cab windows: big front and side panes, the back one, and the door side.
+    const wy0 = cabFloor + cab.heightM * 0.3;
+    const wy1 = top - 0.15;
+    parts.push(box([cx1, wy0 - 0.4, cz0 + 0.1], [cx1 + 0.04, wy1, cz1 - 0.1], RS.window));
+    parts.push(box([cx0 - 0.04, wy0, cz0 + 0.1], [cx0, wy1, cz1 - 0.1], RS.window));
+    parts.push(box([cx0 + 0.15, wy0 - 0.2, cz0 - 0.04], [cx1 - 0.15, wy1, cz0], RS.window));
+    parts.push(box([cx0 + 0.15, wy0, cz1], [cx1 - 0.15, wy1, cz1 + 0.04], RS.window));
+    // A handrail beside the cab door, and the ladder up to it from the walkway.
     parts.push(
-      box(
-        [front - 0.2, c.clearanceM + 0.2, -frame - 0.3],
-        [front, c.heightM, frame + 0.3],
-        RS.frame,
-      ),
+      box([cx0 - 0.05, frameTop + 0.2, cz0 - 0.08], [cx0 + 0.02, top - 0.3, cz0 - 0.02], RS.frame),
     );
-    for (const sz of [-1, 1]) {
-      const z = sz * CYLINDER_Z_M;
-      parts.push(
-        box(
-          [m.cylinder.forwardM - 0.3, c.heightM, z - 0.25],
-          [m.cylinder.forwardM + 0.3, m.cylinder.heightM + 0.25, z + 0.25],
-          RS.frame,
-        ),
-      );
-    }
-    // Cab windows: front, back, the sides, and a roof edge.
-    const wy0 = c.heightM + cab.heightM * 0.3;
-    const wy1 = top - 0.2;
-    parts.push(box([cx1, wy0, cz0 + 0.12], [cx1 + 0.05, wy1, cz1 - 0.12], RS.window));
-    parts.push(box([cx0 - 0.05, wy0, cz0 + 0.12], [cx0, wy1, cz1 - 0.12], RS.window));
-    parts.push(box([cx0 + 0.2, wy0, cz0 - 0.05], [cx1 - 0.2, wy1, cz0], RS.window));
-    parts.push(box([cx0 - 0.1, top, cz0 - 0.1], [cx1 + 0.1, top + 0.08, cz1 + 0.1], RS.frame));
-    // Grille on the hood's side and a step up to the cab.
+    // A grille on the housing's side, the exhaust, a beacon on the cab.
     parts.push(
       box(
-        [back + cw.lengthM + 0.3, c.heightM + 0.2, hw - 0.12],
-        [back + cw.lengthM + 1.6, c.heightM + hood - 0.2, hw - 0.07],
+        [hx0 + 0.3, deck + 0.45, hw - 0.04],
+        [hx1 - 0.3, housingTop - 0.15, hw + 0.01],
         RS.counterweight,
       ),
     );
     parts.push(
-      box(
-        [cx0, c.heightM * 0.45, -hw - 0.05],
-        [cx0 + 0.6, c.heightM * 0.45 + 0.1, -hw + 0.4],
-        RS.frame,
-      ),
+      box([hx0 + 0.4, housingTop, hw - 0.6], [hx0 + 0.6, housingTop + 0.9, hw - 0.4], RS.frame),
     );
+    parts.push(
+      box([cx0 + 0.9, top + 0.12, cz0 + 0.6], [cx0 + 1.2, top + 0.35, cz0 + 0.9], RS.beacon),
+    );
+    // Work lamps on the fenders.
+    for (const sz of [-1, 1]) {
+      const z = sz * (hw - w.widthM);
+      parts.push(
+        box(
+          [fx1 - 0.3, w.frontM + 0.2, z - 0.15],
+          [fx1 - 0.05, w.frontM + 0.42, z + 0.15],
+          RS.lamp,
+        ),
+      );
+    }
   }
   return merge(parts);
 }
 
-/** The outer boom section along +x from its pin (0). */
+/**
+ * The outer boom section along +x from its pin (0): a box with a flat top,
+ * deeper at the foot (where the cylinders push) than at the mouth.
+ */
 function boomOuter(item: ReachStackerItem, near: boolean): THREE.BufferGeometry {
   const b = item.reachStackerModel.boom;
   const d = b.depthM / 2;
   const w = b.widthM / 2;
-  const parts = [box([-0.6, -d, -w], [b.baseLengthM, d, w], RS.body)];
+  const x0 = -0.9;
+  const x1 = b.baseLengthM;
+  const deep = b.depthM * 1.35; // at the foot
+  const s = new Surface(RS.body);
+  const lo0 = d - deep; // bottom at the foot
+  const lo1 = -d; // bottom at the mouth
+  const corners = (z: number): [Vec3, Vec3, Vec3, Vec3] => [
+    [x0, lo0, z],
+    [x1, lo1, z],
+    [x1, d, z],
+    [x0, d, z],
+  ];
+  const [a0, a1, a2, a3] = corners(-w);
+  const [b0, b1, b2, b3] = corners(w);
+  s.quad(a0, a1, a2, a3, [0, 0, -1]);
+  s.quad(b0, b1, b2, b3, [0, 0, 1]);
+  s.quad(a3, a2, b2, b3, [0, 1, 0]); // top
+  s.quad(a0, a1, b1, b0, [0, -1, -0.05]); // bottom, sloping up to the mouth
+  s.quad(a0, a3, b3, b0, [-1, 0, 0]); // the foot's end
+  s.quad(a1, a2, b2, b1, [1, 0, 0]); // the mouth (the inner section covers it)
+  const parts = [s.geometry()];
   if (near) {
-    // The foot's pin, a collar at the mouth where the inner section slides out.
-    parts.push(box([-0.25, -0.25, -w - 0.25], [0.25, 0.25, w + 0.25], RS.head));
+    // The foot's pin, a collar at the mouth, and the cylinders' lugs under the boom.
+    parts.push(box([-0.3, -0.3, -w - 0.3], [0.3, 0.3, w + 0.3], RS.head));
+    parts.push(box([x1 - 0.5, -d - 0.06, -w - 0.06], [x1, d + 0.06, w + 0.06], RS.bodyDark));
+    const at = item.reachStackerModel.cylinder.boomAtM;
+    const under = lo0 + ((lo1 - lo0) * (at - x0)) / (x1 - x0);
     parts.push(
-      box(
-        [b.baseLengthM - 0.5, -d - 0.06, -w - 0.06],
-        [b.baseLengthM, d + 0.06, w + 0.06],
-        RS.bodyDark,
-      ),
+      box([at - 0.4, under - 0.35, -w - 0.05], [at + 0.4, under + 0.05, w + 0.05], RS.frame),
     );
   }
   return merge(parts);
@@ -215,17 +289,27 @@ function cylinders(item: ReachStackerItem, near: boolean): THREE.BufferGeometry 
   return merge(parts);
 }
 
-/** The head: from the tip pin (0) straight down to the rotator, whose bottom is at -dropM. */
+/**
+ * The head: a short yoke from the tip pin (0) down to the rotator, whose
+ * bottom is at -dropM; the spreader hangs right under it, as on a real
+ * reach stacker (no ropes).
+ */
 function head(item: ReachStackerItem, near: boolean): THREE.BufferGeometry {
   const drop = item.reachStackerModel.head.dropM;
   const parts = [
-    box([-0.3, -drop + ROTATOR_M, -0.35], [0.3, 0.2, 0.35], RS.head),
-    box([-0.9, -drop, -0.7], [0.9, -drop + ROTATOR_M, 0.7], RS.head),
+    // The yoke's two plates round the boom tip, and the block under them.
+    box([-0.35, -drop + ROTATOR_M, -0.55], [0.35, -drop + ROTATOR_M + 0.3, 0.55], RS.head),
+    box([-0.3, -drop + ROTATOR_M + 0.3, -0.55], [0.3, 0.25, -0.4], RS.head),
+    box([-0.3, -drop + ROTATOR_M + 0.3, 0.4], [0.3, 0.25, 0.55], RS.head),
+    // The rotator: wide and flat, on top of the spreader.
+    box([-1.1, -drop, -0.8], [1.1, -drop + ROTATOR_M, 0.8], RS.head),
   ];
-  if (near)
+  if (near) {
     parts.push(
-      box([-0.5, -drop + ROTATOR_M, -0.5], [0.5, -drop + ROTATOR_M + 0.15, 0.5], RS.frame),
+      box([-0.6, -drop + ROTATOR_M, -0.6], [0.6, -drop + ROTATOR_M + 0.12, 0.6], RS.frame),
     );
+    parts.push(box([-0.12, -0.12, -0.7], [0.12, 0.12, 0.7], RS.frame)); // the pin
+  }
   return merge(parts);
 }
 

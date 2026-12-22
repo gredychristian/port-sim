@@ -89,7 +89,7 @@ import {
   type ShipView,
   type TruckLoad,
 } from '../../shared/protocol';
-import { reachable, targetNode } from '../../shared/roadGraph';
+import { reachable, serviceNodes } from '../../shared/roadGraph';
 import type {
   Container,
   ContainerSize,
@@ -118,6 +118,8 @@ import { EXTERNAL_TRUCK_ID, equipmentItem } from '../equipment';
 import { goodGates } from '../nav/roadGraph';
 import { moveToward, unitSpeedMs } from '../offRoad';
 import { driveToQuayStop, leaveQuay } from '../quayTraffic';
+import { TRUCK_LENGTH_M } from '../quays';
+import { poolAt, poolSpotOf, slotsOf, usablePools } from '../truckPools';
 import {
   alongOf,
   canClaim,
@@ -292,8 +294,9 @@ function laneArrive(
   return true;
 }
 
+/** Where vehicles come to a place (a yard block: its one-way entry, shared/roadGraph.ts). */
 function nodeOf(w: World, s: Structure | undefined): number | null {
-  return s ? targetNode(w.roadGraph, s, rules.road.joinToleranceM) : null;
+  return s ? serviceNodes(w.roadGraph, s, rules.road.joinToleranceM).arrive : null;
 }
 
 /** The gate a cargo owner's truck drives through: the usable gate nearest to it. */
@@ -865,6 +868,7 @@ export function jobs(w: World): void {
   const plans: QuayPlans = new Map(); // the crane zones, worked out when first needed
   if (!stopped) startHatchMoves(w, plans); // a cover may need closing with no container left
   freeTrucksOffQuays(w);
+  sendTrucksHome(w);
   if (w.jobs.length === 0) return;
   dropExports(w);
   if (!stopped) {
@@ -1085,6 +1089,64 @@ function freeTrucksOffQuays(w: World): void {
     if (u.post?.at !== 'pool') continue;
     if (!w.quayTrips.has(u.id) && !w.structures.some((s) => s.type === 'quay')) continue;
     leaveQuay(w, u, SIM_DT);
+  }
+}
+
+/**
+ * Idle terminal trucks drive home (GDD 3.5.1): to a free slot of the
+ * nearest truck pool, by road to its node and then off the road to the
+ * slot, where they stand facing the way out until a job calls them. A truck
+ * keeps the slot it is on its way to (Unit.parkAt). Without a usable pool
+ * they wait where their last job ended, as before.
+ */
+function sendTrucksHome(w: World): void {
+  if (w.traffic.graph !== w.roadGraph) return; // the vehicles are mapped onto the new roads first
+  const pools = usablePools(w);
+  if (pools.length === 0) return;
+  const vehicles = new Map(w.vehicles.map((v) => [v.id, v]));
+  const trucks = w.units.filter(
+    (u) =>
+      isTerminalTruck(u) &&
+      u.post?.at === 'pool' &&
+      u.state === 'idle' &&
+      u.truckJobs === undefined &&
+      !w.quayTrips.has(u.id), // still driving off a quay (freeTrucksOffQuays)
+  );
+  if (trucks.length === 0) return;
+  // The spots taken in the pools: trucks parked there or on their way to one.
+  const taken: Vec2[] = [];
+  for (const u of w.units) {
+    if (!isTerminalTruck(u)) continue;
+    const spot = poolSpotOf(w, u, vehicles.has(u.id));
+    if (spot) taken.push(spot);
+  }
+  const free = (p: Vec2) => taken.every((t) => dist(t, p) > TRUCK_LENGTH_M / 2);
+  const slots = new Map(pools.map((pool) => [pool.id, slotsOf(pool)]));
+  for (const u of trucks) {
+    const onRoad = vehicles.has(u.id);
+    let pool = u.parkAt ? poolAt(w, u.parkAt) : undefined;
+    let slot = pool ? slots.get(pool.id)?.find((s) => dist(s.pos, u.parkAt!) < 0.01) : undefined;
+    if (!pool || !slot) {
+      if (!onRoad && poolAt(w, u.pos)) continue; // parked at home
+      pool = undefined;
+      slot = undefined;
+      let best = Infinity;
+      for (const p of pools) {
+        const d = dist(p.center, u.pos);
+        if (d >= best) continue;
+        const s = slots.get(p.id)!.find((x) => free(x.pos));
+        if (s) {
+          pool = p;
+          slot = s;
+          best = d;
+        }
+      }
+      if (!pool || !slot) continue; // every pool is full: it waits where it is
+      taken.push(slot.pos);
+    }
+    const node = nodeOf(w, pool);
+    if (node === null) continue;
+    laneArrive(w, vehicles, u, node, slot.pos, slot.heading);
   }
 }
 

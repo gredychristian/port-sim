@@ -102,6 +102,9 @@ export type CommandResult =
 export type SimEvent =
   | { type: 'shipArrivedAnchorage'; shipId: number }
   | { type: 'shipLeftAngry'; shipId: number }
+  // rules.json ships.waitWarnH before an anchored ship (no tugboat coming) goes over its
+  // contract's SLA wait ('sla': the late penalty starts) or leaves for another port ('leave').
+  | { type: 'shipWaitWarning'; shipId: number; kind: 'sla' | 'leave'; inS: number }
   | { type: 'shipBerthed'; shipId: number }
   | { type: 'equipmentDelivered'; unitId: number }
   | { type: 'breakdown'; unitId: number }

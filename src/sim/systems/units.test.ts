@@ -105,7 +105,7 @@ describe('posting equipment', () => {
     const [lonely] = build(w, { ...YARD, center: { x: 1000, z: -1700 } });
     const rs = unit(w, 'reach-stacker-45', GATE.center);
     expect(reasonOf(w, rs.id, { at: 'yard', blockId: lonely! })).toBe(
-      'Belum ada jalan ke container yard ini.',
+      'Belum ada jalan satu arah yang masuk ke container yard ini.',
     );
     expect(rs.post).toBeUndefined();
     expect(rs.state).toBe('idle');

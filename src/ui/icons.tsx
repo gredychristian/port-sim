@@ -31,6 +31,7 @@ export type IconName =
   | 'grid'
   | 'road'
   | 'gate'
+  | 'parking'
   | 'box'
   | 'download'
   | 'upload';
@@ -79,6 +80,7 @@ const PATHS: Record<IconName, string[]> = {
   grid: ['M4 4h16v16H4z', 'M4 12h16', 'M12 4v16'],
   road: ['M8 3L5 21', 'M16 3l3 18', 'M12 4v3', 'M12 11v3', 'M12 18v2'],
   gate: ['M3 21V5', 'M21 21V5', 'M3 9h18', 'M7 9V5', 'M3 5h4'],
+  parking: ['M4 4h16v16H4z', 'M10 17V7h3a3 3 0 0 1 0 6h-3'],
   box: ['M4 6h16v13H4z', 'M4 10h16'],
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M4 19h16'],
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M4 19h16'],

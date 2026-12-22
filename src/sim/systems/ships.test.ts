@@ -9,6 +9,7 @@ import { seaOf } from '../sea';
 import { createWorld, type World } from '../world';
 import { MAX_ANCHOR_WAIT_S, anchorSpots, freeAnchorSpot, shipViews, spawnShip } from './ships';
 import { shipWork } from './jobs';
+import { acceptContract, makeOffer } from './contracts';
 
 // Open sea with land in the south-west corner (COAST_MAP). The sea grid
 // (sim/sea.ts) picks the anchorage near the map center and the entry on
@@ -184,6 +185,27 @@ describe('ships', () => {
     expect(ship.anchorSpot).toBeUndefined();
     expect(eventsOf(w, 'shipLeftAngry')).toEqual([{ type: 'shipLeftAngry', shipId: ship.id }]);
     expect(shipViews(w, shipWork(w))[0]!.leaveAt).toBeNull();
+  });
+
+  it('warns waitWarnH before the SLA wait runs out and before it leaves, once each', () => {
+    const w = seaWorld();
+    w.contracts.nextOfferAt = Number.MAX_SAFE_INTEGER; // no more offers
+    const offer = makeOffer(w, 10);
+    expect(acceptContract(w, offer.id).ok).toBe(true);
+    const contract = w.contracts.active[0]!;
+    runUntil(w, () => w.ships[0]?.state === 'anchored', 100_000);
+    const ship = w.ships[0]!;
+    expect(ship.id).toBe(contract.shipId);
+    const since = ship.anchoredSince!;
+    const warnS = rules.ships.waitWarnH * 3600;
+    w.events = [];
+    runUntil(w, () => w.gameTime >= since + MAX_ANCHOR_WAIT_S, 200_000);
+    const warnings = eventsOf(w, 'shipWaitWarning');
+    expect(warnings).toEqual([
+      { type: 'shipWaitWarning', shipId: ship.id, kind: 'sla', inS: warnS },
+      { type: 'shipWaitWarning', shipId: ship.id, kind: 'leave', inS: warnS },
+    ]);
+    expect(contract.sla.maxWaitS).toBeGreaterThan(warnS);
   });
 
   it('sails back out to the map edge and leaves the game', () => {

@@ -217,6 +217,35 @@ function leaveAngry(w: World, ship: Ship): void {
   w.events.push({ type: 'shipLeftAngry', shipId: ship.id });
 }
 
+const WAIT_WARN_S = rules.ships.waitWarnH * SECONDS_PER_HOUR;
+
+/**
+ * An anchored ship no tugboat is coming for, WAIT_WARN_S before its
+ * contract's SLA wait runs out (the late penalty starts) and before it
+ * leaves for another port: a shipWaitWarning, once each (at that second).
+ */
+function warnWaiting(w: World, ship: Ship): void {
+  if (ship.tugId !== undefined || ship.cargo || ship.anchoredSince === undefined) return;
+  const waited = w.gameTime - ship.anchoredSince;
+  const sla = w.contracts.active.find((c) => c.shipId === ship.id)?.sla.maxWaitS;
+  if (sla !== undefined && sla > WAIT_WARN_S && waited === sla - WAIT_WARN_S) {
+    w.events.push({
+      type: 'shipWaitWarning',
+      shipId: ship.id,
+      kind: 'sla',
+      inS: WAIT_WARN_S,
+    });
+  }
+  if (waited === MAX_ANCHOR_WAIT_S - WAIT_WARN_S) {
+    w.events.push({
+      type: 'shipWaitWarning',
+      shipId: ship.id,
+      kind: 'leave',
+      inS: WAIT_WARN_S,
+    });
+  }
+}
+
 /** One step of the ship system. */
 export function ships(w: World, dt: number): void {
   let gone = false;
@@ -243,6 +272,7 @@ export function ships(w: World, dt: number): void {
         ) {
           leaveAngry(w, ship);
         }
+        warnWaiting(w, ship);
         break;
       case 'departing':
         // Still towed out (systems/tugs.ts), or a carrier still leaving its berth (deliveries.ts).

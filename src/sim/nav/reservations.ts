@@ -11,7 +11,9 @@
 // - at a node with exactly two neighbours (a joint in a straight road):
 //   two vehicles driving straight through in opposite directions, because
 //   they keep to their own lanes. Two in the same direction never: the
-//   second one waits behind the first.
+//   second one waits behind the first. Except side by side in the two
+//   lanes of a four-lane road (Movement.lane), where both lanes go on
+//   apart through the node.
 //
 // No deadlock: the vehicle side (systems/vehicles.ts) asks for all the
 // nodes up to the first edge with room for the whole vehicle behind the
@@ -23,12 +25,15 @@ export interface Movement {
   node: number;
   from: number;
   to: number;
+  /** Straight on in this lane of a four-lane road, where the two lanes stay apart through the node. */
+  lane?: 0 | 1;
 }
 
 interface Holder {
   vehicle: number;
   from: number;
   to: number;
+  lane?: 0 | 1;
 }
 
 export class Reservations {
@@ -50,7 +55,11 @@ export class Reservations {
     for (const m of moves) {
       const holders = this.held.get(m.node) ?? [];
       if (!holders.some((h) => h.vehicle === vehicle)) {
-        holders.push({ vehicle, from: m.from, to: m.to });
+        holders.push(
+          m.lane === undefined
+            ? { vehicle, from: m.from, to: m.to }
+            : { vehicle, from: m.from, to: m.to, lane: m.lane },
+        );
       }
       this.held.set(m.node, holders);
     }
@@ -79,8 +88,10 @@ export class Reservations {
     for (const node of [...this.held.keys()]) this.release(vehicle, node);
   }
 
-  private compatible(node: number, a: Holder, b: { from: number; to: number }): boolean {
+  private compatible(node: number, a: Holder, b: Movement): boolean {
     const straight = (h: { from: number; to: number }) => h.from !== h.to;
-    return this.isJoint(node) && straight(a) && straight(b) && a.from !== b.from;
+    const apart =
+      a.from !== b.from || (a.lane !== undefined && b.lane !== undefined && a.lane !== b.lane);
+    return this.isJoint(node) && straight(a) && straight(b) && apart;
   }
 }

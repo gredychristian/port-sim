@@ -37,6 +37,12 @@ export const QUAY_LANES: QuayLanes = quayLanes(rules.quay, {
 /** The widest terminal truck, meters across (the truck lanes are made for it). */
 export const TRUCK_WIDTH_M = widestOf('terminalTruck');
 
+/** The longest terminal truck, meters (a truck pool slot is this long). */
+export const TRUCK_LENGTH_M = Math.max(
+  0,
+  ...EQUIPMENT.filter((i) => i.kind === 'terminalTruck').map((i) => i.footprint.lengthM),
+);
+
 export type Quay = Structure & QuayShape;
 
 /** The lanes of a quay (squeezed onto an old quay narrower than them). */

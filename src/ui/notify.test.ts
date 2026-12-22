@@ -16,6 +16,7 @@ const look: NoticeLookup = {
 const EXAMPLES: { [K in SimEvent['type']]: Extract<SimEvent, { type: K }> } = {
   shipArrivedAnchorage: { type: 'shipArrivedAnchorage', shipId: 5 },
   shipLeftAngry: { type: 'shipLeftAngry', shipId: 5 },
+  shipWaitWarning: { type: 'shipWaitWarning', shipId: 5, kind: 'sla', inS: 7200 },
   shipBerthed: { type: 'shipBerthed', shipId: 5 },
   equipmentDelivered: { type: 'equipmentDelivered', unitId: 9 },
   breakdown: { type: 'breakdown', unitId: 9 },

@@ -46,7 +46,11 @@ export interface Renderer {
 export function createRenderer(container: HTMLElement): Renderer {
   // logarithmicDepthBuffer: the view goes from 20 m to over 10 km, which
   // is too much range for a normal depth buffer (far surfaces would flicker).
-  const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    logarithmicDepthBuffer: true,
+    stencil: true, // the sea's hole under each hull (waterCut.ts)
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   container.appendChild(renderer.domElement);
 

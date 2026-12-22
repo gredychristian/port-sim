@@ -324,6 +324,7 @@ export function roadFromPoints(
   widthM: number,
   oneWay: boolean,
   bend?: Vec2,
+  lanes: 1 | 2 = 1, // 2: four lanes, two each way (two-way roads only)
 ): RoadShape | null {
   const lengthM = Math.hypot(b.x - a.x, b.z - a.z);
   if (lengthM < MIN_SIDE_M) return null;
@@ -336,6 +337,7 @@ export function roadFromPoints(
     oneWay,
   };
   if (bend && distanceFromLine(bend, a, b) >= STRAIGHT_BEND_M) road.bend = { x: bend.x, z: bend.z };
+  if (lanes === 2 && !oneWay) road.lanes = 2;
   return road;
 }
 

@@ -28,6 +28,7 @@ import {
 } from '../../shared/terrain/heightmap';
 import type { GameMap, MapRoad } from '../../shared/types';
 import { DESIGN, MAP_ROAD, SEA, TERRAIN } from '../palette';
+import { cutBySeaMarks } from '../waterCut';
 
 /** Height of flattened ground (where structures stand) above the sea surface, in meters. */
 export const LAND_HEIGHT_M = GROUND_M;
@@ -70,6 +71,7 @@ export function createTerrain(): TerrainLayer {
 
   const groundMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const seaMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  cutBySeaMarks(seaMat); // no sea inside a hull (render/waterCut.ts)
   const roadMat = new THREE.MeshLambertMaterial({ color: MAP_ROAD });
   const contourMat = new THREE.LineBasicMaterial({ color: DESIGN.contour });
   const coastMat = new THREE.LineBasicMaterial({ color: DESIGN.coast });
@@ -84,7 +86,9 @@ export function createTerrain(): TerrainLayer {
   // Shown until a map arrives: plain sea.
   const emptyGeo = new THREE.PlaneGeometry(MAP_SIZE_M, MAP_SIZE_M);
   emptyGeo.rotateX(-Math.PI / 2);
-  const emptySea = new THREE.Mesh(emptyGeo, new THREE.MeshLambertMaterial({ color: SEA.deep }));
+  const emptySeaMat = new THREE.MeshLambertMaterial({ color: SEA.deep });
+  cutBySeaMarks(emptySeaMat);
+  const emptySea = new THREE.Mesh(emptyGeo, emptySeaMat);
   emptySea.position.set(
     (MAP_BOUNDS.minX + MAP_BOUNDS.maxX) / 2,
     0,

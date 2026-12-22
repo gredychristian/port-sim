@@ -5,6 +5,8 @@ import {
   linkOf,
   pathProblems,
   reachable,
+  serviceNodes,
+  targetNode,
   type RoadLink,
 } from './roadGraph';
 import { COAST_MAP } from './testing/coastMap';
@@ -23,6 +25,7 @@ import type {
 const ROAD_RULES: RoadRules = {
   minWidthM: 4,
   maxWidthM: 30,
+  fourLaneMinWidthM: 14,
   joinToleranceM: 1,
   minLengthM: 10,
   minCurveRadiusM: 12,
@@ -200,6 +203,18 @@ describe('path problems', () => {
     use: 'import',
   };
 
+  /** One-way loop serving a block beside the road at z = -1000: in west, along its far side, out east. */
+  function loop(block: YardBlockShape): RoadShape[] {
+    const far = block.center.z - block.widthM / 2 - 5;
+    const ax = block.center.x - block.lengthM / 2 - 20;
+    const bx = block.center.x + block.lengthM / 2 + 20;
+    return [
+      road(ax, -1000, ax, far, 10, true),
+      road(ax, far, bx, far, 10, true),
+      road(bx, far, bx, -1000, 10, true),
+    ];
+  }
+
   function problems(shapes: StructureShape[], m: GameMap | null = map) {
     const graph = buildRoadNetwork(shapes, m, ROAD_RULES);
     const targets = shapes.map((shape, tag) => ({ tag, shape }));
@@ -210,7 +225,33 @@ describe('path problems', () => {
   }
 
   it('gate on the city road, road from the gate to the block: all fine', () => {
-    expect(problems([gate, access, yard])).toEqual([]);
+    expect(problems([gate, access, yard, ...loop(yard)])).toEqual([]);
+  });
+
+  it('a yard block needs a one-way road in and one out: a two-way road does not serve it', () => {
+    expect(problems([gate, access, yard])).toEqual([[2, 'noYardIn']]);
+    // A one-way spur into the block's west end only: trucks get in, but not out.
+    const north = yard.center.z - yard.widthM / 2; // its far edge
+    const spurIn = road(200, -1000, 200, north - 5, 10, true);
+    const along = road(200, north - 5, 330, north - 5, 10, true); // ends at the block
+    expect(problems([gate, access, yard, spurIn, along])).toEqual([[2, 'noYardOut']]);
+    // And a one-way road out from there back to the access road: fine.
+    const out = road(330, north - 5, 460, north - 5, 10, true);
+    const spurOut = road(460, north - 5, 460, -1000, 10, true);
+    expect(problems([gate, access, yard, spurIn, along, out, spurOut])).toEqual([]);
+  });
+
+  it('serviceNodes: a yard block comes in and goes out by its one-way roads, a gate both by its node', () => {
+    const shapes = [gate, access, yard, ...loop(yard)];
+    const graph = buildRoadNetwork(shapes, map, ROAD_RULES);
+    const s = serviceNodes(graph, yard, TOL);
+    expect(s.arrive).not.toBeNull();
+    expect(s.leave).toBe(s.arrive); // one road along the block: in and out at the same node
+    const p = graph.nodes[s.arrive!]!.pos;
+    expect(p.z).toBeCloseTo(yard.center.z - yard.widthM / 2 - 5, 6); // on the loop, not the access road
+    const g = serviceNodes(graph, gate, TOL);
+    expect(g.arrive).toBe(targetNode(graph, gate, TOL));
+    expect(g.leave).toBe(g.arrive);
   });
 
   it('a block no road touches', () => {
@@ -220,7 +261,7 @@ describe('path problems', () => {
   });
 
   it('a block on a road without a gate', () => {
-    expect(problems([access, yard])).toEqual([[1, 'noGate']]);
+    expect(problems([access, yard, ...loop(yard)])).toEqual([[1, 'noGate']]);
   });
 
   it('a one-way road toward the gate: trucks can leave the block but never reach it', () => {
@@ -232,7 +273,7 @@ describe('path problems', () => {
     const far = { ...gate, center: { x: 1500, z: -1000 } };
     const farAccess = road(1515, -1000, 1900, -1000);
     const farYard = { ...yard, center: { x: 1700, z: -1025 } };
-    expect(problems([far, farAccess, farYard])).toEqual([
+    expect(problems([far, farAccess, farYard, ...loop(farYard)])).toEqual([
       [0, 'noCity'],
       [2, 'noGate'],
     ]);

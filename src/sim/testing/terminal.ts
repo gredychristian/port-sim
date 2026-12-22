@@ -5,8 +5,11 @@
 // (sim/sea.ts), which also picks the anchorage.
 // Terminal: a road from the city road to a gate, a main road from the gate
 // east to a quay on the coast (front facing east), and a container yard
-// south of the main road (import). exportTerminal adds an export yard north
-// of the main road.
+// beside the main road (import). exportTerminal adds an export yard on the
+// other side. A container yard is served only by one-way roads (GDD
+// 4.3.3): each yard gets a one-way loop off the main road (yardLoop), in
+// at its west end, along its far side, out at its east end.
+import { angleToDir } from '../../shared/geometry';
 import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
 import type {
@@ -54,6 +57,47 @@ export function road(ax: number, az: number, bx: number, bz: number): RoadShape 
     oneWay: false,
   };
 }
+
+/** A one-way road, driven only from (ax, az) to (bx, bz). */
+export function oneWayRoad(ax: number, az: number, bx: number, bz: number): RoadShape {
+  return { ...road(ax, az, bx, bz), oneWay: true };
+}
+
+/**
+ * The one-way loop that serves a yard block (any rotation) beside a road
+ * whose middle line lies `roadAcrossM` from the block's middle, across it
+ * (+ = to the left of its length direction): off that road endGapM past
+ * one end of the block, along the block's far side (touching it), and back
+ * onto the road past the other end.
+ */
+export function oneWayLoop(block: YardBlockShape, roadAcrossM: number, endGapM = 40): RoadShape[] {
+  const d = angleToDir(block.rotation);
+  const n = { x: d.z, z: -d.x }; // across, to the left of d seen from above
+  const far = -Math.sign(roadAcrossM) * (block.widthM / 2 + 5); // a 10 m road along the far side
+  const half = block.lengthM / 2 + endGapM;
+  const p = (along: number, across: number) => ({
+    x: block.center.x + d.x * along + n.x * across,
+    z: block.center.z + d.z * along + n.z * across,
+  });
+  const a0 = p(-half, roadAcrossM);
+  const a1 = p(-half, far);
+  const b1 = p(half, far);
+  const b0 = p(half, roadAcrossM);
+  return [
+    oneWayRoad(a0.x, a0.z, a1.x, a1.z),
+    oneWayRoad(a1.x, a1.z, b1.x, b1.z),
+    oneWayRoad(b1.x, b1.z, b0.x, b0.z),
+  ];
+}
+
+/** The one-way loop of a yard block (rotation 0) beside the main road at z = mainZ (oneWayLoop). */
+export function yardLoop(block: YardBlockShape, mainZ: number, endGapM = 40): RoadShape[] {
+  const n = { x: 0, z: -angleToDir(block.rotation).x };
+  return oneWayLoop(block, (mainZ - block.center.z) * n.z, endGapM);
+}
+
+/** The main road's middle line (z). */
+export const MAIN_ROAD_Z = -1000;
 
 export const GATE: GateShape = {
   type: 'gate',
@@ -134,6 +178,7 @@ export function terminal(): Terminal {
     road(215, -1000, 1985, -1000),
     QUAY,
     YARD,
+    ...yardLoop(YARD, MAIN_ROAD_Z),
   );
   if (w.pathWarnings.length > 0)
     throw new Error(`path warnings: ${JSON.stringify(w.pathWarnings)}`);
@@ -196,7 +241,7 @@ export function exportTerminal(
   trucks = 2,
 ): ReturnType<typeof equippedTerminal> & { exportYardId: number; exportStacker: Unit } {
   const t = equippedTerminal(trucks);
-  const [exportYardId] = build(t.w, EXPORT_YARD);
+  const [exportYardId] = build(t.w, EXPORT_YARD, ...yardLoop(EXPORT_YARD, MAIN_ROAD_Z));
   if (t.w.pathWarnings.length > 0) {
     throw new Error(`path warnings: ${JSON.stringify(t.w.pathWarnings)}`);
   }

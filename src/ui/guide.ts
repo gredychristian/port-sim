@@ -52,7 +52,7 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     {
       id: 'roads',
       title: 'Sambungkan jalan dan gate',
-      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate, dan dari gate ke dermaga dan tiap container yard. Tempat yang belum tersambung diberi tanda segitiga.',
+      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate dan dari gate ke dermaga. Tiap container yard butuh jalan satu arah: satu masuk ke CY dan satu keluar (atau satu jalan satu arah di sepanjang sisinya). Tempat yang belum tersambung diberi tanda segitiga.',
       done: built('gate') && built('road') && s.pathWarnings.length === 0,
     },
     {
@@ -64,7 +64,7 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     {
       id: 'assign',
       title: 'Tugaskan alat',
-      hint: 'Setelah alat tiba, klik alat itu (atau barisnya di layar Alat): HMC ke dermaga, alat yard ke container yard, truk ke pool. Tugboat menunggu di pangkalan.',
+      hint: 'Setelah alat tiba, klik alat itu (atau barisnya di layar Alat): HMC ke dermaga, alat yard ke container yard, truk ke pool. Bangun Pool truk (mode desain, Darat) agar truk yang menganggur pulang dan parkir rapi. Tugboat menunggu di pangkalan.',
       done:
         posted(['hmc'], 'quay') && posted(YARD_KINDS, 'yard') && posted(['terminalTruck'], 'pool'),
     },

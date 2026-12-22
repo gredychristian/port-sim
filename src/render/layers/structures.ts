@@ -58,6 +58,7 @@ import { yardLayout } from '../../shared/yard';
 import { chooseLod, distanceToBox, type Box3Like, type Lod } from '../lod';
 import { modelMaterial } from '../models/build';
 import { buildGateModel } from '../models/gate';
+import { buildTruckPoolModel } from '../models/truckPool';
 import { buildQuayModel, buildTrestleModel } from '../models/quay';
 import { buildRoadModel, ribbonGeometry } from '../models/road';
 import {
@@ -92,7 +93,9 @@ const ROAD_SLAB_M = LEVELS.roadSlabM;
 const ROAD_DASH_M = 3; // center line: 3 m dash, 6 m gap
 const ROAD_DASH_GAP_M = 6;
 const ROAD_ARROW_SPACING_M = 25; // one-way arrows
-const JUNCTION_MARGIN_M = 1; // markings stop this far past a junction's edge
+const JUNCTION_MARGIN_M = 1;
+const ROAD_MIDDLE_GAP_M = 0.25; // the double line of a four-lane road: each line this far from the middle
+const ROAD_MIDDLE_PIECE_M = 2; // drawn in pieces this long, to leave out the junctions // markings stop this far past a junction's edge
 const GATE_ROOF_BOTTOM_M = LAND_HEIGHT_M + 6.5; // room for a truck with a high-cube container
 const GATE_ROOF_M = 0.8;
 const GATE_POST_M = 0.6;
@@ -111,6 +114,7 @@ const COLORS: Record<StructureShape['type'], number> = {
   yardBlock: STRUCTURE.yardBlock,
   road: STRUCTURE.road,
   gate: STRUCTURE.gate,
+  truckPool: STRUCTURE.truckPool,
 };
 const ROAD_MARK_COLOR = STRUCTURE.roadMark;
 /** Edge of a yard block, by its use. */
@@ -142,6 +146,8 @@ export function structureTopY(shape: StructureShape): number {
       return ROAD_TOP_M;
     case 'gate':
       return GATE_ROOF_BOTTOM_M + GATE_ROOF_M;
+    case 'truckPool':
+      return YARD_TOP_M;
   }
 }
 
@@ -434,6 +440,12 @@ function detailedModel(
       return { model: buildRoadModel(s, junctions, spec, LEVELS), local: false };
     case 'gate':
       return { model: buildGateModel(s, spec, LEVELS), local: true };
+    case 'truckPool':
+      if (!rules) return null;
+      return {
+        model: buildTruckPoolModel(s, rules.truckPool, rules.truckLengthM, LEVELS),
+        local: true,
+      };
   }
 }
 
@@ -512,6 +524,12 @@ function structureGeometry(s: StructureShape): THREE.BufferGeometry {
       );
     case 'gate':
       return gateGeometry(s);
+    case 'truckPool':
+      return placed(
+        new THREE.BoxGeometry(s.lengthM, YARD_SLAB_M, s.widthM),
+        s,
+        YARD_TOP_M - YARD_SLAB_M,
+      );
   }
 }
 
@@ -603,7 +621,8 @@ export function createRoadMarkMaterial(): THREE.LineBasicMaterial {
 
 /**
  * White lines painted on a road at height y, along its curve: a dashed
- * center line on a two-way road, arrows pointing from end A to end B on a
+ * center line on a two-way road (a double line and lane dashes on a
+ * four-lane road), arrows pointing from end A to end B on a
  * one-way road. No marking inside a junction (shared/roadGraph.ts
  * junctionsOf): the junction area stays plain.
  */
@@ -643,11 +662,26 @@ export function roadMarkings(
       pts.push(...at(tip, 0), ...at(tail, 0));
     }
   } else {
+    // Four lanes: a double line in the middle (in pieces, none in a
+    // junction) and dashes between the lanes of each side.
+    const four = s.lanes === 2;
     const period = ROAD_DASH_M + ROAD_DASH_GAP_M;
-    for (let t = ROAD_DASH_GAP_M / 2; t < length; t += period) {
-      const end = Math.min(t + ROAD_DASH_M, length);
-      if (!clear(t, (t + end) / 2, end)) continue;
-      pts.push(...at(t, 0), ...at(end, 0));
+    for (const u of four ? [-s.widthM / 4, s.widthM / 4] : [0]) {
+      for (let t = ROAD_DASH_GAP_M / 2; t < length; t += period) {
+        const end = Math.min(t + ROAD_DASH_M, length);
+        if (!clear(t, (t + end) / 2, end)) continue;
+        pts.push(...at(t, u), ...at(end, u));
+      }
+    }
+    if (four) {
+      const pieces = Math.max(1, Math.ceil(length / ROAD_MIDDLE_PIECE_M));
+      const step = length / pieces;
+      for (let i = 0; i < pieces; i++) {
+        if (!clear(i * step, (i + 0.5) * step, (i + 1) * step)) continue;
+        for (const u of [-ROAD_MIDDLE_GAP_M, ROAD_MIDDLE_GAP_M]) {
+          pts.push(...at(i * step, u), ...at((i + 1) * step, u));
+        }
+      }
     }
   }
   const geo = new THREE.BufferGeometry();

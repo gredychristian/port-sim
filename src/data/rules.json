@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 31,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -9,11 +9,13 @@
   "road": {
     "minWidthM": 4,
     "maxWidthM": 30,
+    "fourLaneMinWidthM": 14,
     "joinToleranceM": 1,
     "minCurveRadiusM": 12,
     "minLengthM": 10
   },
   "gate": { "lengthM": 30, "widthM": 36 },
+  "truckPool": { "laneM": 5, "gapM": 2, "edgeM": 1 },
   "traffic": {
     "safeGapM": 4,
     "minJunctionM": 3,
@@ -25,6 +27,7 @@
   },
   "ships": {
     "maxAnchorWaitH": 24,
+    "waitWarnH": 2,
     "anchorSpacingM": 400,
     "berthGapM": 2,
     "approachOffsetM": 400

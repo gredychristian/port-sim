@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "startingMoney": 1000000000000,
   "buildCost": {
     "testBoxPerM2": 1000000,
@@ -8,6 +8,7 @@
     "yardPerM2": 1500000,
     "roadPerM2": 800000,
     "gatePerM2": 12000000,
+    "truckPoolPerM2": 900000,
     "resizeRefundShare": 0.5
   },
   "equipment": {

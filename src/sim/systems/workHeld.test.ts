@@ -20,6 +20,8 @@ import {
   runTo,
   runUntil,
   setWeather,
+  yardLoop,
+  MAIN_ROAD_Z,
 } from '../testing/terminal';
 import { unitTask } from '../unitTask';
 import type { World } from '../world';
@@ -70,7 +72,11 @@ describe('why the work of a berthed ship waits (workHeld)', () => {
   it('a truck waiting in a block whose yard machines are down', () => {
     const { w, stacker, yardId } = equippedTerminal(1);
     // A second import block, so the yard as a whole still works.
-    const [otherId] = build(w, { ...EXPORT_YARD, use: 'import' });
+    const [otherId] = build(
+      w,
+      { ...EXPORT_YARD, use: 'import' },
+      ...yardLoop(EXPORT_YARD, MAIN_ROAD_Z),
+    );
     const other = addUnit(w, 'reach-stacker-45', EXPORT_YARD.center, {
       at: 'yard',
       blockId: otherId!,

@@ -27,6 +27,16 @@ const CITY: MapRoad[] = [
 const eastRoad = roadFromPoints({ x: 0, z: 0 }, { x: 100, z: 0 }, 10, false)!;
 
 describe('roadFromPoints', () => {
+  it('makes a four-lane road only when two-way', () => {
+    expect(roadFromPoints({ x: 0, z: 0 }, { x: 100, z: 0 }, 16, false, undefined, 2)?.lanes).toBe(
+      2,
+    );
+    expect(roadFromPoints({ x: 0, z: 0 }, { x: 100, z: 0 }, 16, true, undefined, 2)?.lanes).toBe(
+      undefined,
+    );
+    expect(roadFromPoints({ x: 0, z: 0 }, { x: 100, z: 0 }, 16, false)?.lanes).toBe(undefined);
+  });
+
   it('runs from A to B: rotation points from A to B, the center is in the middle', () => {
     const r = roadFromPoints({ x: 10, z: 0 }, { x: 10, z: -50 }, 8, true);
     expect(r).toMatchObject({

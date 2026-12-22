@@ -30,6 +30,7 @@ import {
 } from './reachStacker';
 import { buildRtgModel, hasRtgModel, poseRtg } from './rtg';
 import { buildGateModel } from './gate';
+import { buildTruckPoolModel } from './truckPool';
 import { buildQuayModel, buildTrestleModel } from './quay';
 import { buildRoadModel } from './road';
 import { buildDetailModels, type StructureModel } from './structureDetails';
@@ -48,6 +49,8 @@ export interface ModelSpecs {
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' truck model
   yard: YardRules; // rules.json: where the truck stands in a block (an RTG's span)
   gate: RulesData['gate']; // rules.json: the gate's fixed size
+  truckPool: RulesData['truckPool']; // rules.json: the pool's lanes and slots
+  truckLengthM: number; // the longest terminal truck: a pool slot's length
   structureModels: StructureModelsData; // structure-models.json: details of the structures
 }
 
@@ -323,6 +326,12 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       details,
     ),
     structureEntry(
+      'Pool truk 60 × 25 m',
+      buildTruckPoolModel({ lengthM: 60, widthM: 25 }, specs.truckPool, specs.truckLengthM, lv),
+      { length: 60, width: 25 },
+      details,
+    ),
+    structureEntry(
       'Jalan dua arah 60 × 10 m',
       buildRoadModel(
         {
@@ -338,6 +347,25 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
         lv,
       ),
       { length: 60, width: 10 },
+      details,
+    ),
+    structureEntry(
+      'Jalan 4 lajur 60 × 16 m',
+      buildRoadModel(
+        {
+          type: 'road',
+          center: { x: 0, z: 0 },
+          rotation: 0,
+          lengthM: 60,
+          widthM: 16,
+          oneWay: false,
+          lanes: 2,
+        },
+        [],
+        sm,
+        lv,
+      ),
+      { length: 60, width: 16 },
       details,
     ),
     structureEntry(

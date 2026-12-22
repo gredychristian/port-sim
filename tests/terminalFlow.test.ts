@@ -23,6 +23,8 @@ import {
   road,
   seaWorld,
   setWeather,
+  yardLoop,
+  MAIN_ROAD_Z,
 } from '../src/sim/testing/terminal';
 import { roomIn } from '../src/sim/systems/yard';
 import { workSpot } from '../src/sim/yardWork';
@@ -67,6 +69,8 @@ function busyTerminal(
     LONG_QUAY,
     YARD,
     exportYard,
+    ...yardLoop(YARD, MAIN_ROAD_Z),
+    ...yardLoop(exportYard, MAIN_ROAD_Z),
   );
   expect(w.pathWarnings).toEqual([]);
   const quay = quayOf(w, quayId)!;

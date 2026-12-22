@@ -42,11 +42,29 @@ interface HullPoint {
   hw: number;
 }
 
+/** Room between the foremost hold (its coaming) and the hull where the bow starts, m. */
+const HOLD_CLEAR_M = 1;
+
+/**
+ * Where the bow may start narrowing at the hold heights: just forward of
+ * the foremost hold, so the holds (walls, cell guides, coaming) stay
+ * inside the full-width hull.
+ */
+export function holdFrontX(c: Spec): number {
+  if (c.stowage.bays40 === 0) return -Infinity;
+  const st = c.stowage;
+  const open = hatchOpeningM(st);
+  const overhang = Math.min(st.hatchMarginM, (hatchCoverM(st).lengthM - open.lengthM) / 2);
+  return bay40X(c, 0) + open.lengthM / 2 + overhang + HOLD_CLEAR_M;
+}
+
 /**
  * The hull at station x and height y: the half width there, and x pulled
  * back to the stem or the stern where the hull ends earlier at that height.
+ * From the hold floor up, the bow narrows only forward of the holds
+ * (holdFrontX): the parallel body runs on to there.
  */
-function hullPoint(c: Spec, x: number, y: number): HullPoint {
+export function hullPoint(c: Spec, x: number, y: number): HullPoint {
   const m = c.model;
   const half = c.beamM / 2;
   const up = Math.min(1, y / m.depthM); // 0 at the keel, 1 at the deck
@@ -55,7 +73,8 @@ function hullPoint(c: Spec, x: number, y: number): HullPoint {
   let hw = y <= 0 ? half - m.doubleBottomM : half;
   // Bow: a raked stem, the hull finer below.
   const stemX = c.lengthM / 2 - m.stemRakeM * (1 - up);
-  const bowLen = m.bowLengthM * (1 + 0.5 * (1 - up));
+  let bowLen = m.bowLengthM * (1 + 0.5 * (1 - up));
+  if (y >= m.doubleBottomM - 1e-6) bowLen = Math.min(bowLen, stemX - holdFrontX(c));
   let px = Math.min(x, stemX);
   const d = stemX - px;
   if (d < bowLen) {
@@ -83,7 +102,13 @@ function stations(c: Spec, near: boolean): number[] {
   const bow = (near ? [0, 0.35, 0.6, 0.8, 0.92, 1] : [0, 0.5, 0.85, 1]).map(
     (f) => L / 2 - bowStart * (1 - f),
   );
-  return [...stern, ...bow];
+  // A station where the bow starts at the hold heights, so the loft is full width up to it.
+  const front = holdFrontX(c);
+  const all = [...stern, ...bow];
+  if (front > all[0]! && front < L / 2 && !all.some((x) => Math.abs(x - front) < 1e-6)) {
+    all.push(front);
+  }
+  return all.sort((a, b) => a - b);
 }
 
 /** Heights of the hull's horizontal lines: keel, (bilge,) waterline with boot top, deck. */
@@ -456,4 +481,20 @@ export function buildFeederShipModel(c: Spec): ModelLods {
     parts[g.name] = g;
   }
   return { lod0: build(true), lod1: build(false), parts };
+}
+
+/** How far the waterplane stays inside the hull, so no sea hole shows beside it, m. */
+const WATERPLANE_INSET_M = 0.05;
+
+/**
+ * The hull's outline at the waterline (y = draftM, the sea surface once the
+ * ships layer lowers the ship), a flat polygon: drawn into the stencil
+ * only, it keeps the sea out of the hull (render/waterCut.ts).
+ */
+export function buildWaterplane(c: Spec): THREE.BufferGeometry {
+  const outline = stations(c, true).map((x) => {
+    const p = hullPoint(c, x, c.draftM);
+    return { x: p.x, hw: Math.max(0, p.hw - WATERPLANE_INSET_M) };
+  });
+  return flatDeck(outline, [], c.draftM, FEEDER.deck);
 }

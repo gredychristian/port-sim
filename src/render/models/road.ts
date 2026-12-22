@@ -3,8 +3,10 @@
 // heights from structureLevels.ts. Built in world coordinates (a curved
 // road is not a box that can be turned).
 // - LOD0: dark grey asphalt; faded white paint: a dashed center line on a
-//   two-way road, arrows pointing the way on a one-way road, and a solid
-//   line along both edges. No paint inside a junction (where three or more
+//   two-way road, arrows pointing the way on a one-way road, a solid
+//   double line in the middle of a four-lane road (RoadShape.lanes) with
+//   dashes between the two lanes of each side, and a solid line along both
+//   edges. No paint inside a junction (where three or more
 //   road pieces meet, shared/roadGraph.ts junctionsOf): the junction stays
 //   plain asphalt;
 // - LOD1: the asphalt.
@@ -65,7 +67,38 @@ export function roadPaint(
   const w = spec.markWidthM / 2;
   const strips: RoadStrip[] = [];
   const arrows: RoadArrow[] = [];
-  if (s.oneWay) {
+  /** The stretches outside the junctions, [from, to] meters along. */
+  const runs = (): [number, number][] => {
+    const out: [number, number][] = [];
+    const pieces = Math.max(1, Math.ceil(length / EDGE_PIECE_M));
+    const step = length / pieces;
+    let start: number | null = null;
+    for (let i = 0; i <= pieces; i++) {
+      const ok = i < pieces && clear(i * step, (i + 0.5) * step, (i + 1) * step);
+      if (ok && start === null) start = i * step;
+      if (!ok && start !== null) {
+        out.push([start, i * step]);
+        start = null;
+      }
+    }
+    return out;
+  };
+  const dashes = (u: number) => {
+    for (let t = spec.gapM / 2; t < length; t += spec.dashM + spec.gapM) {
+      const end = Math.min(t + spec.dashM, length);
+      if (!clear(t, (t + end) / 2, end)) continue;
+      strips.push({ t0: t, t1: end, u0: u - w, u1: u + w });
+    }
+  };
+  if (s.lanes === 2 && !s.oneWay) {
+    // The solid double line in the middle, and the lane dashes of each side.
+    const { widthM, gapM } = spec.middle;
+    for (const [t0, t1] of runs()) {
+      strips.push({ t0, t1, u0: gapM / 2, u1: gapM / 2 + widthM });
+      strips.push({ t0, t1, u0: -gapM / 2 - widthM, u1: -gapM / 2 });
+    }
+    for (const u of [-s.widthM / 4, s.widthM / 4]) dashes(u);
+  } else if (s.oneWay) {
     const count = Math.max(1, Math.floor(length / spec.arrow.spacingM));
     const step = length / count;
     for (let i = 0; i < count; i++) {
@@ -75,26 +108,13 @@ export function roadPaint(
       arrows.push({ tip });
     }
   } else {
-    for (let t = spec.gapM / 2; t < length; t += spec.dashM + spec.gapM) {
-      const end = Math.min(t + spec.dashM, length);
-      if (!clear(t, (t + end) / 2, end)) continue;
-      strips.push({ t0: t, t1: end, u0: -w, u1: w });
-    }
+    dashes(0);
   }
   // Edge lines, in runs of pieces outside the junctions.
   const edge = s.widthM / 2 - spec.edgeInsetM - w;
   if (edge > 2 * w) {
-    const pieces = Math.max(1, Math.ceil(length / EDGE_PIECE_M));
-    const step = length / pieces;
-    let start: number | null = null;
-    for (let i = 0; i <= pieces; i++) {
-      const ok = i < pieces && clear(i * step, (i + 0.5) * step, (i + 1) * step);
-      if (ok && start === null) start = i * step;
-      if (!ok && start !== null) {
-        for (const u of [-edge, edge])
-          strips.push({ t0: start, t1: i * step, u0: u - w, u1: u + w });
-        start = null;
-      }
+    for (const [t0, t1] of runs()) {
+      for (const u of [-edge, edge]) strips.push({ t0, t1, u0: u - w, u1: u + w });
     }
   }
   return { lengthM: length, strips, arrows };

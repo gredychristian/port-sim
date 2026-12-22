@@ -31,6 +31,11 @@ const scene = document.getElementById('scene');
 const root = document.getElementById('root');
 if (!scene || !root) throw new Error('#scene atau #root tidak ada di index.html');
 document.title = 'Galeri aset · Port Sim';
+// ?gallery&only=reach: only the models whose name has that text, framed close.
+// &from=x,y,z: the camera there (a fixed view, for screenshots).
+const params = new URLSearchParams(location.search);
+const only = params.get('only')?.toLowerCase();
+const from = params.get('from')?.split(',').map(Number);
 createGallery(
   scene,
   root,
@@ -42,6 +47,18 @@ createGallery(
     gateTrucks: rules.gateTrucks,
     yard: rules.yard,
     gate: rules.gate,
+    truckPool: rules.truckPool,
+    truckLengthM: Math.max(
+      0,
+      ...equipment.items.filter((i) => i.kind === 'terminalTruck').map((i) => i.footprint.lengthM),
+    ),
     structureModels,
-  }),
+  }).filter((e) => !only || e.name.toLowerCase().includes(only)),
+  {
+    fit: only !== undefined,
+    from:
+      from?.length === 3 && from.every(Number.isFinite)
+        ? (from as [number, number, number])
+        : undefined,
+  },
 );

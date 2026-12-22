@@ -44,7 +44,7 @@ import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
 import { defaultName } from './naming';
 import { updateSeaWarnings } from './sea';
 import { PRICES } from './prices';
-import { QUAY_LANES } from './quays';
+import { QUAY_LANES, TRUCK_LENGTH_M } from './quays';
 import { pay, spendable } from './systems/economy';
 import type { World } from './world';
 
@@ -58,7 +58,9 @@ export const BUILD_RULES: BuildRules = {
   yard: rules.yard,
   road: rules.road,
   gate: rules.gate,
+  truckPool: rules.truckPool,
   quayMinWidthM: QUAY_LANES.minWidthM, // whole meters, as the quay is drawn
+  truckLengthM: TRUCK_LENGTH_M,
 };
 
 export function applyPlan(w: World, plan: Plan): CommandResult {
@@ -165,6 +167,7 @@ const ON_GROUND: ReadonlySet<StructureShape['type']> = new Set([
   'yardBlock',
   'road',
   'gate',
+  'truckPool',
 ]);
 
 /**
@@ -232,18 +235,19 @@ function toStructure(id: number, name: string, shape: StructureShape): Structure
   switch (shape.type) {
     case 'yardBlock':
       return { id, type: shape.type, kind: shape.type, name, ...rect, use: shape.use };
-    case 'road':
-      return shape.bend
-        ? {
-            id,
-            type: shape.type,
-            kind: shape.type,
-            name,
-            ...rect,
-            oneWay: shape.oneWay,
-            bend: { x: shape.bend.x, z: shape.bend.z },
-          }
-        : { id, type: shape.type, kind: shape.type, name, ...rect, oneWay: shape.oneWay };
+    case 'road': {
+      const road: Structure = {
+        id,
+        type: shape.type,
+        kind: shape.type,
+        name,
+        ...rect,
+        oneWay: shape.oneWay,
+      };
+      if (shape.bend) road.bend = { x: shape.bend.x, z: shape.bend.z };
+      if (shape.lanes === 2) road.lanes = 2;
+      return road;
+    }
     default:
       return { id, type: shape.type, kind: shape.type, name, ...rect };
   }

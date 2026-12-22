@@ -22,6 +22,9 @@ describe('default names', () => {
     expect(w.structures.filter((s) => s.type === 'road').map((s) => s.name)).toEqual([
       'Jalan 1',
       'Jalan 2',
+      'Jalan 3', // the yard's one-way loop
+      'Jalan 4',
+      'Jalan 5',
     ]);
     expect(w.structures.every((s) => s.kind === s.type)).toBe(true);
     const [exportYard] = build(w, EXPORT_YARD);

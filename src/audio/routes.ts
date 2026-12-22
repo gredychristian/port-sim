@@ -13,6 +13,7 @@ import type { SlotId } from './slots';
 export const ROUTES: Record<SimEvent['type'], SlotId> = {
   shipArrivedAnchorage: 'ship_horn',
   shipLeftAngry: 'ship_horn',
+  shipWaitWarning: 'ui_warning',
   shipBerthed: 'ship_horn',
   equipmentDelivered: 'ui_notify',
   breakdown: 'alarm',

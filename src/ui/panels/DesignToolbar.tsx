@@ -46,6 +46,12 @@ const GROUPS: { label: string; tools: ToolButton[] }[] = [
         title: 'Lapangan penumpukan container',
       },
       { tool: 'gate', label: 'Gate', icon: 'gate', title: 'Pintu masuk truk dari luar terminal' },
+      {
+        tool: 'truckPool',
+        label: 'Pool truk',
+        icon: 'parking',
+        title: 'Lapangan parkir truk terminal saat menganggur',
+      },
     ],
   },
   {

@@ -17,6 +17,10 @@
 //   of any length can be driven: a short one is reserved together with
 //   the edges after it. That keeps junctions clear and the traffic free of
 //   deadlocks;
+// - on a four-lane road (each lane its own edge, shared/roadGraph.ts), in
+//   the lane with fewer vehicles, chosen when it reserves the node before
+//   it (or when it comes onto the road): it keeps that lane to the next
+//   node, so both lanes fill and queue side by side;
 // - up to its goal: the stop line before the goal node, or, when the last
 //   edge has no room for its body between the boxes, into the goal node
 //   itself (reserved with the chain, held until the vehicle leaves the
@@ -121,6 +125,7 @@ export interface TrafficState {
   boxM: number[]; // per node: vehicles without the node wait this far before it
   joint: boolean[]; // per node: exactly two neighbouring nodes
   laneM: number[]; // per node: how far right of the center line vehicles drive there (lanePoint)
+  outerM: number[]; // per node: the same for the outer lane of a four-lane road (laneM where another road meets it)
   reservations: Reservations;
   routes: RouteCache;
 }
@@ -129,12 +134,19 @@ export function createTraffic(graph: RoadGraph): TrafficState {
   const boxM: number[] = [];
   const joint: boolean[] = [];
   const laneM: number[] = [];
+  const outerM: number[] = [];
   graph.nodes.forEach((_, node) => {
     let lane = Infinity;
+    let outer = Infinity;
+    let allFour = true; // only four-lane roads meet here: the two lanes stay apart
     for (const e of [...graph.out[node]!, ...graph.in[node]!]) {
-      lane = Math.min(lane, laneBase(graph.edges[e]!));
+      const edge = graph.edges[e]!;
+      lane = Math.min(lane, laneBase(edge));
+      if (edge.lane === undefined) allFour = false;
+      else if (edge.lane === 1) outer = Math.min(outer, laneBase(edge));
     }
     laneM.push(Number.isFinite(lane) ? lane : 0);
+    outerM.push(allFour && Number.isFinite(outer) ? outer : laneM[node]!);
     let half = traffic.minJunctionM;
     const neighbours = new Set<number>();
     for (const e of graph.out[node]!) {
@@ -156,6 +168,7 @@ export function createTraffic(graph: RoadGraph): TrafficState {
     boxM,
     joint,
     laneM,
+    outerM,
     reservations: new Reservations((node) => joint[node] ?? false),
     routes: new RouteCache(traffic.routeCacheS),
   };
@@ -307,7 +320,8 @@ export function setVehicleGoal(
   }
   if (v.entering) {
     // Not on the road yet: the lead now ends at the lane of the new first edge.
-    const first = route.edges[0]!;
+    // (Its lane on a four-lane road stays: the twin of the route's first edge.)
+    const first = g.edges[route.edges[0]!]!.twin === v.edge ? v.edge : route.edges[0]!;
     if (first !== v.edge && v.lead) {
       const front = frontPoint(t, v);
       const arc = leadLength(v.lead) + v.s;
@@ -349,7 +363,7 @@ export interface SpawnOptions {
  */
 function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefined): boolean {
   const t = w.traffic;
-  const first = edges[0]!;
+  const first = pickLane(w, edges[0]!, v.id);
   const e = t.graph.edges[first]!;
   const start = e.from;
   const to = lanePoint(t, first, 0);
@@ -377,7 +391,7 @@ function beginEntry(w: World, v: Vehicle, edges: number[], from: Vec2 | undefine
       const left = side > 0;
       const n = left ? { x: along.z, z: -along.x } : { x: -along.z, z: along.x };
       // From its lane to the road's edge on that side, and a meter more.
-      const offset = e.oneWay ? 0 : e.widthM / 4;
+      const offset = laneBase(e);
       const edgeM = e.widthM / 2 + (left ? offset : -offset) + 1;
       v.leadStopM = Math.max(t.boxM[start]!, edgeM);
       const wait = { x: to.x + n.x * v.leadStopM, z: to.z + n.z * v.leadStopM };
@@ -557,9 +571,45 @@ function occupancy(w: World): Map<number, Span[]> {
   return occ;
 }
 
-/** Meters right of the center line vehicles drive on an edge: its right-hand lane, or the middle of a one-way road. */
+/**
+ * Meters right of the center line vehicles drive on an edge: its right-hand
+ * lane, the middle of a one-way road, or on a four-lane road the middle of
+ * its own lane (the road cut into four lanes of equal width).
+ */
 function laneBase(e: RoadEdge): number {
+  if (e.lane !== undefined) return (e.widthM * (e.lane === 0 ? 1 : 3)) / 8;
   return e.oneWay ? 0 : e.widthM / 4;
+}
+
+/** The lane offset at a node for an edge that starts or ends there (see laneOffset). */
+function nodeLane(t: TrafficState, e: RoadEdge, node: number): number {
+  return e.lane === 1 ? t.outerM[node]! : t.laneM[node]!;
+}
+
+/**
+ * Of an edge and its twin lane (a four-lane road), the one to drive: the
+ * lane with fewer vehicles on it or about to come onto it; on a tie, the
+ * one with more room at its start, then the outer lane.
+ */
+function pickLane(w: World, edge: number, self: number): number {
+  const g = w.traffic.graph;
+  const twin = g.edges[edge]!.twin;
+  if (twin === undefined) return edge;
+  const score = (e: number) => {
+    let count = 0;
+    let room = Infinity;
+    for (const o of w.vehicles) {
+      if (o.id === self || o.state === 'parked') continue;
+      if (o.edge === e || (o.route[0] === e && !o.entering)) count++;
+      if (o.edge === e) room = Math.min(room, o.s - o.lengthM);
+    }
+    return { count, room };
+  };
+  const a = score(edge);
+  const b = score(twin);
+  if (a.count !== b.count) return a.count < b.count ? edge : twin;
+  if (a.room !== b.room) return a.room > b.room ? edge : twin;
+  return g.edges[edge]!.lane === 1 ? edge : twin;
 }
 
 /** Over this many meters (at most half the edge) from a node, the lane moves over to the edge's own. */
@@ -577,8 +627,10 @@ function laneOffset(t: TrafficState, edge: number, s: number): number {
   const r = Math.min(LANE_RAMP_M, e.lengthM / 2);
   if (r <= 0) return base;
   const at = Math.min(e.lengthM, Math.max(0, s));
-  if (at < r) return t.laneM[e.from]! + ((base - t.laneM[e.from]!) * at) / r;
-  if (at > e.lengthM - r) return t.laneM[e.to]! + ((base - t.laneM[e.to]!) * (e.lengthM - at)) / r;
+  const from = nodeLane(t, e, e.from);
+  const to = nodeLane(t, e, e.to);
+  if (at < r) return from + ((base - from) * at) / r;
+  if (at > e.lengthM - r) return to + ((base - to) * (e.lengthM - at)) / r;
   return base;
 }
 
@@ -778,12 +830,37 @@ function reserveAhead(
       holds.push({ node: inEdge.to, releaseAt: Infinity });
       break;
     }
+    if (j >= 0 && g.edges[path[j + 1]!]!.twin !== undefined) {
+      // A four-lane road: on from another four-lane road in the same lane
+      // (no lane change in a box), else the lane with fewer vehicles. The
+      // route is shared with the cache: changed on a copy.
+      const inLane = g.edges[path[j]!]!.lane;
+      const next = g.edges[path[j + 1]!]!;
+      const lane =
+        inLane === undefined
+          ? pickLane(w, path[j + 1]!, v.id)
+          : next.lane === inLane
+            ? path[j + 1]!
+            : next.twin!;
+      if (lane !== path[j + 1]) {
+        path[j + 1] = lane;
+        v.route = [...v.route];
+        v.route[j] = lane;
+      }
+    }
     const outIndex = path[j + 1]!;
     const outEdge = g.edges[outIndex]!;
     const node = outEdge.from;
     // Coming onto the road counts as a U-turn: alone in the box.
     const back = j < 0 ? outEdge.to : g.edges[path[j]!]!.from;
-    moves.push({ node, from: back, to: outEdge.to });
+    // Straight on in its own lane where both lanes stay apart: side by side with the other lane.
+    const inLane = j < 0 ? undefined : g.edges[path[j]!]!.lane;
+    const apart = t.outerM[node] !== t.laneM[node];
+    moves.push(
+      inLane !== undefined && outEdge.lane === inLane && apart && back !== outEdge.to
+        ? { node, from: back, to: outEdge.to, lane: inLane }
+        : { node, from: back, to: outEdge.to },
+    );
     // Let go once the rear is out of the box on the other side.
     holds.push({ node, releaseAt: v.odoM + d + t.boxM[node]! + v.lengthM });
     const others = othersOn(outIndex);

@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -107,7 +107,7 @@
           "widthM": 0.9
         },
         "cylinder": { "forwardM": 1, "heightM": 1.9, "boomAtM": 5, "diameterM": 0.42 },
-        "head": { "dropM": 1.3 },
+        "head": { "dropM": 0.9 },
         "spreader": { "heightM": 0.9 }
       }
     },

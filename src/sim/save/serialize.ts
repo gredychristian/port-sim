@@ -52,6 +52,7 @@ import type {
   Ship,
   ShipState,
   ShipVisit,
+  RoadShape,
   Structure,
   StructureType,
   TugTask,
@@ -83,7 +84,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -291,6 +292,7 @@ const STRUCTURE_TYPES: readonly StructureType[] = [
   'yardBlock',
   'road',
   'gate',
+  'truckPool', // since version 27
 ];
 const YARD_USES: readonly ContainerFlow[] = ['import', 'export'];
 
@@ -803,17 +805,14 @@ function checkStructure(v: unknown, field: string): Structure {
     }
     case 'road': {
       const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');
-      if (v.bend === undefined) return { id, type, kind, name, ...rect, oneWay };
-      const bend = isObject(v.bend) ? v.bend : bad('.bend');
-      return {
-        id,
-        type,
-        kind,
-        name,
-        ...rect,
-        oneWay,
-        bend: { x: num(bend.x, '.bend.x'), z: num(bend.z, '.bend.z') },
-      };
+      const road: Structure & RoadShape = { id, type, kind, name, ...rect, oneWay };
+      if (v.bend !== undefined) {
+        const bend = isObject(v.bend) ? v.bend : bad('.bend');
+        road.bend = { x: num(bend.x, '.bend.x'), z: num(bend.z, '.bend.z') };
+      }
+      // Since version 27: two lanes each way.
+      if (v.lanes !== undefined) road.lanes = v.lanes === 2 && !oneWay ? 2 : bad('.lanes');
+      return road;
     }
     default:
       return { id, type, kind, name, ...rect };

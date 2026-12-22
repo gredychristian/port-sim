@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import rules from '../src/data/rules.json';
 import { convexPolygonsOverlap, rectCorners } from '../src/shared/geometry';
 import { checkPlan, type PlanItem } from '../src/shared/plan';
-import type { RoadShape, StructureShape, Unit, Vec2 } from '../src/shared/types';
+import type { RoadShape, StructureShape, Unit, Vec2, YardBlockShape } from '../src/shared/types';
 import { applyPlan } from '../src/sim/build';
 import { stepWorld } from '../src/sim/clock';
 import { addDebugTrucks, debugTrips } from '../src/sim/debugTrucks';
@@ -27,6 +27,7 @@ import {
   road,
   runUntil,
   seaWorld,
+  yardLoop,
 } from '../src/sim/testing/terminal';
 import { createWorld, type World } from '../src/sim/world';
 import { pointInPolygon } from '../src/shared/geometry';
@@ -54,6 +55,7 @@ function chainTerminal(pieces: number[]): { w: World; quayId: number; yardId: nu
     ...xs.map(stub),
     QUAY,
     YARD,
+    ...yardLoop(YARD, -1000),
   ];
   const ids = build(w, ...shapes);
   expect(w.pathWarnings).toEqual([]);
@@ -184,10 +186,12 @@ describe('short roads', () => {
     // A ladder: two roads 30 m apart, a rung every 25 m. Every piece is too
     // short for a truck to stop on between the junction boxes.
     const xs = Array.from({ length: 11 }, (_, i) => 200 + 25 * i);
-    const yard = (x: number, z: number): StructureShape => ({
+    const yard = (x: number, z: number): YardBlockShape => ({
       ...YARD,
       center: { x, z },
     });
+    // Each block with its one-way loop off the main road (GDD 4.3.3).
+    const served = (b: YardBlockShape) => [b, ...yardLoop(b, -1000, 15)];
     const shapes: StructureShape[] = [
       { ...GATE, center: { x: 115, z: -1000 } },
       road(130, -1000, 200, -1000),
@@ -196,9 +200,9 @@ describe('short roads', () => {
         .flatMap((x, i) => [road(xs[i]!, -1000, x, -1000), road(xs[i]!, -970, x, -970)]),
       ...xs.map((x) => road(x, -1000, x, -970)),
       road(450, -1000, 1000, -1000),
-      yard(600, -1025),
-      yard(850, -1025),
-      yard(850, -975),
+      ...served(yard(600, -1025)),
+      ...served(yard(850, -1025)),
+      ...served(yard(850, -975)),
     ];
     const items = shapes.map((shape, i): PlanItem => ({ key: i + 1, action: 'build', shape }));
     expect(applyPlan(w, { items })).toEqual({ ok: true });
