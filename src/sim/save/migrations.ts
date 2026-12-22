@@ -180,7 +180,27 @@ export const migrations: Record<number, Migration> = {
   // its load as a list of jobs (units[].truckJobs) instead of jobId, and a
   // container on a truck may have its half of the chassis. See truckOldSave.
   21: (s) => ({ ...truckOldSave(s), version: 22 }),
+  // Version 23 (Task 37, RTG and reach stacker at work): a yard machine
+  // keeps its spreader motion (units[].yardMotion); the lift timers of
+  // the yard jobs (liftUntil) are gone. A lift under way starts again
+  // from where the container is (on the truck, the stack, or the machine).
+  22: (s) => ({ ...yardOldSave(s), version: 23 }),
 };
+
+/** Version 22 -> 23: yard jobs lose their lift timer. */
+function yardOldSave(s: RawSave): RawSave {
+  const jobs = rawList(s.jobs);
+  if (!jobs) return s;
+  return {
+    ...s,
+    jobs: jobs.map((j) => {
+      if (j.liftUntil === undefined) return j;
+      const rest = { ...j };
+      delete rest.liftUntil;
+      return rest;
+    }),
+  };
+}
 
 /** Version 21 -> 22: a terminal truck's jobId becomes its load list (one job). */
 function truckOldSave(s: RawSave): RawSave {

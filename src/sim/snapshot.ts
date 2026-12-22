@@ -1,6 +1,7 @@
 // Build a Snapshot from World (docs/architecture.md section 5).
 import { type FleetView, type Snapshot } from '../shared/protocol';
 import { craneView } from './craneWork';
+import { yardMachineView, yardModelOf } from './yardWork';
 import { equipmentItem } from './equipment';
 import { perfMovers } from './perf';
 import { contractsView } from './systems/contracts';
@@ -112,6 +113,7 @@ export function buildSnapshot(w: World): Snapshot {
     terminalUpgrades: terminalUpgradeViews(w),
     movers: movers(w),
     cranes: w.units.filter(isCrane).map((u) => craneView(w, u)),
+    yardMachines: w.units.filter((u) => yardModelOf(u) !== null).map((u) => yardMachineView(w, u)),
     ships: shipViews(w, shipWork(w)),
     containerChanges,
     structures,

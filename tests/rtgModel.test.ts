@@ -1,0 +1,250 @@
+// The RTG model (render/models/rtg.ts, Task 37): built as wide as its
+// block needs (over the truck and the rows), the moving parts, two LODs,
+// and a pose that hangs the spreader where the sim's spreader is. And the
+// movers layer drawing a yard machine's motion from the sim: the
+// container hangs under the spreader, which is on the container's spot
+// at the latch, and nothing changes hands before the snapshot does.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import equipmentJson from '../src/data/equipment.json';
+import rulesJson from '../src/data/rules.json';
+import { createMoverLayer } from '../src/render/layers/movers';
+import { triangleCount } from '../src/render/models/build';
+import { buildRtgModel, hasRtgModel, poseRtg } from '../src/render/models/rtg';
+import { CONTAINER_HEIGHT_M, YARD_ROW_WIDTH_M, yardSlotCenter } from '../src/shared/geometry';
+import { MOVER_STRIDE, MoverKind } from '../src/shared/protocol';
+import type { Container, EquipmentData, RulesData } from '../src/shared/types';
+import { rowsAcross, rtgFrame, rtgSpanM, truckAcross } from '../src/shared/yardMachines';
+import { stepWorld } from '../src/sim/clock';
+import { laneSpot } from '../src/sim/systems/yard';
+import { YARD, addUnit, runUntil, terminal } from '../src/sim/testing/terminal';
+import { yardMachineView, yardTierBaseY } from '../src/sim/yardWork';
+
+const equipment = equipmentJson as EquipmentData;
+const rules = rulesJson as RulesData;
+const item = equipment.items.find((i) => i.id === 'rtg-6-1')!;
+if (!hasRtgModel(item)) throw new Error('the RTG has no model spec');
+const spec = item.rtgModel;
+
+/** All triangles of the meshes of one LOD in a part. */
+function partTriangles(root: THREE.Object3D, lod: 0 | 1): number {
+  let n = 0;
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) {
+      if (p.name === `lod${1 - lod}`) return;
+      if (p.name === `lod${lod}`) break;
+    }
+    n += triangleCount(o.geometry);
+  });
+  return n;
+}
+
+describe('RTG span over a block (shared/yardMachines.ts)', () => {
+  it('spans about 23 m over a truck and 6 rows', () => {
+    const span = rtgSpanM(6, rules.yard, spec);
+    expect(span).toBeGreaterThan(22);
+    expect(span).toBeLessThan(24.5);
+  });
+
+  it('stands its legs clear of the truck and of the rows, for any number of rows', () => {
+    for (const rows of [3, 6, 8]) {
+      const shape = { center: { x: 0, z: 0 }, rotation: 0.4, lengthM: 100, widthM: 40 };
+      const block = { origin: { x: 3, z: -5 }, rows };
+      const f = rtgFrame(shape, block, rules.yard, spec);
+      const r = rowsAcross(shape, block);
+      const truck = truckAcross(shape, block, rules.yard);
+      expect(f.spanM).toBeCloseTo(rtgSpanM(rows, rules.yard, spec), 9);
+      expect(r.end - r.start).toBeCloseTo(rows * YARD_ROW_WIDTH_M, 9);
+      // Near leg's inner side outside the truck's outer side; far leg's past the last row.
+      expect(f.near + spec.leg.widthM / 2).toBeLessThan(truck.side);
+      expect(f.far - spec.leg.widthM / 2).toBeGreaterThan(r.end);
+      // The truck stands between its outer side and the rows.
+      expect(truck.side).toBeLessThan(truck.line);
+      expect(truck.line).toBeLessThan(r.start);
+    }
+  });
+});
+
+describe('RTG model', () => {
+  const span = rtgSpanM(6, rules.yard, spec);
+  const model = buildRtgModel(item, span);
+  const parts = model.parts!;
+  const l = model.layout;
+
+  it('stands on the ground, as long as its footprint, as wide as its span', () => {
+    for (const g of [model.lod0, model.lod1]) {
+      const b = g.boundingBox!;
+      expect(b.min.y).toBeCloseTo(0, 6);
+      expect(b.max.x - b.min.x).toBeCloseTo(item.footprint.lengthM, 6);
+      expect(b.min.z).toBeGreaterThanOrEqual(l.minZ - 1e-6);
+      expect(b.max.z).toBeLessThanOrEqual(l.maxZ + 1e-6);
+    }
+    const near = model.lod0.boundingBox!;
+    expect(near.min.z).toBeCloseTo(l.minZ, 5);
+    expect(near.max.z).toBeCloseTo(l.maxZ, 5);
+    expect(l.maxZ - l.minZ).toBeGreaterThan(span);
+    // A wider block, a wider RTG.
+    const wide = buildRtgModel(item, rtgSpanM(8, rules.yard, spec)).layout;
+    expect(wide.maxZ - wide.minZ).toBeGreaterThan(l.maxZ - l.minZ + 5);
+  });
+
+  it('has the moving parts, each with two LODs; LOD1 far lighter, all low-poly', () => {
+    expect(Object.keys(parts).sort()).toEqual(['hoist', 'spreader', 'trolley']);
+    for (const p of Object.values(parts)) {
+      expect(p.children.map((c) => c.name).filter((n) => n.startsWith('lod'))).toEqual([
+        'lod0',
+        'lod1',
+      ]);
+    }
+    const sum = (lod: 0 | 1) =>
+      triangleCount(lod === 0 ? model.lod0 : model.lod1) +
+      Object.values(parts).reduce((n, p) => n + partTriangles(p, lod), 0);
+    expect(sum(1)).toBeLessThan(sum(0) / 3);
+    expect(sum(0)).toBeLessThan(5000);
+  });
+
+  it('lifts a container over a stack of its full height, under the girders', () => {
+    // 1 over 5: a container clears five standing on each other.
+    expect(spec.liftHeightM).toBeGreaterThan(5 * CONTAINER_HEIGHT_M + CONTAINER_HEIGHT_M);
+    expect(spec.liftHeightM + spec.spreader.heightM + spec.spreader.headblockM).toBeLessThan(
+      l.girderY0,
+    );
+    expect(l.heightM).toBeGreaterThan(20);
+    expect(l.heightM).toBeLessThan(28);
+  });
+
+  it('poses the trolley across, the spreader at the hook height under it, turned and sized', () => {
+    poseRtg(parts, item, l, { trolleyZ: -6, hookY: 7.5, yaw: 0.2, size: 20 });
+    expect(parts.trolley!.position.z).toBe(-6);
+    expect(parts.spreader!.position.toArray()).toEqual([0, 7.5, -6]);
+    expect(parts.spreader!.rotation.y).toBeCloseTo(0.2, 9);
+    // The ropes from the trolley down to the headblock.
+    const top = 7.5 + spec.spreader.heightM + spec.spreader.headblockM;
+    expect(parts.hoist!.position.y).toBeCloseTo(l.trolleyY, 9);
+    expect(parts.hoist!.scale.y).toBeCloseTo(l.trolleyY - top, 9);
+    const ends = () => {
+      const xs: number[] = [];
+      parts.spreader!.traverse((o) => {
+        if (o.name === 'spreaderEnd') xs.push(o.position.x);
+      });
+      return xs.sort((a, b) => a - b);
+    };
+    expect(ends()).toEqual([-6.058 / 2, 6.058 / 2]);
+    poseRtg(parts, item, l, { trolleyZ: 0, hookY: 7.5, yaw: 0, size: 40 });
+    expect(ends()).toEqual([-12.192 / 2, 12.192 / 2]);
+  });
+});
+
+describe('movers layer: an RTG at work (motion from the sim)', () => {
+  /** An RTG picking a container off a stack (row 2) for a cargo owner's truck. */
+  function atWork() {
+    const t = terminal();
+    const rtg = addUnit(t.w, 'rtg-6-1', YARD.center, { at: 'yard', blockId: t.yardId });
+    rtg.heading = YARD.rotation;
+    const block = t.w.yardBlocks.find((b) => b.id === t.yardId)!;
+    const bay = block.slotSizes.indexOf(40) * 2;
+    const c: Container = {
+      id: t.w.nextId++,
+      code: 'TEST',
+      size: 40,
+      highCube: false,
+      weightT: 10,
+      flow: 'import',
+      lineId: 'lembayung',
+      contractId: 0,
+      loc: { at: 'yard', blockId: t.yardId, bay, row: 2, tier: 1 },
+    };
+    t.w.containers.set(c.id, c);
+    t.w.jobs.push({
+      id: t.w.nextId++,
+      kind: 'pickup',
+      containerId: c.id,
+      stage: 'yard',
+      truckId: t.w.nextId++,
+      truckParked: true,
+      truckPos: laneSpot(t.w, { blockId: t.yardId, bay, row: 2 }, 40)!,
+      truckHeading: YARD.rotation,
+      passedGate: true,
+    });
+    runUntil(t.w, () => rtg.yardMotion?.half === 'pick');
+    const slot = yardSlotCenter(block, bay, 2, 40);
+    return { ...t, rtg, c, slot };
+  }
+
+  const layerFor = (w: ReturnType<typeof terminal>['w'], id: number) => {
+    const l = createMoverLayer();
+    l.setEquipment(equipment.items);
+    const u = w.units.find((x) => x.id === id)!;
+    const movers = new Float32Array(MOVER_STRIDE);
+    movers.set([id, MoverKind.rtg, u.pos.x, u.pos.z, u.heading, 0]);
+    l.push(movers, 0);
+    return l;
+  };
+  const spreader = (l: ReturnType<typeof createMoverLayer>, id: number) => {
+    const m = new THREE.Matrix4();
+    expect(l.spreaderMatrix(id, m)).toBe(true);
+    return new THREE.Vector3().setFromMatrixPosition(m);
+  };
+
+  it('puts the spreader on the container at the latch, and hangs it under the spreader after', () => {
+    const { w, rtg, c, slot } = atWork();
+    const view = yardMachineView(w, rtg);
+    const latchAt = view.motion.latchAt!;
+    const l = layerFor(w, rtg.id);
+    l.pushCranes([], latchAt, 0, 0); // paused at the latch
+    l.pushYardMachines([view]);
+    l.update(10);
+    const p = spreader(l, rtg.id);
+    expect(p.x).toBeCloseTo(slot.x, 4);
+    expect(p.z).toBeCloseTo(slot.z, 4);
+    expect(p.y).toBeCloseTo(yardTierBaseY(1) + CONTAINER_HEIGHT_M, 4);
+    // The sim latches: the container is on the RTG, under its spreader.
+    while (c.loc.at === 'yard') stepWorld(w);
+    expect(c.loc).toEqual({ at: 'unit', unitId: rtg.id });
+    const after = yardMachineView(w, rtg);
+    l.pushCranes([], w.gameTime, 0, 20);
+    l.pushYardMachines([after]);
+    l.update(30);
+    const q = spreader(l, rtg.id);
+    const m = new THREE.Matrix4();
+    expect(l.carryMatrix(rtg.id, m, CONTAINER_HEIGHT_M)).toBe(true);
+    const at = new THREE.Vector3().setFromMatrixPosition(m);
+    expect(at.x).toBeCloseTo(q.x, 6);
+    expect(at.z).toBeCloseTo(q.z, 6);
+    expect(at.y).toBeCloseTo(q.y - CONTAINER_HEIGHT_M, 6);
+  });
+
+  it('at 10x waits at the latch until the snapshot shows the container changed hands', () => {
+    const { w, rtg } = atWork();
+    const view = yardMachineView(w, rtg);
+    const latchAt = view.motion.latchAt!;
+    const l = layerFor(w, rtg.id);
+    l.pushCranes([], latchAt - 2, 10, 0); // 10x: 600 game s per real s
+    l.pushYardMachines([view]);
+    l.update(40); // well past the latch, but the sim has not latched yet
+    const down = view.motion.keys[view.motion.keys.length - 2]!.y;
+    expect(spreader(l, rtg.id).y).toBeCloseTo(down, 6);
+    // The next snapshot: latched (latchAt null), the clock runs on and the spreader rises.
+    l.pushCranes([], latchAt + 1, 10, 50);
+    l.pushYardMachines([{ ...view, motion: { ...view.motion, latchAt: null } }]);
+    l.update(5000);
+    expect(spreader(l, rtg.id).y).toBeCloseTo(view.motion.keys.at(-1)!.y, 6);
+  });
+
+  it('draws the RTG as wide as its block needs, standing where the sim says', () => {
+    const { w, rtg } = atWork();
+    const view = yardMachineView(w, rtg);
+    expect(view.spanM).not.toBeNull();
+    const l = layerFor(w, rtg.id);
+    l.pushCranes([], w.gameTime, 0, 0);
+    l.pushYardMachines([view]);
+    l.update(10);
+    const root = l.object.children.find((o) => o.userData.unitId === rtg.id)!;
+    expect(root.position.x).toBeCloseTo(rtg.pos.x, 4);
+    expect(root.position.z).toBeCloseTo(rtg.pos.z, 4);
+    const lod0 = root.children.find((o) => o.name === 'lod0') as THREE.Mesh;
+    const b = lod0.geometry.boundingBox!;
+    expect(b.max.z - b.min.z).toBeGreaterThan(view.spanM!);
+  });
+});

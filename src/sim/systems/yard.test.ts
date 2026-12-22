@@ -121,7 +121,7 @@ describe('taking a container out', () => {
     expect(stacker.state).toBe('idle');
   });
 
-  it('takes a lift of half a cycle of specs.movesPerHour each way', () => {
+  it('takes half a cycle of specs.movesPerHour for each half, standing at the stack', () => {
     const { w, yardId, block, stacker } = yardWithStacker();
     const bay = laneBay(block, 40);
     const c = put(w, yardId, 40, bay, 2, 1);
@@ -136,13 +136,17 @@ describe('taking a container out', () => {
       passedGate: true,
     };
     w.jobs.push(job);
-    runUntil(w, () => job.liftUntil !== undefined);
-    const start = w.gameTime;
-    runUntil(w, () => c.loc.at === 'gateTruck');
-    // reach-stacker-45: 20 moves per hour = 180 s a cycle. Picked up 90 s
-    // after the lift started (the step before `start`), put on the truck
-    // 90 s after the next lift starts, one step later.
-    expect(w.gameTime - start).toBe(90 + 1 + 90);
+    const halves: number[] = [];
+    let last = stacker.yardMotion;
+    runUntil(w, () => {
+      const m = stacker.yardMotion;
+      if (m && m !== last) halves.push(m.endAt - m.keys[0]!.t);
+      last = m;
+      return c.loc.at === 'gateTruck';
+    });
+    // reach-stacker-45: 20 moves per hour = 180 s a cycle, 90 s a half
+    // (it drove level with the stack first, so it does not travel in a half).
+    expect(halves).toEqual([90, 90]);
     stepWorld(w);
     expect(stacker.jobId).toBeUndefined();
   });

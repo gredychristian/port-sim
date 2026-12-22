@@ -116,6 +116,47 @@ export const HMC = {
 } as const;
 
 /**
+ * The detailed RTG (models/rtg.ts), as vertex colors: a faded yellow
+ * gantry (legs, girders), grey sills and wheel bogies, black tyres, a grey
+ * trolley, a light cabin with dark windows, a dark engine house, a faded
+ * orange spreader.
+ */
+export const RTG = {
+  frame: 0xcdb15a, // faded yellow
+  frameDark: 0xa88f45, // the same in shade: braces, rails
+  sill: 0x5d6670,
+  tyre: 0x2a2c2e,
+  rim: 0x85898c,
+  trolley: 0x6b737b,
+  cabin: 0xdcd9d0,
+  window: 0x2a3036,
+  engine: 0x4b5157,
+  rope: 0x2b2e31,
+  spreader: 0xc09a5b, // faded orange
+  headblock: 0x5d6670,
+} as const;
+
+/**
+ * The detailed reach stacker (models/reachStacker.ts), as vertex colors:
+ * a faded orange body and boom, a grey frame and counterweight, black
+ * tyres, a light cab with dark windows, steel cylinders, a faded yellow
+ * spreader.
+ */
+export const REACH_STACKER = {
+  body: 0xc09a5b, // faded orange
+  bodyDark: 0x9c7c48, // the same in shade: the inner boom, the fenders
+  frame: 0x50555a,
+  counterweight: 0x4b5157,
+  tyre: 0x2a2c2e,
+  rim: 0x85898c,
+  cab: 0xdcd9d0,
+  window: 0x2a3036,
+  cylinder: 0xa7abae, // polished steel
+  head: 0x5d6670,
+  spreader: 0xcdb15a, // faded yellow
+} as const;
+
+/**
  * The detailed trucks (models/truck.ts, layers/trucks.ts). The cab and
  * hood are white in the model and take an instance color: the terminal's
  * own faded orange for its trucks, one of the dull colors of `external`

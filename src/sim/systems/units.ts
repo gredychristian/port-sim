@@ -37,6 +37,8 @@ import { equipmentItem, isLandKind, moverKindOf } from '../equipment';
 import { craneLaneM } from '../hatches';
 import { goodGates } from '../nav/roadGraph';
 import { quayPoint } from '../quays';
+import { machineAcross } from '../yardWork';
+import { areaPoint } from '../../shared/yardMachines';
 import type { World } from '../world';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
 
@@ -188,9 +190,21 @@ function destination(w: World, u: Unit): Destination | null {
 
 /**
  * Where a unit parks in an area: an HMC on a quay in the quay's HMC lane
- * (GDD 4.3), any other unit anywhere in the area.
+ * (GDD 4.3), an RTG or reach stacker in its block on the line it works on
+ * (sim/yardWork.ts: the RTG over the truck and the rows, the reach stacker
+ * in the lane), any other unit anywhere in the area.
  */
 function parkArea(w: World, u: Unit, area: Structure): RectShape {
+  if (area.type === 'yardBlock') {
+    const across = machineAcross(w, u, area.id);
+    if (across === null) return area;
+    return {
+      center: areaPoint(area, 0, across),
+      rotation: area.rotation,
+      lengthM: area.lengthM,
+      widthM: footprintOf(u).widthM + 2 * PARK_MARGIN_M,
+    };
+  }
   if (u.kind !== 'hmc' || area.type !== 'quay') return area;
   return {
     center: quayPoint(w, area, 0, craneLaneM(area)),

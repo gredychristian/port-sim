@@ -282,9 +282,15 @@ function placeTruck(w: World, quay: Quay, loop: QuayLoop, truck: Unit, t: QuayTr
   truck.heading = Math.atan2(-z, x);
 }
 
-/** The other trips on the same quay's loop. */
+/**
+ * The other trips on the same quay's loop, with those just leaving it: one
+ * on its short leg to the road node still stands where it left (exitTau, in
+ * the passing lane) until it is off the quay.
+ */
 function othersOn(w: World, quayId: number, id: number): [number, QuayTrip][] {
-  return [...w.quayTrips].filter(([k, t]) => k !== id && t.quayId === quayId && t.leg === 'loop');
+  return [...w.quayTrips].filter(
+    ([k, t]) => k !== id && t.quayId === quayId && (t.leg === 'loop' || t.leg === 'leave'),
+  );
 }
 
 /** Drives a trip one step of dt seconds. */
@@ -323,12 +329,15 @@ function step(w: World, quay: Quay, truck: Unit, t: QuayTrip, dt: number): void 
       ([, o]) => laneOf(loop, o) >= 1 && apartM(loop, o.tau, t.stop!) < gap,
     );
   }
-  // Out of the truck lane: only with room in the passing lane behind it.
+  // Out of the truck lane: only with room in the passing lane behind it,
+  // and none standing in it beside or just ahead (it would pull out onto it).
   if (t.stop === null && laneOf(loop, t) >= 1) {
-    const coming = others.some(
-      ([, o]) => inPass(loop, o) && aheadM(loop, o.tau, t.tau) < gap + want,
+    const inTheWay = others.some(
+      ([, o]) =>
+        inPass(loop, o) &&
+        (aheadM(loop, o.tau, t.tau) < gap + want || aheadM(loop, t.tau, o.tau) < gap),
     );
-    if (coming) return;
+    if (inTheWay) return;
   }
   const goal = t.stop ?? t.exitTau;
   want = Math.min(want, aheadM(loop, t.tau, goal));

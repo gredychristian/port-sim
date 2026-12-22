@@ -15,6 +15,7 @@ import type {
   ContainerLoc,
   ContainerSpec,
   CraneMotion,
+  YardMotion,
   EquipmentItem,
   EquipmentKind,
   FaultKind,
@@ -215,6 +216,19 @@ export interface CraneView {
   motion: CraneMotion;
 }
 
+/**
+ * The spreader of one yard machine (RTG or reach stacker,
+ * shared/yardMachines.ts): its current or last motion, drawn like a
+ * crane's at the render's own game time between snapshots.
+ */
+export interface YardMachineView {
+  id: number;
+  equipmentId: string; // its model (equipment.json rtgModel or reachStackerModel)
+  motion: YardMotion;
+  /** RTG: leg to leg across its block (its model is built that wide); null otherwise. */
+  spanM: number | null;
+}
+
 /** KPI of one ship visit so far: berth time, moves, and moves per hour per crane. */
 export interface ShipVisitKpi {
   berthS: number; // at the quay so far (the whole berth time once it left)
@@ -360,6 +374,7 @@ export interface Snapshot {
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;
   cranes: CraneView[]; // few (<= 40): every HMC in every snapshot
+  yardMachines: YardMachineView[]; // few: every posted RTG and reach stacker in every snapshot
   ships: ShipView[];
   containerChanges: ContainerChange[];
   // All structures, but only when they changed since the previous snapshot

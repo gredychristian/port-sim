@@ -35,9 +35,20 @@
 // Tugboats (Task 37) are the detailed model (models/tugboat.ts), drawn
 // with instancing by layers/tugs.ts, their waterline on the sea surface.
 // Without a tugboat model in the data, the stand-in boxes are drawn.
+//
+// RTGs and reach stackers (Task 37) are the detailed models (models/rtg.ts,
+// models/reachStacker.ts), one copy per machine, drawn by
+// layers/yardMachines.ts from Snapshot.yardMachines at the cranes' game
+// clock, the same way as the HMCs: the container hangs under the spreader
+// (carryMatrix). Without their models in the data, the stand-ins are drawn.
 import * as THREE from 'three';
 import { poseAt } from '../../shared/craneMotion';
-import { MOVER_STRIDE, MoverKind, type CraneView } from '../../shared/protocol';
+import {
+  MOVER_STRIDE,
+  MoverKind,
+  type CraneView,
+  type YardMachineView,
+} from '../../shared/protocol';
 import { CONTAINER_WIDTH_M } from '../../shared/geometry';
 import { TIME_SCALE } from '../../shared/time';
 import type { CraneKey, EquipmentItem, GateTruckRules } from '../../shared/types';
@@ -48,6 +59,7 @@ import { hasTugModel } from '../models/tugboat';
 import { LAND_HEIGHT_M } from './terrain';
 import { createTruckDrawer, type TruckModelInput } from './trucks';
 import { createTugDrawer } from './tugs';
+import { createYardMachineDrawer } from './yardMachines';
 import { MOVER } from '../palette';
 
 // Sizes from equipment.json footprints (render may not import data/).
@@ -81,7 +93,7 @@ const RTG_SILL_COLOR = MOVER.rtgSill;
  * forwardM along the model's +x and upM above its base, turned by yaw from
  * the model's heading. Trucks carry it on the deck, lengthwise. Cranes
  * without a moving model hold it at a fixed spot (in front of the reach
- * stacker, under the RTG trolley until Task 37, the HMC stand-in's boom).
+ * stacker stand-in, under the RTG stand-in's trolley, the HMC stand-in's boom).
  */
 const CARRY: Record<number, { forwardM: number; upM: number; yaw: number }> = {
   [MoverKind.truck]: { forwardM: 0, upM: DEFAULT_TRUCK_DECK_M, yaw: 0 },
@@ -117,6 +129,8 @@ export interface MoverLayer {
   push(movers: Float32Array, timeMs: number): void; // a new snapshot arrived
   /** The cranes of the same snapshot, with its game time and speed. */
   pushCranes(cranes: CraneView[], gameTime: number, speed: number, timeMs: number): void;
+  /** The RTGs and reach stackers of the same snapshot (after pushCranes: the same clock). */
+  pushYardMachines(views: YardMachineView[]): void;
   /** Once per frame; the camera picks each crane's LOD (always LOD1 in the design view). */
   update(nowMs: number, camera?: THREE.Camera, designView?: boolean): void;
   pick(raycaster: THREE.Raycaster): number | null; // id of the nearest object hit
@@ -270,6 +284,7 @@ export function createMoverLayer(): MoverLayer {
   for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
   const trucks = createTruckDrawer(group); // the detailed trucks (setEquipment)
   const tugs = createTugDrawer(group); // the detailed tugboats (setEquipment)
+  const yardMachines = createYardMachineDrawer(group); // the detailed RTGs, reach stackers
 
   // The detailed HMC (setEquipment), and the cranes drawn with it.
   let hmc: { item: HmcItem; lods: ModelLods } | null = null;
@@ -431,6 +446,7 @@ export function createMoverLayer(): MoverLayer {
       }
       trucks.setModels(models);
       tugs.setModel(items.find(hasTugModel) ?? null);
+      yardMachines.setModels(items);
       for (const k of kinds.values()) {
         for (const p of k.parts) {
           group.remove(p.mesh);
@@ -453,6 +469,10 @@ export function createMoverLayer(): MoverLayer {
       craneViews = new Map(views.map((v) => [v.id, v]));
     },
 
+    pushYardMachines(views) {
+      yardMachines.setViews(views);
+    },
+
     push(data, timeMs) {
       prev = cur;
       cur = { data, timeMs };
@@ -472,7 +492,8 @@ export function createMoverLayer(): MoverLayer {
         const own =
           (kind === MoverKind.hmc && hmc) ||
           trucks.has(kind) ||
-          (kind === MoverKind.tug && tugs.has());
+          (kind === MoverKind.tug && tugs.has()) ||
+          yardMachines.has(kind);
         k.count = own ? 0 : (counts.get(kind) ?? 0);
         for (const p of k.parts) {
           if (k.count > p.mesh.instanceMatrix.count) {
@@ -495,6 +516,7 @@ export function createMoverLayer(): MoverLayer {
       const craneT = craneClock(nowMs);
       trucks.begin(camera ? camPos : null, designView ?? false);
       tugs.begin(camera ? camPos : null, designView ?? false);
+      yardMachines.begin(camera ? camPos : null, designView ?? false);
       // t goes 0 -> 1 over one snapshot interval after cur arrived.
       const interval = prev ? Math.max(1, cur.timeMs - prev.timeMs) : 1;
       const t = prev ? Math.min(1, Math.max(0, (nowMs - cur.timeMs) / interval)) : 1;
@@ -533,6 +555,11 @@ export function createMoverLayer(): MoverLayer {
           tugs.add(d[o]!, x, z, heading);
           continue;
         }
+        if (yardMachines.has(d[o + 1]!)) {
+          const hook = yardMachines.add(d[o]!, d[o + 1]!, x, z, heading, craneT, clock.snapTime);
+          if (hook) hooks.set(d[o]!, hook);
+          continue;
+        }
         pos.set(x, k.baseY, z);
         rot.setFromAxisAngle(up, heading);
         matrix.compose(pos, rot, one);
@@ -543,6 +570,7 @@ export function createMoverLayer(): MoverLayer {
       }
       trucks.end();
       tugs.end();
+      yardMachines.end();
       for (const [id, c] of cranes) if (c.seen !== frameNo) dropCrane(id);
       for (const k of kinds.values()) {
         k.ids.length = k.count;
@@ -569,7 +597,11 @@ export function createMoverLayer(): MoverLayer {
         const [hit] = raycaster.intersectObject(c.root, true);
         if (hit && (!best || hit.distance < best.distance)) best = { id, distance: hit.distance };
       }
-      for (const hit of [trucks.pick(raycaster), tugs.pick(raycaster)]) {
+      for (const hit of [
+        trucks.pick(raycaster),
+        tugs.pick(raycaster),
+        yardMachines.pick(raycaster),
+      ]) {
         if (hit && (!best || hit.distance < best.distance)) best = hit;
       }
       return best?.id ?? null;

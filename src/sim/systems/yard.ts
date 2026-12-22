@@ -17,9 +17,13 @@
 // (rehandled) to another stack of the block first, one whole cycle each.
 //
 // The work, for a job whose truck stands in the block's drive lane (stage
-// yard, systems/jobs.ts): the nearest free machine posted to the block
-// (whose way there is clear, sim/rail.ts) moves along the block to the
-// stack, then:
+// yard, systems/jobs.ts; close to the rows, shared/yardMachines.ts): the
+// nearest free machine posted to the block (whose way there is clear,
+// sim/rail.ts) moves along the block to the stack, on its own line across
+// the block (an RTG straddling the truck and the rows, a reach stacker in
+// the lane beside the truck), then works in half cycles (sim/yardWork.ts:
+// traverse, lower, latch, hoist; the container changes hands at the
+// latch, so it is always on the truck, on the spreader, or on a stack):
 // - discharge: lifts the container off the terminal truck (the truck is
 //   free again once its load is empty: two 20 ft for this block come off
 //   one by one) and puts it on the stack. The container now waits for
@@ -34,12 +38,7 @@
 //   its whole load is on (stage quay, systems/cranes.ts).
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
-import {
-  BAYS_PER_SLOT,
-  angleToDir,
-  isYardPlacementValid,
-  yardSlotCenter,
-} from '../../shared/geometry';
+import { BAYS_PER_SLOT, isYardPlacementValid, yardSlotCenter } from '../../shared/geometry';
 import { SECONDS_PER_HOUR } from '../../shared/time';
 import type {
   Container,
@@ -64,8 +63,6 @@ import {
   atAlong,
   freeUnit,
   halfLengthM,
-  lift,
-  liftS,
   moveToward,
   releaseTruck,
   speedMs,
@@ -76,6 +73,17 @@ import {
 } from '../rail';
 import { extraYardTiers } from '../upgrades';
 import type { World } from '../world';
+import { areaPoint, truckAcross } from '../../shared/yardMachines';
+import {
+  followYardMotion,
+  jobTruckTarget,
+  machineAcross,
+  stackTarget,
+  startYardHalf,
+  yardBusy,
+  yardLatchNow,
+  yardModelOf,
+} from '../yardWork';
 
 const rules: RulesData = rulesJson;
 
@@ -224,11 +232,9 @@ export function laneSpot(w: World, stack: YardStack, size: ContainerSize): Vec2 
   const block = blockOf(w, stack.blockId);
   if (!shape || !block) return null;
   const slot = yardSlotCenter(block, stack.bay, 0, size);
-  const left = angleToDir(shape.rotation + Math.PI / 2);
-  // The lane runs along the right side (rows start at its left edge).
-  const across = -shape.widthM / 2 + rules.yard.equipmentLaneM / 2;
-  const mid = { x: shape.center.x + left.x * across, z: shape.center.z + left.z * across };
-  return atAlong(shape, mid, alongOf(shape, slot));
+  // The lane runs along the right side; the truck stands in it close to the first row.
+  const across = truckAcross(shape, block, rules.yard).line;
+  return areaPoint(shape, alongOf(shape, slot), across);
 }
 
 /** The stack a job's yard machine works at: where the container goes, or where it stands. */
@@ -239,14 +245,20 @@ export function jobStack(w: World, job: Job): YardStack | null {
   return { blockId: c.loc.blockId, bay: c.loc.bay, row: c.loc.row };
 }
 
-/** Where a yard machine stands to work at a stack: level with it, keeping its place across the block. */
+/**
+ * Where a yard machine stands to work at a stack: level with it, on its
+ * line across the block (sim/yardWork.ts; without a model, where it is
+ * across).
+ */
 function workPoint(w: World, u: Unit, stack: YardStack, size: ContainerSize): Vec2 | null {
   const shape = yardShapeOf(w, stack.blockId);
   const block = blockOf(w, stack.blockId);
   if (!shape || !block) return null;
   const at = alongOf(shape, yardSlotCenter(block, stack.bay, 0, size));
   const room = Math.max(0, shape.lengthM / 2 - halfLengthM(u));
-  return atAlong(shape, u.pos, Math.max(-room, Math.min(room, at)));
+  const along = Math.max(-room, Math.min(room, at));
+  const across = machineAcross(w, u, stack.blockId);
+  return across === null ? atAlong(shape, u.pos, along) : areaPoint(shape, along, across);
 }
 
 /** What a machine of a block covers now: where it stands and where its job takes it. */
@@ -269,7 +281,7 @@ function freeMachine(w: World, stack: YardStack, size: ContainerSize): Unit | un
   const shape = yardShapeOf(w, stack.blockId);
   if (!shape) return undefined;
   const free = machinesIn(w, stack.blockId).filter(
-    (u) => u.state === 'idle' && !u.jobId && takesWork(u),
+    (u) => u.state === 'idle' && !u.jobId && takesWork(u) && !yardBusy(w, u),
   );
   const options = free
     .map((u) => {
@@ -342,97 +354,172 @@ function onJobTruck(job: Job, c: Container): boolean {
   return c.loc.at === 'gateTruck' && c.loc.truckId === job.truckId;
 }
 
-/** One step of the work at a stack, once the machine stands there. */
+/** True when a stack has room for one more container (the top tier may have dropped). */
+function hasRoom(w: World, s: YardStack): boolean {
+  const h = stacksOf(w, s.blockId).get(key(s.bay, s.row))?.length ?? 0;
+  return h < topTier(w, s.blockId);
+}
+
+/**
+ * One step of the work at a stack, once the machine stands there: the
+ * container changes hands at a latch; otherwise, once the spreader is
+ * still, the next half cycle starts (sim/yardWork.ts).
+ */
 function work(w: World, job: Job, u: Unit, c: Container): void {
-  const half = liftS(u);
+  if (yardLatchNow(w, u)) {
+    latched(w, job, u, c);
+    return;
+  }
+  if (yardBusy(w, u)) return;
+  // A container dug out of the way is on the spreader: onto its other stack.
+  const m = u.yardMotion;
+  const held = m && m.containerId !== c.id ? w.containers.get(m.containerId) : undefined;
+  if (held?.loc.at === 'unit' && held.loc.unitId === u.id) {
+    let to = job.rehandleTo;
+    if (!to || !hasRoom(w, to)) {
+      const here = c.loc.at === 'yard' ? { bay: c.loc.bay, row: c.loc.row } : undefined;
+      const blockId = to?.blockId ?? (c.loc.at === 'yard' ? c.loc.blockId : undefined);
+      const next = blockId === undefined ? null : stackIn(w, blockId, held.size, here);
+      if (!next) return; // nowhere to put it yet
+      job.rehandleTo = to = next;
+    }
+    const target = stackTarget(w, to, held, true);
+    if (target) startYardHalf(w, u, 'place', target, held);
+    return;
+  }
   if (job.kind === 'discharge' || job.kind === 'receive') {
     if (onJobTruck(job, c)) {
-      if (lift(w, job, u, half)) {
-        moveContainer(w, c, { at: 'unit', unitId: u.id });
-        // A terminal truck is free at once; a shipper's truck drives out once it is stacked.
-        if (job.kind === 'discharge') {
-          releaseTruck(
-            w.units.find((x) => x.id === job.truckId),
-            job,
-          );
-        }
-      }
+      const target = jobTruckTarget(w, job, c);
+      if (target) startYardHalf(w, u, 'pick', target, c);
       return;
     }
     if (c.loc.at !== 'unit' || c.loc.unitId !== u.id || !job.to) return;
-    if (job.liftUntil === undefined) {
-      // Still room? (A machine that stacks lower may have come.) Else the next stack in the block.
+    // Still room? (A machine that stacks lower may have come.) Else the next stack in the block.
+    if (!hasRoom(w, job.to)) {
       const to = job.to;
-      const h = stacksOf(w, to.blockId).get(key(to.bay, to.row))?.length ?? 0;
-      if (h >= topTier(w, to.blockId)) {
-        delete job.to;
-        const next = stackIn(w, to.blockId, c.size);
-        job.to = next ?? to;
-        if (!next) return; // full: wait for room
-      }
-    }
-    if (lift(w, job, u, half)) {
-      putOn(w, c, job.to);
       delete job.to;
-      freeUnit(u);
-      stacked(w, job, c);
+      const next = stackIn(w, to.blockId, c.size);
+      job.to = next ?? to;
+      if (!next) return; // full: wait for room
     }
+    const target = stackTarget(w, job.to, c, true);
+    if (target) startYardHalf(w, u, 'place', target, c);
     return;
   }
   // pickup, load
   if (c.loc.at === 'yard') {
     const here: YardStack = { blockId: c.loc.blockId, bay: c.loc.bay, row: c.loc.row };
-    if (job.liftUntil === undefined) {
-      const top = topOf(w, here);
-      if (top && top !== c) {
-        // Being lifted for its own truck: wait for it.
-        if (w.jobs.some((j) => j.containerId === top.id && j.yardUnitId !== undefined)) return;
-        // Dig it out: the one on top goes to another stack first (a whole cycle).
-        const to = stackIn(w, here.blockId, top.size, here);
-        if (!to) return; // nowhere to put it yet
-        job.rehandleTo = to;
-        lift(w, job, u, 2 * half);
-        return;
-      }
-      lift(w, job, u, half);
+    const top = topOf(w, here);
+    if (top && top !== c) {
+      // Being lifted for its own truck: wait for it.
+      if (w.jobs.some((j) => j.containerId === top.id && j.yardUnitId !== undefined)) return;
+      // Dig it out: the one on top goes to another stack first (a whole cycle).
+      const to = stackIn(w, here.blockId, top.size, here);
+      if (!to) return; // nowhere to put it yet
+      job.rehandleTo = to;
+      const target = stackTarget(w, here, top, false);
+      if (target) startYardHalf(w, u, 'pick', target, top);
       return;
     }
-    if (!lift(w, job, u, 0)) return;
-    if (job.rehandleTo) {
-      const top = topOf(w, here);
-      if (top && top !== c) putOn(w, top, job.rehandleTo);
-      delete job.rehandleTo;
-    } else {
-      moveContainer(w, c, { at: 'unit', unitId: u.id });
+    const target = stackTarget(w, here, c, false);
+    if (target) startYardHalf(w, u, 'pick', target, c);
+    return;
+  }
+  if (c.loc.at === 'unit' && c.loc.unitId === u.id && job.truckId !== undefined) {
+    const target = jobTruckTarget(w, job, c);
+    if (target) startYardHalf(w, u, 'place', target, c);
+  }
+}
+
+/** The spreader's twistlocks just locked or let go: the container changes hands. */
+function latched(w: World, job: Job, u: Unit, c: Container): void {
+  const m = u.yardMotion;
+  const moving = m ? w.containers.get(m.containerId) : undefined;
+  if (!m || !moving) return;
+  if (m.half === 'pick') {
+    moveContainer(w, moving, { at: 'unit', unitId: u.id });
+    if (moving !== c) return; // dug out of the way
+    if (job.kind === 'discharge') {
+      // A terminal truck is free at once; a shipper's truck drives out once it is stacked.
+      releaseTruck(
+        w.units.find((x) => x.id === job.truckId),
+        job,
+      );
+    } else if (job.kind === 'pickup' || job.kind === 'load') {
       earnStorage(w, c); // off its stack for good: to its owner's truck or to its ship
     }
     return;
   }
-  if (c.loc.at === 'unit' && c.loc.unitId === u.id && job.truckId !== undefined) {
-    if (lift(w, job, u, half)) {
-      freeUnit(u);
-      delete job.yardUnitId;
-      delete job.truckParked;
-      if (job.kind === 'load') {
-        // On the terminal truck (its half of the chassis with two 20 ft), to the crane at the quay.
-        const slot = job.truckSlot;
-        moveContainer(
-          w,
-          c,
-          slot ? { at: 'unit', unitId: job.truckId, slot } : { at: 'unit', unitId: job.truckId },
-        );
-        job.stage = 'quay';
-        return;
-      }
-      moveContainer(w, c, { at: 'gateTruck', truckId: job.truckId });
-      delete job.passedGate; // out through the gate again
-      job.stage = 'out';
-    }
+  if (moving !== c) {
+    // The one dug out stands on its other stack now.
+    if (job.rehandleTo) putOn(w, moving, job.rehandleTo);
+    delete job.rehandleTo;
+    return;
   }
+  if (job.kind === 'discharge' || job.kind === 'receive') {
+    if (!job.to) return;
+    putOn(w, c, job.to);
+    delete job.to;
+    freeUnit(u);
+    stacked(w, job, c);
+    return;
+  }
+  // pickup, load: on the truck.
+  freeUnit(u);
+  delete job.yardUnitId;
+  delete job.truckParked;
+  if (job.kind === 'load' && job.truckId !== undefined) {
+    // On the terminal truck (its half of the chassis with two 20 ft), to the crane at the quay.
+    const slot = job.truckSlot;
+    moveContainer(
+      w,
+      c,
+      slot ? { at: 'unit', unitId: job.truckId, slot } : { at: 'unit', unitId: job.truckId },
+    );
+    job.stage = 'quay';
+    return;
+  }
+  if (job.truckId !== undefined) moveContainer(w, c, { at: 'gateTruck', truckId: job.truckId });
+  delete job.passedGate; // out through the gate again
+  job.stage = 'out';
+}
+
+/** A reach stacker turns this fast toward where it drives (radians per game second). */
+const TURN_RAD_S = 0.6;
+/** A reach stacker drives sideways for shorter moves than this, instead of turning (meters). */
+const TURN_MIN_M = 6;
+
+/**
+ * Moves a machine toward its work point. A reach stacker going farther
+ * turns to face its way first (an RTG drives along its block as it
+ * stands). True once it is there.
+ */
+function driveToward(u: Unit, goal: Vec2, dt: number): boolean {
+  const dx = goal.x - u.pos.x;
+  const dz = goal.z - u.pos.z;
+  const d = Math.hypot(dx, dz);
+  if (yardModelOf(u)?.kind === 'reachStacker' && d > TURN_MIN_M) {
+    // Forward or backward, whichever is nearer to its heading.
+    let want = Math.atan2(-dz, dx);
+    let diff = Math.atan2(Math.sin(want - u.heading), Math.cos(want - u.heading));
+    if (Math.abs(diff) > Math.PI / 2) {
+      want += Math.PI;
+      diff = Math.atan2(Math.sin(want - u.heading), Math.cos(want - u.heading));
+    }
+    const step = TURN_RAD_S * dt;
+    if (Math.abs(diff) > step) {
+      u.heading += Math.sign(diff) * step;
+      return false;
+    }
+    u.heading = want;
+  }
+  return moveToward(u, goal, speedMs(u) * dt);
 }
 
 /** One step of the yard system. */
 export function yard(w: World, dt: number): void {
+  // Machines whose spreader moves stand where their motion says.
+  for (const u of w.units) if (u.yardMotion) followYardMotion(w, u);
   for (const job of [...w.jobs]) {
     if (job.stage !== 'yard') continue;
     // A machine starts once the truck stands there; it goes on after the truck left.
@@ -447,8 +534,11 @@ export function yard(w: World, dt: number): void {
       job.yardUnitId = u.id;
       takeUnit(u, job);
     }
-    const goal = stack ? workPoint(w, u, stack, c.size) : u.pos;
-    if (!goal || !moveToward(u, goal, speedMs(u) * dt)) continue;
+    // A half cycle under way goes on where it is; otherwise to the stack first.
+    if (!yardBusy(w, u)) {
+      const goal = stack ? workPoint(w, u, stack, c.size) : u.pos;
+      if (!goal || !driveToward(u, goal, dt)) continue;
+    }
     work(w, job, u, c);
   }
 }

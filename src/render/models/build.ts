@@ -207,3 +207,53 @@ export function bevelBox(
 export function modelMaterial(): THREE.MeshLambertMaterial {
   return new THREE.MeshLambertMaterial({ color: NO_TINT, vertexColors: true });
 }
+
+/** A group holding a near and a far object, named for the LOD switch (lod0, lod1). */
+export function lodPair(name: string, near: THREE.Object3D, far: THREE.Object3D): THREE.Group {
+  const g = new THREE.Group();
+  g.name = name;
+  near.name = 'lod0';
+  far.name = 'lod1';
+  g.add(near, far);
+  return g;
+}
+
+/** A box of one color from min to max corner. */
+export function colorBox(min: Vec3, max: Vec3, color: number): THREE.BufferGeometry {
+  return new Surface(color).box(min, max).geometry();
+}
+
+/** A square beam from a to b (any direction), t thick. */
+export function beam(a: Vec3, b: Vec3, t: number, color: number): THREE.BufferGeometry {
+  const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const len = dir.length();
+  const g = new THREE.BoxGeometry(len, t, t);
+  g.applyQuaternion(
+    new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.normalize()),
+  );
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return painted(g, color);
+}
+
+/** A tyre with its rim (axle across, along z), standing on the ground at x, z. */
+export function tyre(
+  x: number,
+  z: number,
+  diameter: number,
+  width: number,
+  tyreColor: number,
+  rimColor: number,
+  near: boolean,
+): THREE.BufferGeometry[] {
+  const t = new THREE.CylinderGeometry(diameter / 2, diameter / 2, width, near ? 10 : 6);
+  t.rotateX(Math.PI / 2);
+  t.translate(x, diameter / 2, z);
+  const parts = [painted(t, tyreColor)];
+  if (near) {
+    const rim = new THREE.CylinderGeometry(diameter / 4, diameter / 4, width + 0.04, 6);
+    rim.rotateX(Math.PI / 2);
+    rim.translate(x, diameter / 2, z);
+    parts.push(painted(rim, rimColor));
+  }
+  return parts;
+}

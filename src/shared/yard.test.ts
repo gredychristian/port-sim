@@ -3,7 +3,7 @@ import { YARD_ROW_WIDTH_M, YARD_SLOT_LENGTH_M, rectCorners, yardSlotCenter } fro
 import type { YardBlockShape, YardRules } from './types';
 import { TEU_PER_SLOT_TIER, defaultLaneSizes, yardBlockOf, yardLayout } from './yard';
 
-const RULES: YardRules = { equipmentLaneM: 15, capacityTiers: 5 };
+const RULES: YardRules = { equipmentLaneM: 15, capacityTiers: 5, truckLineM: 2.2, truckSideM: 3.6 };
 
 const block = (lengthM: number, widthM: number, rotation = 0): YardBlockShape => ({
   type: 'yardBlock',

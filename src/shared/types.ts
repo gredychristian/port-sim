@@ -368,6 +368,49 @@ export interface Unit {
   speedLevel?: number;
   /** HMC: what its hook does now, or did last (systems/cranes.ts). None = parked boom. */
   motion?: CraneMotion;
+  /** RTG or reach stacker: what its spreader does now, or did last (systems/yard.ts). None = parked. */
+  yardMotion?: YardMotion;
+}
+
+/**
+ * One key pose of a yard machine (RTG or reach stacker) and its spreader
+ * (shared/yardMachines.ts). At gameTime t the machine's middle stands
+ * `body` meters along its block from the motion's center, turned to
+ * `heading`; the spreader hangs x meters forward and z meters to the left
+ * of that middle (in the machine's own frame), its bottom at world height
+ * y, its long side turned to `yaw`. RTG: x = 0 and z is the trolley across
+ * the gantry. Reach stacker: z = 0 and x is the reach of its boom.
+ */
+export interface YardKey {
+  t: number;
+  body: number;
+  heading: number;
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+}
+
+/**
+ * What a yard machine's spreader does (runtime state, saved with the
+ * unit), like CraneMotion: key poses in time order, straight lines
+ * between them (headings the short way). After the last key the spreader
+ * stays in that pose relative to the machine. latchAt: gameTime the
+ * spreader locks onto or lets go of the container (null once done);
+ * endAt: the time of the last key.
+ */
+export interface YardMotion {
+  center: Vec2;
+  /** The block's rotation: `body` moves along it. */
+  along: number;
+  keys: YardKey[];
+  latchAt: number | null;
+  endAt: number;
+  /** The container this half moves (a rehandled one may not be the job's). */
+  containerId: number;
+  /** Length the spreader is set to. */
+  spreader: ContainerSize;
+  half: 'pick' | 'place';
 }
 
 /**
@@ -477,7 +520,6 @@ export interface Job {
   rehandleTo?: YardStack; // pickup, load: a container on top of it is moved here first
   toShip?: ShipStack; // load: where on board it goes, kept for it (the tier is the top then)
   startAt?: number; // pickup, receive: gameTime the cargo owner's truck sets off
-  liftUntil?: number; // gameTime the crane or yard machine finishes its lift
 }
 
 /**
@@ -1035,6 +1077,13 @@ export interface YardRules {
   equipmentLaneM: number;
   /** Stack height used for the capacity shown in the design mode. */
   capacityTiers: number;
+  /**
+   * A truck served in the drive lane stands with its middle this far from
+   * the first row's outer edge (close to the stacks, under an RTG).
+   */
+  truckLineM: number;
+  /** The truck's outer side, this far from the first row: yard machines keep clear of it. */
+  truckSideM: number;
 }
 
 /** Roads drawn by the player (GDD 3.6 and 4.3, rules.json road). */
@@ -1090,7 +1139,10 @@ export interface EquipmentItem {
     deckHeightM?: number; // terminal truck: top of its chassis, where a container stands
   };
   footprint: { lengthM: number; widthM: number };
-  /** HMC: the parts of one half cycle (shares of 3600 / movesPerHour / 2, adding up to 1). */
+  /**
+   * HMC, RTG, reach stacker: the parts of one half cycle (slew is the traverse for the
+   * yard machines; shares of 3600 / movesPerHour / 2, adding up to 1).
+   */
   cycle?: CraneCycle;
   /** HMC: sizes of the procedural model (render/models/hmc.ts). */
   modelSpec?: HmcModelSpec;
@@ -1098,6 +1150,60 @@ export interface EquipmentItem {
   truckModel?: TruckModelSpec;
   /** Tugboat: sizes of the hull and superstructure model (render/models/tugboat.ts). */
   tugModel?: TugModelSpec;
+  /** RTG: sizes of the gantry model (render/models/rtg.ts, shared/yardMachines.ts). */
+  rtgModel?: RtgModelSpec;
+  /** Reach stacker: sizes of the model (render/models/reachStacker.ts, shared/yardMachines.ts). */
+  reachStackerModel?: ReachStackerModelSpec;
+}
+
+/**
+ * Sizes of an RTG model (equipment.json rtgModel), meters. Along = its
+ * travel along the block (+x, footprint.lengthM between the sill ends),
+ * across = z: the span from leg to leg is not fixed, it follows the rows
+ * of the block it works in (shared/yardMachines.ts rtgFrame).
+ */
+export interface RtgModelSpec {
+  liftHeightM: number; // the spreader's bottom at its highest
+  legClearM: number; // between a leg and the truck's outer side, or the last row
+  leg: { widthM: number; depthM: number }; // a leg's section: across, along
+  sill: { heightM: number; widthM: number }; // the beam along the bottom of each side
+  wheel: { diameterM: number; widthM: number }; // two at each end of a sill
+  girder: { depthM: number; widthM: number; gapM: number }; // two across the top, gapM apart along
+  trolley: { lengthM: number; widthM: number; heightM: number }; // runs on the girders, across
+  cabin: { lengthM: number; widthM: number; heightM: number }; // hangs under the trolley
+  engine: { lengthM: number; widthM: number; heightM: number }; // the genset on one sill
+  spreader: { heightM: number; headblockM: number };
+}
+
+/**
+ * Sizes of a reach stacker model (equipment.json reachStackerModel),
+ * meters. Along = its heading (+x), y up from the ground; "forward" is
+ * measured from its middle (its sim position).
+ */
+export interface ReachStackerModelSpec {
+  frontM: number; // its middle to its front (where the front tyres end)
+  truckClearM: number; // its front stays this far from a served truck's side
+  chassis: { widthM: number; heightM: number; clearanceM: number; rearM: number }; // rearM: middle to the rear
+  wheel: {
+    frontM: number; // diameter, front (twin tyres)
+    rearM: number; // diameter, rear (steering)
+    widthM: number;
+    frontAxleM: number; // forward of the middle
+    rearAxleM: number; // forward of the middle (< 0: behind it)
+  };
+  cab: { forwardM: number; lengthM: number; widthM: number; heightM: number };
+  counterweight: { lengthM: number; heightM: number };
+  boom: {
+    pivotForwardM: number; // its foot, forward of the middle (< 0: behind it)
+    pivotHeightM: number;
+    baseLengthM: number; // the outer section, foot to its mouth
+    maxExtensionM: number; // the inner section out of the mouth, at most
+    depthM: number;
+    widthM: number;
+  };
+  cylinder: { forwardM: number; heightM: number; boomAtM: number; diameterM: number }; // lift ram: frame to boom
+  head: { dropM: number }; // boom tip down to the spreader's top
+  spreader: { heightM: number };
 }
 
 /**

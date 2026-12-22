@@ -99,6 +99,7 @@ describe('tugboat model', () => {
       ships: [],
       equipment: equipment.items,
       gateTrucks: (rulesJson as RulesData).gateTrucks,
+      yard: (rulesJson as RulesData).yard,
     }).filter((e) => e.name.includes(item.id));
     expect(entries).toHaveLength(1);
     expect(entries[0]!.sizeM.length).toBe(item.footprint.lengthM);

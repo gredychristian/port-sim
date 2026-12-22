@@ -9,14 +9,14 @@
 //
 // A lift takes half of the machine's cycle (3600 / specs.movesPerHour
 // game seconds): one half to pick the container up, one half to put it
-// down. A unit upgrade (sim/upgrades.ts) makes both the moves and the
-// lifts faster. No random numbers here.
+// down (sim/craneWork.ts and sim/yardWork.ts plan the motions). A unit
+// upgrade (sim/upgrades.ts) makes both the moves and the lifts faster. No
+// random numbers here.
 import { angleToDir } from '../shared/geometry';
 import type { ChassisSlot, Job, RectShape, Unit, Vec2 } from '../shared/types';
 import { kmhToMs } from '../shared/units';
 import { equipmentItem } from './equipment';
 import { unitSpeedFactor } from './upgrades';
-import type { World } from './world';
 
 /** A stretch along a quay or block, meters from its center: what a machine covers. */
 export interface Stretch {
@@ -75,21 +75,6 @@ export function speedMs(u: Unit): number {
 export function liftS(u: Unit): number {
   const perHour = equipmentItem(u.equipmentId)?.specs.movesPerHour ?? 0;
   return perHour > 0 ? Math.round(3600 / perHour / 2 / unitSpeedFactor(u)) : 60;
-}
-
-/**
- * Runs a lift of `seconds` for a job: starts it (and sends craneMove for
- * the sound) when none runs. True in the step it is done.
- */
-export function lift(w: World, job: Job, u: Unit, seconds: number): boolean {
-  if (job.liftUntil === undefined) {
-    job.liftUntil = w.gameTime + seconds;
-    w.events.push({ type: 'craneMove', unitId: u.id });
-    return false;
-  }
-  if (w.gameTime < job.liftUntil) return false;
-  delete job.liftUntil;
-  return true;
 }
 
 /** The unit no longer works for a job: it stands idle where it is. */

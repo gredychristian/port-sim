@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "items": [
     {
       "id": "hmc-lhm-420",
@@ -59,7 +59,20 @@
         "spanRows": 6,
         "maxSpeedKmh": 7.8
       },
-      "footprint": { "lengthM": 12, "widthM": 26 }
+      "footprint": { "lengthM": 12, "widthM": 26 },
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "rtgModel": {
+        "liftHeightM": 18.2,
+        "legClearM": 0.8,
+        "leg": { "widthM": 1, "depthM": 1.4 },
+        "sill": { "heightM": 1.5, "widthM": 1.2 },
+        "wheel": { "diameterM": 1.6, "widthM": 0.55 },
+        "girder": { "depthM": 1.8, "widthM": 0.9, "gapM": 5.2 },
+        "trolley": { "lengthM": 6.6, "widthM": 5.4, "heightM": 1.6 },
+        "cabin": { "lengthM": 2, "widthM": 1.8, "heightM": 2.3 },
+        "engine": { "lengthM": 5, "widthM": 2, "heightM": 2.4 },
+        "spreader": { "heightM": 0.9, "headblockM": 1.1 }
+      }
     },
     {
       "id": "reach-stacker-45",
@@ -70,7 +83,33 @@
       "lifeYears": 12,
       "delivery": { "by": "road", "leadDays": 1, "batch": 2 },
       "specs": { "movesPerHour": 20, "maxLiftT": 45, "stackTiers": 5, "maxSpeedKmh": 25 },
-      "footprint": { "lengthM": 11, "widthM": 4.2 }
+      "footprint": { "lengthM": 11, "widthM": 4.2 },
+      "cycle": { "slew": 0.4, "lower": 0.25, "latch": 0.1, "hoist": 0.25 },
+      "reachStackerModel": {
+        "frontM": 5.5,
+        "truckClearM": 0.6,
+        "chassis": { "widthM": 4.2, "heightM": 1.9, "clearanceM": 0.45, "rearM": 5.5 },
+        "wheel": {
+          "frontM": 1.65,
+          "rearM": 1.45,
+          "widthM": 0.65,
+          "frontAxleM": 3.3,
+          "rearAxleM": -2.7
+        },
+        "cab": { "forwardM": 0.4, "lengthM": 2.2, "widthM": 1.7, "heightM": 1.9 },
+        "counterweight": { "lengthM": 1.4, "heightM": 1.6 },
+        "boom": {
+          "pivotForwardM": -4.2,
+          "pivotHeightM": 4,
+          "baseLengthM": 10.5,
+          "maxExtensionM": 9,
+          "depthM": 1.1,
+          "widthM": 0.9
+        },
+        "cylinder": { "forwardM": 1, "heightM": 1.9, "boomAtM": 5, "diameterM": 0.42 },
+        "head": { "dropM": 1.3 },
+        "spreader": { "heightM": 0.9 }
+      }
     },
     {
       "id": "terminal-truck",

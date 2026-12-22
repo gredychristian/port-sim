@@ -12,12 +12,21 @@ import type {
   ShipClass,
   ShippingLine,
   TruckModelSpec,
+  YardRules,
 } from '../../shared/types';
+import { rtgSpanM } from '../../shared/yardMachines';
 import { CONTAINER_FALLBACK, NO_TINT, TRUCK } from '../palette';
 import type { ModelLods } from './build';
 import { buildContainerModel } from './container';
 import { buildFeederShipModel, feederHeightM, hasShipModel } from './feederShip';
 import { buildHmcModel, hasHmcModel, hmcHeightM, poseHmc } from './hmc';
+import {
+  buildReachStackerModel,
+  hasReachStackerModel,
+  poseReachStacker,
+  reachStackerHeightM,
+} from './reachStacker';
+import { buildRtgModel, hasRtgModel, poseRtg } from './rtg';
 import { buildTruckModel, setWheelTurn } from './truck';
 import { buildTugboatModel, hasTugModel, tugHeightM } from './tugboat';
 
@@ -28,6 +37,7 @@ export interface ModelSpecs {
   ships: ShipClass[]; // ships.json classes: those with a model spec get a model
   equipment: EquipmentItem[]; // equipment.json: the items with a model spec get a model
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' truck model
+  yard: YardRules; // rules.json: where the truck stands in a block (an RTG's span)
 }
 
 /** One model in the gallery, drawn once or a few times side by side. */
@@ -171,6 +181,54 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       },
     };
   });
+  const rtgs = specs.equipment.filter(hasRtgModel).map((item): GalleryEntry => {
+    // As wide as a block of its spanRows rows needs (over the truck and the rows).
+    const rows = item.specs.spanRows ?? 6;
+    const lods = buildRtgModel(item, rtgSpanM(rows, specs.yard, item.rtgModel));
+    const l = lods.layout;
+    const reach = l.spanM / 2 - item.rtgModel.leg.widthM - 1.5;
+    return {
+      name: `${item.brand} ${item.model} (${item.id}): ${rows} baris`,
+      sizeM: { length: l.lengthM, width: 2 * Math.max(-l.minZ, l.maxZ), height: l.heightM },
+      lods,
+      copies: [{ color: NO_TINT }],
+      showParts: true,
+      // A slow demo: the trolley across, the spreader down and up, 40 ft and 20 ft.
+      animate: (parts, t) => {
+        poseRtg(parts, item, l, {
+          trolleyZ: reach * Math.sin(t * 0.3),
+          hookY: 1 + (item.rtgModel.liftHeightM - 1) * ((Math.cos(t * 0.7) + 1) / 2),
+          yaw: 0,
+          size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
+        });
+      },
+    };
+  });
+  const stackers = specs.equipment.filter(hasReachStackerModel).map((item): GalleryEntry => {
+    const m = item.reachStackerModel;
+    const far = m.boom.maxExtensionM; // how far past its front the demo reaches
+    return {
+      name: `${item.brand} ${item.model} (${item.id})`,
+      sizeM: {
+        length: 2 * (m.frontM + far + c.widthM),
+        width: c.lengthM[40],
+        height: reachStackerHeightM(item),
+      },
+      lods: buildReachStackerModel(item),
+      copies: [{ color: NO_TINT }],
+      showParts: true,
+      // A slow demo: the boom out and in, the spreader down and up (across), 40 ft and 20 ft.
+      animate: (parts, t) => {
+        const k = (Math.sin(t * 0.4) + 1) / 2;
+        poseReachStacker(parts, item, {
+          reach: m.frontM + 1.5 + far * k,
+          hookY: 0.6 + 12 * ((Math.cos(t * 0.55) + 1) / 2),
+          yaw: Math.PI / 2,
+          size: Math.floor(t / 10) % 2 === 0 ? 40 : 20,
+        });
+      },
+    };
+  });
   const tugs = specs.equipment.filter(hasTugModel).map((item): GalleryEntry => ({
     name: `${item.brand} ${item.model} (${item.id})`,
     sizeM: {
@@ -184,6 +242,8 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
   return [
     ...trucks,
     ...cranes,
+    ...rtgs,
+    ...stackers,
     ...tugs,
     ...ships,
     {

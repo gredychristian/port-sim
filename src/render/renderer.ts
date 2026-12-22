@@ -133,6 +133,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (s.pathWarnings || s.seaWarnings) showWarnings();
     movers.push(s.movers, performance.now());
     movers.pushCranes(s.cranes, s.gameTime, s.speed, performance.now());
+    movers.pushYardMachines(s.yardMachines);
     ships.push(s.ships, performance.now());
     weather.setWeather(s.weather.state, s.weather.windMs);
   });

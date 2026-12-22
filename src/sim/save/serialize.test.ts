@@ -1297,3 +1297,56 @@ describe('version 22: the load of a terminal truck', () => {
     expect(() => loadWorld(JSON.stringify(data))).toThrow('truckSlot');
   });
 });
+
+describe('version 23: the spreader of a yard machine', () => {
+  /** A reach stacker lifting a container off a terminal truck (its twistlocks not locked yet). */
+  function stackerAtWork() {
+    const t = equippedTerminal(1);
+    berthedShip(t.w, 4);
+    runUntil(
+      t.w,
+      () => t.stacker.yardMotion !== undefined && t.stacker.yardMotion.latchAt !== null,
+      200_000,
+    );
+    return t;
+  }
+
+  it('save -> load -> save gives the same JSON with a spreader on its way', () => {
+    const { w, stacker } = stackerAtWork();
+    const json = saveWorld(w, SAVED_AT);
+    const loaded = loadWorld(json);
+    expect(saveWorld(loaded, SAVED_AT)).toBe(json);
+    const u = loaded.units.find((x) => x.id === stacker.id)!;
+    expect(u.yardMotion).toEqual(stacker.yardMotion);
+    // The spreader goes on the same way: the container reaches its stack.
+    const id = stacker.yardMotion!.containerId;
+    runUntil(loaded, () => loaded.containers.get(id)!.loc.at === 'yard', 100_000);
+  });
+
+  it('loads a version 22 save: a yard lift under way starts again from where the container is', () => {
+    const { w, stacker } = stackerAtWork();
+    const id = stacker.yardMotion!.containerId;
+    const v22 = JSON.parse(saveWorld(w, SAVED_AT));
+    v22.version = 22;
+    for (const u of v22.units) delete u.yardMotion;
+    const job = v22.jobs.find((j: { containerId: number }) => j.containerId === id);
+    job.liftUntil = w.gameTime + 30; // version 22: a lift was a timer
+    const loaded = loadWorld(JSON.stringify(v22));
+    expect(loaded.jobs.find((j) => j.containerId === id)).not.toHaveProperty('liftUntil');
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+    runUntil(loaded, () => loaded.containers.get(id)!.loc.at === 'yard', 100_000);
+  });
+
+  it('refuses a bad spreader motion', () => {
+    const { w, stacker } = stackerAtWork();
+    const data = JSON.parse(saveWorld(w, SAVED_AT));
+    const u = data.units.find((x: Unit) => x.id === stacker.id);
+    u.yardMotion.half = 'drop';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('yardMotion.half');
+    u.yardMotion.half = 'pick';
+    u.yardMotion.keys = [];
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('yardMotion.keys');
+  });
+});

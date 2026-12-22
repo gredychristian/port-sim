@@ -60,6 +60,8 @@ import type {
   WeatherNow,
   WeatherSpell,
   WeatherState,
+  YardKey,
+  YardMotion,
   YardStack,
 } from '../../shared/types';
 import { isShipSlot } from '../../shared/shipStowage';
@@ -79,7 +81,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -738,7 +740,6 @@ function checkJob(v: unknown, field: string): Job {
     };
   }
   if (v.startAt !== undefined) job.startAt = whole(v.startAt, '.startAt', 0);
-  if (v.liftUntil !== undefined) job.liftUntil = whole(v.liftUntil, '.liftUntil', 0);
   return job;
 }
 
@@ -1004,7 +1005,45 @@ function checkUnit(v: unknown, field: string): Unit {
   if (v.riskS !== undefined) unit.riskS = whole(v.riskS, '.riskS', 0);
   if (v.speedLevel !== undefined) unit.speedLevel = whole(v.speedLevel, '.speedLevel', 1);
   if (v.motion !== undefined) unit.motion = checkMotion(v.motion, bad, num, whole, point);
+  if (v.yardMotion !== undefined) {
+    unit.yardMotion = checkYardMotion(v.yardMotion, bad, num, whole, point);
+  }
   return unit;
+}
+
+/** Checks the spreader motion of a saved RTG or reach stacker (YardMotion), in the type's order. */
+function checkYardMotion(
+  v: unknown,
+  bad: (name: string) => never,
+  num: (n: unknown, name: string) => number,
+  whole: (n: unknown, name: string, min: number) => number,
+  point: (p: unknown, name: string) => Vec2,
+): YardMotion {
+  const m = isObject(v) ? v : bad('.yardMotion');
+  if (!Array.isArray(m.keys) || m.keys.length === 0) return bad('.yardMotion.keys');
+  const keys: YardKey[] = m.keys.map((k: unknown, i: number) => {
+    const n = `.yardMotion.keys[${i}]`;
+    const o = isObject(k) ? k : bad(n);
+    return {
+      t: whole(o.t, `${n}.t`, 0),
+      body: num(o.body, `${n}.body`),
+      heading: num(o.heading, `${n}.heading`),
+      x: num(o.x, `${n}.x`),
+      z: num(o.z, `${n}.z`),
+      y: num(o.y, `${n}.y`),
+      yaw: num(o.yaw, `${n}.yaw`),
+    };
+  });
+  return {
+    center: point(m.center, '.yardMotion.center'),
+    along: num(m.along, '.yardMotion.along'),
+    keys,
+    latchAt: m.latchAt === null ? null : whole(m.latchAt, '.yardMotion.latchAt', 0),
+    endAt: whole(m.endAt, '.yardMotion.endAt', 0),
+    containerId: whole(m.containerId, '.yardMotion.containerId', 1),
+    spreader: m.spreader === 20 || m.spreader === 40 ? m.spreader : bad('.yardMotion.spreader'),
+    half: m.half === 'pick' || m.half === 'place' ? m.half : bad('.yardMotion.half'),
+  };
 }
 
 /** Checks the hook motion of a saved HMC (CraneMotion), its fields in the order of the type. */

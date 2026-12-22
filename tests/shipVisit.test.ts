@@ -95,7 +95,9 @@ describe('ship visit', () => {
     );
 
     fetchShip(w, ship);
-    expect(ship.tally).toEqual({ discharged: 0, loaded: 0, cranes: [] });
+    // Berthed: no move yet (a crane may already be on its way to the first one).
+    expect(ship.tally).toMatchObject({ discharged: 0, loaded: 0 });
+    expect(ship.tally!.cranes.every((c) => c.moves === 0)).toBe(true);
     // Loading starts only once the ship is unloaded; then the tugboat takes it out.
     runUntil(
       w,

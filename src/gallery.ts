@@ -37,5 +37,6 @@ createGallery(
     ships: ships.classes,
     equipment: equipment.items,
     gateTrucks: rules.gateTrucks,
+    yard: rules.yard,
   }),
 );
