@@ -9,7 +9,17 @@
 // the nearest to the ship when several are free. The ship keeps that
 // stretch until it is let go, so two ships are never sent to the same
 // place. A ship no tugboat can fetch yet says why (fetchHeld: no tugboat,
-// all busy, no free quay, wind), shown in the ship panel.
+// all busy, no free quay, no HMC, wind), shown in the ship panel.
+// A ship with containers (not a carrier) goes only to a quay with at least
+// one HMC posted to it (GDD 3.4.5.1): it could never be worked elsewhere.
+// Carriers bringing equipment go first (GDD 3.4.5.2): before the ships at
+// the anchorage are fetched, each waiting carrier takes a free berth if it
+// has one (berthCarrier), so the HMC a ship waits for can come off.
+// A ship berthed at a quay with no HMC (an old save) while a carrier waits
+// at the anchorage is towed back there (GDD 3.4.5.3, task kind return):
+// pulled off the quay like an escort, its stretch freed, then towed to a
+// free anchor spot and let go. It waits again; it no longer leaves at the
+// 24 hour limit (systems/ships.ts), and the new wait adds to its SLA wait.
 //
 // One tugboat works for one ship at a time:
 // 1. fetch: it sails to the ship; then it tows the ship (state towing)
@@ -30,7 +40,8 @@
 // tugboats wait there side by side, each at its own place (by id). A
 // bought tugboat sails in from the sea's entry on the map edge to its
 // place (state delivering, sendTug); then it is idle (GDD 3.5.4.3).
-// Carriers bringing equipment (cargo) berth on their own: no tugboat.
+// Carriers bringing equipment (cargo) berth on their own: no tugboat
+// (berthCarrier, here, then systems/deliveries.ts sails them in).
 // Every leg at sea follows the sea grid (sim/sea.ts seaRoute: never over
 // land); only the last legs onto the quay and off it are straight. A
 // towing tugboat keeps ahead of its ship along the ship's route.
@@ -45,6 +56,7 @@ import { berthPieces, berthStartM, quayFront } from '../../shared/berth';
 import type {
   EquipmentData,
   EquipmentItem,
+  Job,
   RulesData,
   Ship,
   ShipClass,
@@ -57,6 +69,7 @@ import equipmentJson from '../../data/equipment.json';
 import rulesJson from '../../data/rules.json';
 import { queueDischarge, shipsAtWork } from '../cargo';
 import { closeVisit, startTally } from '../kpi';
+import { hatchesBusy } from '../hatches';
 import { newUnitName } from '../naming';
 import { earnBerthFee } from './economy';
 import { isDown, takesWork } from './maintenance';
@@ -72,7 +85,7 @@ import {
   type Quay,
 } from '../quays';
 import { berthReachable, seaOf, seaRoute, seaRouteOrStraight, tugBeamM } from '../sea';
-import { routeOut, sail, shipClassOf } from './ships';
+import { freeAnchorSpot, routeOut, sail, shipClassOf } from './ships';
 import { towsStopped, tugSpeedFactor } from './weather';
 import { unitSpeedFactor } from '../upgrades';
 
@@ -205,11 +218,20 @@ export interface BerthChoice {
   atM: number; // the ship's middle, meters along the quay front
 }
 
+/** True when at least one HMC is posted to the quay (GDD 3.4.5.1). */
+export function quayHasHmc(w: World, quayId: number): boolean {
+  return w.units.some((u) => u.kind === 'hmc' && u.post?.at === 'quay' && u.post.quayId === quayId);
+}
+
+/** Why a ship is not fetched: no quay that fits has an HMC posted (GDD 3.4.5.1). */
+export const NO_HMC = 'Belum ada HMC yang ditugaskan di dermaga.';
+
 /**
  * The berth for a ship (GDD 3.4.5): of the quays long enough, over water,
  * with a free stretch now that ships can reach from the map edge (sim/
- * sea.ts), the one nearest to the ship; ties go to the older quay. Or why
- * there is none (shown to the player).
+ * sea.ts), the one nearest to the ship; ties go to the older quay. A ship
+ * with containers (not a carrier) only at a quay with an HMC posted. Or
+ * why there is none (shown to the player).
  */
 export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
   const cls = shipClassOf(ship.classId);
@@ -220,6 +242,7 @@ export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
   let fitsEmpty = false;
   let cutOff = false;
   let narrow = false;
+  let noHmc = false;
   for (const quay of quays) {
     // An old quay narrower than the lanes need (GDD 4.3): widen it first.
     if (quayTooNarrow(quay)) {
@@ -236,6 +259,10 @@ export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
       cutOff = true;
       continue;
     }
+    if (!ship.cargo && !quayHasHmc(w, quay.id)) {
+      noHmc = true;
+      continue;
+    }
     fitsEmpty = true;
     const start = startOf(takenOn(w, quay.id, ship));
     if (start === null) continue;
@@ -246,6 +273,7 @@ export function chooseBerth(w: World, ship: Ship): BerthChoice | string {
   }
   if (best) return { quayId: best.quayId, atM: best.atM };
   if (fitsEmpty) return 'Semua dermaga yang cocok sedang dipakai. Tunggu sampai ada yang kosong.';
+  if (noHmc) return NO_HMC;
   if (cutOff) {
     return 'Dermaga yang cocok tidak bisa dicapai kapal dari laut lepas: jalur airnya tertutup daratan atau terlalu sempit.';
   }
@@ -316,16 +344,45 @@ function waitsForTug(ship: Ship): boolean {
   return ship.state === 'anchored' && ship.tugId === undefined && !ship.cargo;
 }
 
+/** Longest at anchor first; ties: the lower id. */
+const byWait = (a: Ship, b: Ship) => (a.anchoredSince ?? 0) - (b.anchoredSince ?? 0) || a.id - b.id;
+
 /**
- * The ships waiting at the anchorage are fetched while a tugboat is free,
- * the one waiting longest first (ties: the lower id). A ship no quay fits
- * now is passed over: the next may fit. Not while the wind stops tows.
+ * A carrier waiting at anchor takes a free berth, if there is one, and
+ * sails in under its own power (systems/deliveries.ts moves it from here).
+ * True when it did.
+ */
+export function berthCarrier(w: World, ship: Ship): boolean {
+  if (!ship.cargo || ship.state !== 'anchored' || !w.map) return false;
+  const berth = chooseBerth(w, ship);
+  if (typeof berth === 'string') return false;
+  ship.berthId = berth.quayId;
+  ship.berthAtM = berth.atM;
+  ship.route = towInRoute(
+    w,
+    quayOf(w, berth.quayId)!,
+    berth.atM,
+    shipClassOf(ship.classId)!,
+    ship.pos,
+  );
+  ship.state = 'towing'; // under its own power: moved by systems/deliveries.ts, not by a tugboat
+  delete ship.anchoredSince;
+  delete ship.anchorSpot; // the spot is free for the next ship
+  return true;
+}
+
+/**
+ * The ships waiting at the anchorage: first the carriers take a free berth
+ * (GDD 3.4.5.2), then the other ships are fetched while a tugboat is free,
+ * each the one waiting longest first (ties: the lower id). A ship no quay
+ * fits now is passed over: the next may fit. Not while the wind stops tows.
  */
 function fetchWaiting(w: World): void {
-  if (towsStopped(w) || !w.units.some(isFreeTug)) return;
-  const waiting = w.ships
-    .filter(waitsForTug)
-    .sort((a, b) => (a.anchoredSince ?? 0) - (b.anchoredSince ?? 0) || a.id - b.id);
+  if (towsStopped(w)) return;
+  const carriers = w.ships.filter((s) => s.cargo && s.state === 'anchored');
+  for (const ship of carriers.sort(byWait)) berthCarrier(w, ship);
+  if (!w.units.some(isFreeTug)) return;
+  const waiting = w.ships.filter(waitsForTug).sort(byWait);
   for (const ship of waiting) {
     if (!w.units.some(isFreeTug)) return;
     dispatchTug(w, ship.id);
@@ -349,6 +406,37 @@ export function fetchHeld(w: World, ship: Ship): string | null {
   if (typeof berth === 'string') return berth;
   if (towsStopped(w)) return `${wind}: tugboat berangkat setelah angin reda.`;
   return null;
+}
+
+/**
+ * A ship berthed at a quay with no HMC (an old save: it can never be
+ * worked there) while a carrier waits at the anchorage: a free tugboat
+ * tows it back to the anchorage (GDD 3.4.5.3), so the carrier can berth
+ * and the HMC come off. Not while a crane has taken work of the ship.
+ */
+function sendBack(w: World): void {
+  if (!w.ships.some((s) => s.cargo && s.state === 'anchored')) return;
+  for (const ship of w.ships) {
+    if (ship.state !== 'berthed' || ship.tugId !== undefined || ship.cargo) continue;
+    if (ship.berthId === undefined || quayHasHmc(w, ship.berthId)) continue;
+    if (hatchesBusy(ship) || w.jobs.some((j) => j.shipId === ship.id && takenAtQuay(j))) continue;
+    const tug = nearestFreeTug(w, ship.pos);
+    const cls = shipClassOf(ship.classId);
+    if (!tug || !cls) continue;
+    assign(w, tug, ship, 'return', pullPlace(w, ship, cls, tugLengthM(tug)));
+  }
+}
+
+/** A job of a ship that a crane or a terminal truck has taken at the quay. */
+function takenAtQuay(j: Job): boolean {
+  return j.craneId !== undefined || (j.kind === 'discharge' && j.truckId !== undefined);
+}
+
+/** The discharges of a ship towed back to the anchorage leave the queue: queued again when it berths. */
+function dropDischarges(w: World, ship: Ship): void {
+  w.jobs = w.jobs.filter(
+    (j) => !(j.kind === 'discharge' && j.stage === 'quay' && j.shipId === ship.id),
+  );
 }
 
 function assign(w: World, tug: Unit, ship: Ship, kind: TugTask['kind'], meetAt: Vec2): void {
@@ -449,6 +537,8 @@ export function tugs(w: World, dt: number): void {
   }
   // Then the ships waiting at the anchorage (GDD 3.4.3).
   fetchWaiting(w);
+  // A ship at a quay with no HMC makes way for a carrier still waiting (GDD 3.4.5.3).
+  sendBack(w);
 
   const slow = tugSpeedFactor(w);
   for (const tug of w.units) {
@@ -483,6 +573,14 @@ export function tugs(w: World, dt: number): void {
       task.pulledOff = true;
       const base = tugBase(w);
       ship.route = base ? seaRouteOrStraight(w, ship.pos, base.at, cls.beamM) : [];
+    } else if (ship.route.length === 0 && task.kind === 'return' && !task.pulledOff) {
+      // Off the quay: its stretch is free now; over the sea to a free anchor spot.
+      task.pulledOff = true;
+      delete ship.berthId;
+      delete ship.berthAtM;
+      const spot = freeAnchorSpot(w);
+      if (spot) ship.anchorSpot = spot;
+      ship.route = spot ? seaRouteOrStraight(w, ship.pos, spot, cls.beamM) : [];
     }
     placeTug(w, tug, ship, cls, task);
     if (ship.route.length === 0) finishTow(w, tug, ship, task);
@@ -511,8 +609,9 @@ function sideways(ship: Ship, task: TugTask): boolean {
 function startTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
   if (task.kind === 'fetch') {
     ship.state = 'towing';
-    // The wait at the anchorage counts toward the SLA (GDD 3.4.6, Task 21).
-    ship.waitedS = w.gameTime - (ship.anchoredSince ?? w.gameTime);
+    // The wait at the anchorage counts toward the SLA (GDD 3.4.6, Task 21). A ship
+    // towed back to the anchorage (sendBack) adds its new wait to the first.
+    ship.waitedS = (ship.waitedS ?? 0) + w.gameTime - (ship.anchoredSince ?? w.gameTime);
     delete ship.anchoredSince;
     delete ship.anchorSpot; // the spot is free for the next ship
     ship.heading = headingOf(towInDir(ship));
@@ -521,9 +620,16 @@ function startTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     const quay = quayOf(w, ship.berthId);
     const out = quay && w.map ? quayFrame(quay, w.map).out : dirOf(ship.heading);
     const off = add(ship.pos, out, rules.ships.approachOffsetM);
-    closeVisit(w, ship);
-    earnBerthFee(w, ship);
-    ship.state = 'departing';
+    if (task.kind === 'escort') {
+      closeVisit(w, ship);
+      earnBerthFee(w, ship);
+      ship.state = 'departing';
+    } else {
+      // Back to the anchorage: no visit, no fee. Its discharges wait until it berths again.
+      ship.state = 'towing';
+      dropDischarges(w, ship);
+      delete ship.tally;
+    }
     delete ship.berthedSince;
     delete task.pulledOff;
     ship.route = [off];
@@ -560,6 +666,11 @@ function finishTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     w.events.push({ type: 'shipBerthed', shipId: ship.id });
     startTally(ship, w.gameTime);
     queueDischarge(w, ship);
+  } else if (task.kind === 'return') {
+    // Let go at its anchor spot: it waits to be fetched again.
+    ship.state = 'anchored';
+    ship.anchoredSince = w.gameTime;
+    ship.route = [];
   } else {
     // Let go at the base: it sails out to the map edge on its own.
     delete ship.berthId;

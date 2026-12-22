@@ -15,7 +15,8 @@ import {
   runUntil,
   terminal,
 } from '../testing/terminal';
-import { workHeld } from './jobs';
+import { shipWork, workHeld } from './jobs';
+import { NO_HMC, addTug } from './tugs';
 
 describe('job queue', () => {
   it('gives the job to the free truck nearest to the quay', () => {
@@ -66,9 +67,15 @@ describe('job queue', () => {
 
   it('holds the unloading, with the reason, until there is equipment', () => {
     const { w, quayId, yardId } = terminal();
-    const ship = berthedShip(w, 4);
-    expect(workHeld(w, ship)).toBe('Belum ada HMC yang ditugaskan di dermaga ini.');
+    const ship = incomingShip(w, 4);
+    addTug(w);
+    // Not fetched to a quay with no HMC (GDD 3.4.5.1): it waits at the anchorage.
+    runUntil(w, () => ship.state === 'anchored');
+    runTo(w, w.gameTime + 60);
+    expect(ship.tugId).toBeUndefined();
+    expect(shipWork(w).held(ship)).toBe(NO_HMC); // the ship panel says why
     addUnit(w, 'hmc-lhm-420', QUAY.center, { at: 'quay', quayId });
+    runUntil(w, () => ship.state === 'berthed');
     expect(workHeld(w, ship)).toBe('Belum ada truk terminal yang ditugaskan ke pool.');
     const truck = addUnit(w, 'terminal-truck', GATE.center, { at: 'pool' });
     expect(workHeld(w, ship)).toContain('Belum ada container yard impor');

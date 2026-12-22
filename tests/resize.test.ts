@@ -7,7 +7,14 @@ import type { Container, RectShape, Structure } from '../src/shared/types';
 import { yardLayout } from '../src/shared/yard';
 import { BUILD_RULES, applyPlan } from '../src/sim/build';
 import { PRICES } from '../src/sim/prices';
-import { QUAY, YARD, addUnit, berthedShip, terminal } from '../src/sim/testing/terminal';
+import {
+  QUAY,
+  YARD,
+  addUnit,
+  berthedShip,
+  staffQuays,
+  terminal,
+} from '../src/sim/testing/terminal';
 import { segmentsOf, snapEdgeOffset } from '../src/ui/edgeSnap';
 import { built } from '../src/shared/testing/built';
 
@@ -127,7 +134,9 @@ describe('resize: applied by the sim', () => {
     });
 
     const q = terminal();
+    staffQuays(q.w); // a ship berths only at a quay with an HMC (GDD 3.4.5.1)
     berthedShip(q.w, 100);
+    for (const x of q.w.units) if (x.post?.at === 'quay') delete x.post; // only the ship is left
     const quay = q.w.structures.find((s) => s.id === q.quayId)!;
     expect(quay.lengthM).toBe(QUAY.lengthM);
     expect(applyPlan(q.w, resize(q.quayId, longer(quay, 50)))).toMatchObject({

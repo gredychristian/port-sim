@@ -162,6 +162,7 @@ export interface ShipView {
   leaveAt: number | null; // gameTime it gives up and leaves, if no tugboat comes; null = not waiting
   leftAngry: boolean; // waited too long and sails off to another port
   tugComing: boolean; // a tugboat is on its way to it or tows it
+  towedBack: boolean; // that tugboat tows it from a quay with no HMC back to the anchorage (GDD 3.4.5.3)
   waitedS: number | null; // game seconds it waited at anchor before a tugboat took it (SLA); null = not yet
   weatherS: number; // game seconds the weather held it in port so far (counted toward the SLA)
   berthId: number | null; // the quay it is towed to or lies at

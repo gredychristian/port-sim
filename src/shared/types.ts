@@ -325,9 +325,13 @@ export type UnitState =
 
 /** What a tugboat is doing for a ship: bringing it in, or taking it out. */
 export interface TugTask {
-  kind: 'fetch' | 'escort';
+  /** return (since save version 28): a ship at a quay with no HMC, towed back to the anchorage (GDD 3.4.5.3). */
+  kind: 'fetch' | 'escort' | 'return';
   shipId: number;
-  /** Escort: the ship is off the quay and towed over the sea to the base (since save version 18). */
+  /**
+   * Escort: the ship is off the quay and towed over the sea to the base (since save version 18).
+   * Return: off the quay, towed to its anchor spot.
+   */
   pulledOff?: boolean;
 }
 

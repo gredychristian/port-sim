@@ -8,6 +8,7 @@ import { LOOP_SLOTS, connectAudio } from './audio/routes';
 import { onSnapshot, startSim } from './bridge/simClient';
 import { createRenderer } from './render/renderer';
 import { App } from './ui/App';
+import { startAutosave } from './ui/autosave';
 import { useGameStore } from './ui/store'; // starts listening to snapshots before the sim starts
 import './ui/theme.css';
 
@@ -48,6 +49,8 @@ createRoot(root).render(
 // repeatable. Called at module level (not in a React effect), so
 // StrictMode does not start the game twice.
 const perf = new URLSearchParams(window.location.search).get('perf') === '1';
+// Autosave to the browser (GDD 8.3.3): every 2 real minutes, when the tab is hidden; not in the perf test.
+if (!perf) startAutosave();
 if (perf) {
   useGameStore.setState({ newGameOpen: false });
   void startSim({

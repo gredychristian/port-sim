@@ -202,6 +202,15 @@ export function sail(
   }
 }
 
+/**
+ * True for a ship at anchor that a tugboat fetched before: towed back from
+ * a quay with no HMC (systems/tugs.ts sendBack). Its first wait is in
+ * waitedS. It never leaves for another port.
+ */
+export function wasFetched(ship: Ship): boolean {
+  return ship.state === 'anchored' && ship.waitedS !== undefined && !ship.leftAngry;
+}
+
 /** Why no ship can come: the map has no open water reachable from its edge. */
 export const NO_SEA = 'Peta ini belum punya laut terbuka yang tersambung ke tepi peta.';
 
@@ -264,7 +273,9 @@ export function ships(w: World, dt: number): void {
       case 'anchored':
         // More than the limit: exactly 24 hours of waiting is still fine.
         // A ship a tugboat is coming for waits for it. A carrier waits
-        // for a free berth as long as it takes.
+        // for a free berth as long as it takes, and so does a ship towed
+        // back from the quay (GDD 3.4.5.3: once fetched, it never leaves).
+        if (wasFetched(ship)) break;
         if (
           ship.tugId === undefined &&
           !ship.cargo &&
@@ -347,11 +358,17 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
       anchoredSince: s.state === 'anchored' ? (s.anchoredSince ?? null) : null,
       // A ship a tugboat is coming for does not leave; a carrier never does.
       leaveAt:
-        s.state === 'anchored' && s.anchoredSince !== undefined && s.tugId === undefined && !s.cargo
+        s.state === 'anchored' &&
+        s.anchoredSince !== undefined &&
+        s.tugId === undefined &&
+        !s.cargo &&
+        !wasFetched(s)
           ? s.anchoredSince + MAX_ANCHOR_WAIT_S
           : null,
       leftAngry: s.leftAngry ?? false,
       tugComing: s.tugId !== undefined,
+      towedBack:
+        s.tugId !== undefined && w.units.find((u) => u.id === s.tugId)?.tugTask?.kind === 'return',
       waitedS: s.waitedS ?? null,
       weatherS: s.weatherS ?? 0,
       berthId: s.berthId ?? null,

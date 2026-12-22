@@ -18,6 +18,7 @@ import {
   incomingShip,
   runUntil,
   setWeather,
+  staffQuays,
   terminal,
 } from '../src/sim/testing/terminal';
 import { stepWorld } from '../src/sim/clock';
@@ -62,6 +63,7 @@ describe('cranes in a storm', () => {
 describe('tugboats in strong wind and storm', () => {
   it('sail slower in strong wind, wait beside the ship in a storm, and tow once it drops', () => {
     const { w } = terminal();
+    staffQuays(w); // a ship is fetched only to a quay with an HMC (GDD 3.4.5.1)
     const ship = incomingShip(w, 0);
     const tug = addTug(w);
     if (typeof tug === 'string') throw new Error(tug);

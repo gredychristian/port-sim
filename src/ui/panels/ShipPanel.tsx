@@ -42,8 +42,9 @@ function statusText(s: ShipView): string {
     case 'anchored':
       return s.tugComing ? 'Tugboat dalam perjalanan' : 'Menunggu dijemput tugboat di anchorage';
     case 'towing':
-      return 'Ditarik tugboat ke dermaga';
+      return s.towedBack ? 'Ditarik tugboat kembali ke anchorage' : 'Ditarik tugboat ke dermaga';
     case 'berthed':
+      if (s.towedBack) return 'Tugboat datang untuk menarik kembali ke anchorage';
       if (s.tugComing) return 'Tugboat datang untuk mengantar keluar';
       if (s.imports > 0) return 'Sandar, sedang dibongkar';
       return s.exports > 0 ? 'Sandar, sedang dimuat' : 'Sandar di dermaga';

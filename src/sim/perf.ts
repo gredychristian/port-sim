@@ -28,6 +28,7 @@ import type {
 } from '../shared/types';
 import linesJson from '../data/shipping-lines.json';
 import rulesJson from '../data/rules.json';
+import { moveContainer } from './cargo';
 import { containerCode } from './containerCode';
 import type { World } from './world';
 
@@ -241,6 +242,11 @@ function moveRandomContainer(w: World, p: PerfState): void {
   const c = id === undefined ? undefined : w.containers.get(id);
   if (!c || id === undefined) return;
   to.ids.push(id);
-  c.loc = { at: 'yard', blockId: to.blockId, bay: to.bay, row: to.row, tier: to.ids.length };
-  w.containerChanges.push({ type: 'move', id, loc: c.loc });
+  moveContainer(w, c, {
+    at: 'yard',
+    blockId: to.blockId,
+    bay: to.bay,
+    row: to.row,
+    tier: to.ids.length,
+  });
 }

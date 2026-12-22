@@ -220,6 +220,19 @@ export function addUnit(w: World, equipmentId: string, pos: Vec2, post?: UnitPos
 }
 
 /**
+ * Posts an HMC (idle, in the middle of the quay) to every quay that has
+ * none yet: a ship is fetched only to a quay with an HMC (GDD 3.4.5.1).
+ */
+export function staffQuays(w: World): void {
+  for (const s of w.structures) {
+    if (s.type !== 'quay' || w.units.some((u) => u.post?.at === 'quay' && u.post.quayId === s.id)) {
+      continue;
+    }
+    addUnit(w, 'hmc-lhm-420', s.center, { at: 'quay', quayId: s.id });
+  }
+}
+
+/**
  * The terminal with equipment at work: an HMC on the quay, a reach
  * stacker in the yard, and `trucks` terminal trucks in the pool (at the gate).
  */

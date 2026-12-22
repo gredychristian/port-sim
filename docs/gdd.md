@@ -125,6 +125,9 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 3. Kapal menunggu di anchorage sampai dijemput tugboat. Pemain hanya menyetujui kontrak: setelah kapal tiba di anchorage, tugboat berangkat sendiri begitu ada tugboat bebas dan dermaga yang cocok. Bila beberapa kapal menunggu, kapal yang paling lama menunggu didahulukan.
 4. Pemain harus membeli tugboat, dan jumlahnya membatasi berapa kapal yang bisa dijemput bersamaan (mirip builder hut di Clash of Clans). Satu tugboat hanya bisa menjemput satu kapal dalam satu waktu. Tugboat juga mengantar kapal keluar dari dermaga, dan selama itu tidak bisa menjemput kapal lain.
 5. Dermaga dipilih otomatis (berth allocation otomatis): dermaga yang cocok (panjang, dan kedalaman setelah MVP) dan paling cepat kosong. Bila tidak ada dermaga kosong, kapal tetap menunggu di anchorage sampai ada. Bila beberapa dermaga sama-sama kosong, dipilih yang paling dekat ke kapal. Dermaga yang panjang bisa dipakai beberapa kapal sekaligus.
+   1. Kapal kontrak hanya dijemput ke dermaga yang punya minimal satu HMC yang ditugaskan ke dermaga itu. Bila belum ada, kapal menunggu di anchorage dan panel kapal menulis alasan "Belum ada HMC yang ditugaskan di dermaga."
+   2. Kapal pengirim alat (3.5.4) yang menunggu di anchorage didahulukan dari kapal kontrak saat ada dermaga kosong, supaya alat yang dibutuhkan untuk melayani kapal bisa turun.
+   3. Bila kapal kontrak sandar di dermaga tanpa HMC (misalnya dari save lama) dan ada kapal pengirim alat yang menunggu, tugboat menarik kapal kontrak itu kembali ke anchorage. Kapal itu tidak pergi lagi karena batas 24 jam, dan waktu tunggunya yang kedua ikut dihitung terhadap SLA.
 6. Waktu tunggu di anchorage dihitung terhadap SLA kontrak. Makin lama kapal menunggu, makin besar risiko penalti dan turunnya reputasi. Bila menunggu lebih dari 24 jam game, kapal pergi mencari pelabuhan lain: kontrak batal, pemain kena penalti, dan reputasi turun. Kapal yang sudah dijemput tugboat tidak pergi lagi. Kapal yang masih menunggu di anchorage memberi notifikasi peringatan 2 jam game sebelum batas tunggu SLA kontraknya habis (lalu kena denda), dan notifikasi bahaya 2 jam game sebelum batas 24 jam (lalu pergi), masing-masing sekali, dengan alasan kapal belum dijemput. Selisih 2 jam itu diatur di data aturan.
 7. Aturan sandar: panjang dermaga minimal sepanjang kapal plus jarak aman, dan sisi depannya menghadap air. Di MVP kedalaman air tidak diperiksa: asal sisi depan dermaga menghadap air, kapal bisa sandar. Setelah MVP (9.1), kedalaman air minimal sebesar draft kapal plus margin.
 
@@ -412,7 +415,7 @@ Angka di atas belum diuji. Uji performa dilakukan di minggu pertama: tampilkan 2
 
 1. MVP: save ke file lokal dan load dari file lokal.
 2. Setiap file save punya nomor versi. Saat game diupdate, save lama diubah ke format baru lewat fungsi migrasi.
-3. Autosave di browser (IndexedDB) setelah MVP.
+3. MVP: autosave di browser (IndexedDB), satu slot, tiap 2 menit nyata dan saat tab disembunyikan. Layar Game baru menampilkan tombol "Lanjutkan" dengan lokasi dan tanggal game bila ada autosave. Browser menampilkan peringatan saat tab ditutup ketika game berjalan. Autosave yang gagal tidak menghentikan game.
 4. Cloud save diperlukan, tetapi metodenya ditentukan bersama sistem online game nanti. Bila rilis di Steam, Steam Cloud bisa dipakai tanpa server sendiri.
 
 ### 8.4 Lisensi dan open source
@@ -478,7 +481,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 15. **Waktu**: pause, 1x (60 kali waktu nyata, default), 5x, 10x. Tampilan selalu siang.
 16. **UI**: HUD minimalis light mode, panel detail objek, layar kontrak dan perawatan.
 17. **Audio**: kode dan slot suara siap, file audio diisi nanti.
-18. **Save dan load**: file lokal.
+18. **Save dan load**: file lokal, dan autosave di browser (satu slot, lihat 8.3).
 
 ### 10.3 Fitur yang tidak masuk
 
@@ -492,7 +495,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 8. Shift, jumlah, dan gaji pekerja.
 9. Pilih titik bebas di peta Indonesia, aturan kedalaman air di depan dermaga, reklamasi, pengerukan, kolam dermaga baru, durasi pembangunan.
 10. Pemasukan tambahan (demurrage, tugboat, reefer, CFS, bonus kontrak).
-11. Autosave, cloud save, leaderboard.
+11. Cloud save, leaderboard.
 12. File audio (musik dan efek suara).
 13. Grafis HD, dark mode, dan mode operator.
 14. Biaya tetap bulanan.

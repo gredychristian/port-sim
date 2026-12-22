@@ -201,6 +201,10 @@ export const migrations: Record<number, Migration> = {
   // Version 27: structures may be truck pools, and a road may have two
   // lanes each way (lanes: 2). Older saves have neither: nothing to change.
   26: (s) => ({ ...s, version: 27 }),
+  // Version 28: a tugboat may tow a ship from a quay with no HMC back to
+  // the anchorage (units[].tugTask.kind 'return'). Older saves have none:
+  // nothing to change.
+  27: (s) => ({ ...s, version: 28 }),
 };
 
 /** Version 25 -> 26: berthed carriers get cargo.nextAt, as the old saves worked it out. */

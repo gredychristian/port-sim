@@ -10,7 +10,6 @@ import { gameMapOf } from '../shared/map';
 import { buildRoadGraph, type RoadGraph } from '../shared/roadGraph';
 import { SECONDS_PER_HOUR } from '../shared/time';
 import type {
-  Container,
   ContractsState,
   EquipmentOrder,
   GameMode,
@@ -29,6 +28,7 @@ import type {
 } from '../shared/types';
 import rulesJson from '../data/rules.json';
 import type { DebugTrucks } from './debugTrucks';
+import { ContainerStore } from './containerStore';
 import { getMapPreset } from './maps';
 import type { PerfState } from './perf';
 import type { SeaCache } from './sea';
@@ -84,7 +84,7 @@ export interface World {
   quayTrips: Map<number, QuayTrip>; // terminal trucks driving on quays, by unit id (sim/quayTraffic.ts), never saved
   debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
   yardBlocks: YardBlock[];
-  containers: Map<number, Container>;
+  containers: ContainerStore; // with an index of the yard stacks, never saved (sim/containerStore.ts)
   ships: Ship[]; // in id order (systems/ships.ts)
   units: Unit[]; // equipment the player owns, in id order (systems/units.ts, systems/tugs.ts)
   orders: EquipmentOrder[]; // bought equipment still to be sent (systems/deliveries.ts)
@@ -145,7 +145,7 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     quayTrips: new Map(),
     debugTrucks: null,
     yardBlocks: [],
-    containers: new Map(),
+    containers: new ContainerStore(),
     ships: [],
     units: [],
     orders: [],

@@ -66,6 +66,7 @@ import type {
 } from '../../shared/types';
 import rulesJson from '../../data/rules.json';
 import { moveContainer } from '../cargo';
+import { stackKey, type BlockStacks } from '../containerStore';
 import { earnStorage } from './economy';
 import { isDown, takesWork } from './maintenance';
 import { equipmentItem } from '../equipment';
@@ -105,7 +106,7 @@ const rules: RulesData = rulesJson;
 export type YardShape = Structure & YardBlockShape;
 
 /** A stack key: bay and row in one number. */
-const key = (bay: number, row: number) => bay * 100_000 + row;
+const key = stackKey;
 
 /** True for the machines that work in a yard block (RTG, reach stacker). */
 export function isYardMachine(u: Unit): boolean {
@@ -147,20 +148,13 @@ export function topTier(w: World, blockId: number): number {
   return Math.min(rules.yard.capacityTiers, best || rules.yard.capacityTiers) + extraYardTiers(w);
 }
 
-/** Containers standing in a block, per stack (bottom first). */
-export function stacksOf(w: World, blockId: number): Map<number, Container[]> {
-  const out = new Map<number, Container[]>();
-  for (const c of w.containers.values()) {
-    if (c.loc.at !== 'yard' || c.loc.blockId !== blockId) continue;
-    const k = key(c.loc.bay, c.loc.row);
-    const list = out.get(k);
-    if (list) list.push(c);
-    else out.set(k, [c]);
-  }
-  for (const list of out.values()) {
-    list.sort((a, b) => (a.loc.at === 'yard' && b.loc.at === 'yard' ? a.loc.tier - b.loc.tier : 0));
-  }
-  return out;
+/**
+ * Containers standing in a block, per stack (bottom first): the yard stack
+ * index of the world (sim/containerStore.ts), kept up to date as containers
+ * move. Read only.
+ */
+export function stacksOf(w: World, blockId: number): BlockStacks {
+  return w.containers.stacksIn(blockId);
 }
 
 /** Room kept on stacks of a block by jobs: containers on their way there. */

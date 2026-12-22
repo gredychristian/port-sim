@@ -12,6 +12,7 @@ import { spawnShip } from './systems/ships';
 import { chooseBerth } from './systems/tugs';
 import { createWorld, type World } from './world';
 import { built } from '../shared/testing/built';
+import { staffQuays } from './testing/terminal';
 
 const NORTH = Math.PI / 2;
 
@@ -85,6 +86,7 @@ function build(w: World, ...shapes: StructureShape[]): void {
   const items: PlanItem[] = shapes.map((shape) => ({ key: ++key, action: 'build', shape }));
   const result = applyPlan(w, { items });
   if (!result.ok) throw new Error(result.reason);
+  staffQuays(w); // ships go only to a quay with an HMC (GDD 3.4.5.1)
 }
 
 function anchoredShip(w: World) {

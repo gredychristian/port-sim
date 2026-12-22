@@ -10,6 +10,7 @@ import { createWorld, type World } from '../world';
 import { MAX_ANCHOR_WAIT_S, shipClassOf, shipViews, spawnShip } from './ships';
 import { shipWork } from './jobs';
 import { addTug, chooseBerth, dispatchTug, tugBase, tugHome } from './tugs';
+import { staffQuays } from '../testing/terminal';
 
 // COAST_MAP: land x 0..2000, z -2000..0, open sea around it. The sea grid
 // puts the anchorage near the map center, north-east of the land.
@@ -35,12 +36,19 @@ function seaWorld(): World {
 
 let key = 0;
 /** Builds quays through a plan, like the design mode. Returns their ids. */
-function build(w: World, ...shapes: QuayShape[]): number[] {
+function bareQuays(w: World, ...shapes: QuayShape[]): number[] {
   const first = w.nextId;
   const items: PlanItem[] = shapes.map((shape) => ({ key: ++key, action: 'build', shape }));
   const result = applyPlan(w, { items });
   if (!result.ok) throw new Error(result.reason);
   return shapes.map((_, i) => first + i);
+}
+
+/** Builds quays, each with an HMC posted to it (a ship is fetched only there, GDD 3.4.5.1). */
+function build(w: World, ...shapes: QuayShape[]): number[] {
+  const ids = bareQuays(w, ...shapes);
+  staffQuays(w);
+  return ids;
 }
 
 /** A feeder (147 m, draft 8.5 m) already at anchor. */

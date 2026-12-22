@@ -130,7 +130,7 @@ function shipText(c: Contract, ship: ShipView | undefined, gameTime: number): st
     case 'anchored':
       return ship.tugComing ? 'Tugboat dalam perjalanan' : 'Menunggu tugboat di anchorage';
     case 'towing':
-      return 'Ditarik ke dermaga';
+      return ship.towedBack ? 'Ditarik kembali ke anchorage' : 'Ditarik ke dermaga';
     case 'berthed':
       return 'Sandar di dermaga';
     default:

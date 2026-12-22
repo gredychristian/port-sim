@@ -9,8 +9,8 @@
 // - sea: a carrier (ships.json carrier) with the batch on board appears at
 //   the map edge and sails to the anchorage. It needs no tugboat and has
 //   no wait limit: as soon as a quay has a free stretch for it
-//   (chooseBerth, as for a tugboat dispatch), it sails in on its own and
-//   berths. A carrier brings up to delivery.batch units (6 RTGs, 4 HMCs);
+//   (systems/tugs.ts berthCarrier, before the ships a tugboat fetches: GDD
+//   3.4.5.2), it sails in on its own and berths. A carrier brings up to delivery.batch units (6 RTGs, 4 HMCs);
 //   a smaller order comes all the same. Every deliveries.unloadPerUnitH
 //   (ShipCargo.nextAt) one unit is put on the quay (idle, not posted yet),
 //   parked off the truck and HMC lanes, clear of the other units
@@ -42,9 +42,8 @@ import { PRICES } from '../prices';
 import type { World } from '../world';
 import { pay, spendable } from './economy';
 import { CARRIER_CLASS, NO_SEA, routeOut, spawnShip } from './ships';
-import { chooseBerth, quayFrame, quayOf, sailLeg, sendTug, towInRoute } from './tugs';
+import { quayFrame, quayOf, sailLeg, sendTug } from './tugs';
 import { seaOf } from '../sea';
-import { towsStopped } from './weather';
 import { quayParkSpot } from '../quayParking';
 import { alongOf } from '../rail';
 
@@ -138,18 +137,6 @@ function sendCarrier(w: World, item: EquipmentItem, count: number, boughtAt: num
   return true;
 }
 
-/** A carrier waiting at anchor takes a free berth, if there is one, and sails in. */
-function tryBerth(w: World, ship: Ship): void {
-  const berth = chooseBerth(w, ship);
-  if (typeof berth === 'string' || !w.map) return;
-  ship.berthId = berth.quayId;
-  ship.berthAtM = berth.atM;
-  ship.route = towInRoute(w, quayOf(w, berth.quayId)!, berth.atM, CARRIER_CLASS, ship.pos);
-  ship.state = 'towing'; // under its own power: moved here, not by a tugboat
-  delete ship.anchoredSince;
-  delete ship.anchorSpot; // the spot is free for the next ship
-}
-
 /** The next unit on board, not in the world yet (its name and id are given when it comes off). */
 function nextUnit(ship: Ship): Unit {
   const cargo = ship.cargo!;
@@ -217,9 +204,6 @@ function leaveBerth(w: World, ship: Ship): void {
 function stepCarrier(w: World, ship: Ship, dt: number): void {
   const speed = knotsToMs(CARRIER_CLASS.approachSpeedKn) * dt;
   switch (ship.state) {
-    case 'anchored':
-      if (!towsStopped(w)) tryBerth(w, ship); // not in a storm (systems/weather.ts)
-      break;
     case 'towing':
       // The last leg is sideways onto the quay, like a tugboat pushes a ship.
       sailLeg(ship, speed, ship.route.length === 1);
@@ -254,7 +238,9 @@ function stepCarrier(w: World, ship: Ship, dt: number): void {
       }
       break;
     default:
-      break; // approaching: systems/ships.ts sails it to the anchorage
+      // approaching: systems/ships.ts sails it to the anchorage; anchored: it takes a
+      // free berth in systems/tugs.ts (berthCarrier, not in a storm).
+      break;
   }
 }
 

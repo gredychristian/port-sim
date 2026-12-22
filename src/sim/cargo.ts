@@ -54,6 +54,7 @@ const lines: ShippingLinesData = linesJson;
 /** Moves a container (in the sim) and tells the main thread. */
 export function moveContainer(w: World, c: Container, loc: ContainerLoc): void {
   c.loc = loc;
+  w.containers.relocated(c); // the yard stack index (sim/containerStore.ts)
   w.containerChanges.push({ type: 'move', id: c.id, loc: { ...loc } });
 }
 

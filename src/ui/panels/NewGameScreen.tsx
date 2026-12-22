@@ -1,14 +1,18 @@
 // New game screen (GDD 2.4, Task 23): pick the site and the mode, then
-// start; or continue a game from a save file (Task 27, ../saveLoad.ts).
+// start; or continue a game from a save file (Task 27, ../saveLoad.ts), or
+// from the browser's autosave (GDD 8.3.3, ../autosave.ts) when there is one.
 // Shown when the page opens (not in the perf test, ?perf=1) and after a
 // lost Career game. Starting asks the sim for a new world: the old one,
 // if any, is replaced.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { setDesignMode } from '../../bridge/design';
 import { setSelectedId } from '../../bridge/selection';
 import { startSim } from '../../bridge/simClient';
+import { readAutosaveInfo, type AutosaveInfo } from '../../platform/autosave';
+import { formatGameClock, formatGameDate, gameTimeToDate } from '../../shared/time';
 import type { GameMode } from '../../shared/types';
 import { Icon } from '../icons';
+import { continueAutosave } from '../autosave';
 import { loadFromFile } from '../saveLoad';
 import { useGameStore } from '../store';
 
@@ -82,6 +86,13 @@ function HowToPlay() {
   );
 }
 
+/** Site and game date of an autosave, e.g. "Surabaya, 12 Mar 2027 08:00". */
+function autosaveLabel(info: AutosaveInfo): string {
+  const site = SITES.find((s) => s.id === info.mapId)?.name ?? info.mapId;
+  const date = gameTimeToDate(info.gameTime, info.startDate);
+  return `${site}, ${formatGameDate(date)} ${formatGameClock(date)}`;
+}
+
 export function NewGameScreen() {
   const open = useGameStore((s) => s.newGameOpen);
   const perf = useGameStore((s) => s.perf);
@@ -91,7 +102,25 @@ export function NewGameScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const fileBusy = useGameStore((s) => s.fileBusy);
+  const [autosaved, setAutosaved] = useState<AutosaveInfo | null>(null);
+  useEffect(() => {
+    if (!open || perf) return;
+    let live = true;
+    // No autosave, or the browser cannot store one: no Lanjutkan button.
+    readAutosaveInfo().then(
+      (info) => live && setAutosaved(info),
+      () => live && setAutosaved(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [open, perf]);
   if (!open || perf) return null;
+
+  const resume = async () => {
+    setError(null);
+    setLoadError(await continueAutosave());
+  };
 
   const load = async () => {
     setError(null);
@@ -120,6 +149,23 @@ export function NewGameScreen() {
       <div className="screen-card new-game" role="dialog" aria-label="Game baru">
         <div className="new-game-main">
           <h1>Game baru</h1>
+
+          {autosaved && (
+            <>
+              <button
+                type="button"
+                className="screen-primary"
+                disabled={busy || fileBusy}
+                title="Lanjutkan game dari autosave terakhir di browser ini"
+                onClick={() => void resume()}
+              >
+                Lanjutkan: {autosaveLabel(autosaved)}
+              </button>
+              <div className="screen-or">
+                <span>atau mulai baru</span>
+              </div>
+            </>
+          )}
 
           <h3>Lokasi</h3>
           <div className="choice-list">

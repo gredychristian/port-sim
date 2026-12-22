@@ -12,6 +12,7 @@ import {
   equippedTerminal,
   incomingShip,
   runUntil,
+  staffQuays,
   terminal,
 } from './testing/terminal';
 import { unitSpeedFactor, unitUpgradeCost, UNIT_UPGRADE } from './upgrades';
@@ -105,6 +106,7 @@ describe('unit upgrade', () => {
   it('makes a tugboat sail faster', () => {
     const sailed = (level: number) => {
       const { w } = terminal();
+      staffQuays(w); // ships go only to a quay with an HMC (GDD 3.4.5.1)
       const ship = incomingShip(w, 0);
       const tug = addTug(w);
       if (typeof tug === 'string') throw new Error(tug);

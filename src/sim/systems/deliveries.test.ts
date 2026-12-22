@@ -8,7 +8,7 @@ import { applyCommand } from '../commands';
 import { equipmentItem } from '../equipment';
 import { PRICES } from '../prices';
 import { seaOf } from '../sea';
-import { QUAY, build, runTo, runUntil, seaWorld } from '../testing/terminal';
+import { QUAY, addUnit, build, runTo, runUntil, seaWorld } from '../testing/terminal';
 import type { World } from '../world';
 import { UNLOAD_S, batchDueAt, buyEquipment, cargoHeld, dueUnits, leadS } from './deliveries';
 import { halfExtents, parkZone, quayLocal, quayParkSpot } from '../quayParking';
@@ -314,7 +314,8 @@ describe('a tugboat sails in by itself', () => {
     ship.state = 'anchored';
     ship.route = [];
     ship.anchoredSince = w.gameTime;
-    build(w, QUAY);
+    const [quayId] = build(w, QUAY);
+    addUnit(w, 'hmc-lhm-420', QUAY.center, { at: 'quay', quayId: quayId! }); // GDD 3.4.5.1
     expect(dispatchTug(w, ship.id).ok).toBe(false);
 
     runUntil(w, () => tug.state === 'idle');

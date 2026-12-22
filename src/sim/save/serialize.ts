@@ -71,6 +71,7 @@ import { isShipSlot } from '../../shared/shipStowage';
 import { decodeHeights, encodeHeights } from '../../shared/terrain/heightmap';
 import { checkName } from '../../shared/naming';
 import { yardBlocksOf } from '../build';
+import { ContainerStore } from '../containerStore';
 import { equipmentItem } from '../equipment';
 import { getMapPreset } from '../maps';
 import { updateSeaWarnings } from '../sea';
@@ -84,7 +85,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -202,7 +203,7 @@ export function loadWorld(json: string): World {
   w.ships = data.ships;
   w.units = data.units;
   w.orders = data.orders;
-  w.containers = new Map(data.containers.map((c) => [c.id, c]));
+  w.containers = new ContainerStore(data.containers); // the yard stack index is built again
   w.jobs = data.jobs;
   w.visits = data.visits;
   w.contracts = data.contracts;
@@ -941,7 +942,7 @@ const UNIT_STATES: readonly UnitState[] = [
   'inService',
   'broken',
 ];
-const TUG_TASKS: readonly TugTask['kind'][] = ['fetch', 'escort'];
+const TUG_TASKS: readonly TugTask['kind'][] = ['fetch', 'escort', 'return'];
 
 /** Checks one saved unit (piece of equipment) and copies its known fields. */
 function checkUnit(v: unknown, field: string): Unit {
