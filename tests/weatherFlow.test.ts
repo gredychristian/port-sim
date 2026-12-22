@@ -9,7 +9,7 @@ import rulesJson from '../src/data/rules.json';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
 import { acceptContract, makeOffer } from '../src/sim/systems/contracts';
 import { workHeld } from '../src/sim/systems/jobs';
-import { addTug, dispatchTug } from '../src/sim/systems/tugs';
+import { addTug } from '../src/sim/systems/tugs';
 import { weather } from '../src/sim/systems/weather';
 import {
   berthedShip,
@@ -67,7 +67,7 @@ describe('tugboats in strong wind and storm', () => {
     if (typeof tug === 'string') throw new Error(tug);
     runUntil(w, () => ship.state === 'anchored');
 
-    expect(dispatchTug(w, ship.id).ok).toBe(true);
+    expect(tug.tugTask).toEqual({ kind: 'fetch', shipId: ship.id }); // it set off by itself
     const moved = (steps: number) => {
       const from = { ...tug.pos };
       run(w, steps);
@@ -105,9 +105,9 @@ describe('a contract held up by a storm', () => {
     const ship = w.ships[0]!;
     runUntil(w, () => ship.state === 'anchored');
 
-    // The player sends the tugboat at once, but a 5 hour storm holds it.
+    // The tugboat set off by itself at once, but a 5 hour storm holds it.
+    expect(tug.tugTask).toEqual({ kind: 'fetch', shipId: ship.id });
     setWeather(w, 'storm', R.tugMaxWindMs + 4, 5);
-    expect(dispatchTug(w, ship.id).ok).toBe(true);
     const start = w.reputation;
     runUntil(w, () => w.contracts.history.length > 0, 300_000);
 

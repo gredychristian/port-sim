@@ -3,7 +3,7 @@ import { equipmentPrice } from '../shared/prices';
 import { applyCommand } from './commands';
 import { PRICES } from './prices';
 import { liftS, speedMs } from './rail';
-import { addTug, dispatchTug } from './systems/tugs';
+import { addTug } from './systems/tugs';
 import { vehicleSpec } from './systems/vehicles';
 import { topTier } from './systems/yard';
 import {
@@ -109,8 +109,8 @@ describe('unit upgrade', () => {
       const tug = addTug(w);
       if (typeof tug === 'string') throw new Error(tug);
       for (let i = 0; i < level; i++) expect(upgradeUnit(w, tug.id).ok).toBe(true);
-      runUntil(w, () => ship.state === 'anchored');
-      expect(dispatchTug(w, ship.id).ok).toBe(true);
+      // It sets off by itself once the ship is at anchor.
+      runUntil(w, () => tug.tugTask?.shipId === ship.id);
       const from = { ...tug.pos };
       for (let i = 0; i < 10; i++) stepWorld(w);
       return Math.hypot(tug.pos.x - from.x, tug.pos.z - from.z);

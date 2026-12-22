@@ -184,10 +184,9 @@ function play(site: Site): void {
   const offer = game.w.contracts.offers[0]!;
   send(game.w, { type: 'acceptContract', offerId: offer.id });
 
-  // 5. The ship comes to the anchorage; send the tugboat from its panel.
+  // 5. The ship comes to the anchorage; the tugboat fetches it by itself.
   const shipOf = (x: World) => x.ships.find((s) => s.contractId === offer.id);
   game.run((x) => shipOf(x)?.state === 'anchored', 3 * 24 * HOUR);
-  send(game.w, { type: 'dispatchTug', shipId: shipOf(game.w)!.id });
 
   // 6. Halfway through the visit: save, and go on with only the save text.
   game.run((x) => shipOf(x)?.state === 'berthed' && x.vehicles.length > 0, 12 * HOUR);

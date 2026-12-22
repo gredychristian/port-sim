@@ -175,7 +175,7 @@ describe('movers layer: a reach stacker at work (motion from the sim)', () => {
     const slot = yardSlotCenter(block, bay, 1, 40);
     expect(p.x).toBeCloseTo(slot.x, 4);
     expect(p.z).toBeCloseTo(slot.z, 4);
-    expect(p.y).toBeCloseTo(yardTierBaseY(1) + CONTAINER_HEIGHT_M, 4);
+    expect(p.y).toBeCloseTo(yardTierBaseY([], 1) + CONTAINER_HEIGHT_M, 4);
     // At work it faces the rows, the spreader across it (along the block).
     const key = m.keys[m.keys.length - 2]!;
     expect(Math.cos(key.heading - (YARD.rotation + Math.PI / 2))).toBeCloseTo(1, 6);

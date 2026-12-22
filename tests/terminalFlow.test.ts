@@ -12,7 +12,7 @@ import { bookExports } from '../src/sim/cargo';
 import { craneLaneM } from '../src/sim/hatches';
 import { quayOf, quayPoint } from '../src/sim/quays';
 import { acceptContract, makeOffer } from '../src/sim/systems/contracts';
-import { addTug, dispatchTug } from '../src/sim/systems/tugs';
+import { addTug } from '../src/sim/systems/tugs';
 import {
   EXPORT_YARD,
   GATE,
@@ -98,13 +98,11 @@ function busyTerminal(
 
 /**
  * One step with faults off: the risk a unit ran is dropped before the
- * maintenance system draws from it. Free tugboats fetch anchored ships.
+ * maintenance system draws from it. Free tugboats fetch anchored ships by
+ * themselves (systems/tugs.ts).
  */
 function step(w: World): void {
   for (const u of w.units) delete u.riskS;
-  for (const s of w.ships) {
-    if (s.state === 'anchored' && s.tugId === undefined) dispatchTug(w, s.id);
-  }
   w.containerChanges = [];
   stepWorld(w);
 }

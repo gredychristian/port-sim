@@ -3,6 +3,8 @@
 // selected container yard (yard block). Left click on a
 // container yard selects it; Impor / Ekspor changes its use for free
 // (setYardUse command, GDD 4.5.5). The sim checks it like a plan.
+// An export yard lists its containers per ship they wait for: each goes
+// only on board the ship of its contract (Snapshot.exportStock).
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import { KIND_LABEL } from '../../shared/naming';
@@ -26,9 +28,11 @@ export function YardPanel() {
   const extraTiers = useGameStore((s) =>
     s.terminalUpgrades.reduce((n, u) => n + u.extraYardTiers, 0),
   );
+  const allStock = useGameStore((s) => s.exportStock);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   if (!yard || !rules || designMode) return null;
+  const stock = allStock.filter((x) => x.blockId === yard.id);
 
   const tiers = rules.yard.capacityTiers + extraTiers;
   const layout = yardLayout(yard, { ...rules.yard, capacityTiers: tiers });
@@ -59,6 +63,20 @@ export function YardPanel() {
         <dd>
           {layout.capacityTeu.toLocaleString('id-ID')} TEU ({tiers} tier)
         </dd>
+        {(yard.use === 'export' || stock.length > 0) && (
+          <>
+            <dt>Ekspor per kapal</dt>
+            <dd>
+              {stock.length === 0
+                ? 'Kosong'
+                : stock.map((x) => (
+                    <div key={x.shipId}>
+                      {x.shipName}: {x.count.toLocaleString('id-ID')} container
+                    </div>
+                  ))}
+            </dd>
+          </>
+        )}
       </dl>
       <div className="yard-use" role="group" aria-label="Peruntukan">
         <span>Peruntukan:</span>

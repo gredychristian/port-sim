@@ -2,14 +2,14 @@
 // kind, line, status, and how long the selected ship has waited at the
 // anchorage. Shown while a ship is selected (click
 // on it in the 3D view). The numbers come from the snapshots (store.ts).
-// A ship waiting at the anchorage has the "Kirim tugboat" button
-// (dispatchTug, GDD 3.4.4); when the sim refuses, the reason is shown.
+// A tugboat fetches a ship at the anchorage by itself (GDD 3.4.3); until
+// one does, the panel says why (ShipView.workHeld: no tugboat, all busy,
+// no free quay, wind). At the quay, workHeld says what the work waits for.
 // A carrier bringing bought equipment needs no tugboat: the panel shows
 // what it still has on board instead. From berthing on, the panel shows
-// the KPI of the visit (GDD 5.4): berth time, moves, moves per hour per crane.
+// "Durasi sandar" right under the status (carriers too, GDD 7.3.6) and the
+// KPI of the visit (GDD 5.4): moves, moves per hour per crane.
 // A ship of a contract shows its SLA limits (GDD 5.3) and how close it is to them.
-import { useState } from 'react';
-import { sendCommand } from '../../bridge/simClient';
 import { KIND_LABEL } from '../../shared/naming';
 import type { ShipView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
@@ -39,7 +39,7 @@ function statusText(s: ShipView): string {
     case 'approaching':
       return 'Menuju anchorage';
     case 'anchored':
-      return s.tugComing ? 'Tugboat dalam perjalanan' : 'Menunggu tugboat di anchorage';
+      return s.tugComing ? 'Tugboat dalam perjalanan' : 'Menunggu dijemput tugboat di anchorage';
     case 'towing':
       return 'Ditarik tugboat ke dermaga';
     case 'berthed':
@@ -64,8 +64,6 @@ export function ShipPanel() {
   const carrierName = useGameStore((s) => s.carrierClass?.name ?? 'Kapal angkut');
   const cargoItem = useItem(ship?.cargo?.equipmentId);
   const towsStopped = useGameStore((s) => s.weather?.towsStopped ?? false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ shipId: number; text: string } | null>(null);
   if (!ship) return null;
 
   const left = ship.leaveAt !== null ? ship.leaveAt - gameTime : null;
@@ -73,18 +71,9 @@ export function ShipPanel() {
   const waitSoFar =
     ship.anchoredSince !== null ? gameTime - ship.anchoredSince : (ship.waitedS ?? null);
   const berthSoFar = ship.kpi?.berthS ?? null;
-  const canDispatch = ship.state === 'anchored' && !ship.tugComing && !ship.cargo;
   // Hatch covers off their holds (lifted, or on the quay), Task 34.
   const openHatches = ship.hatches.filter((h) => h.state !== 'closed').length;
   const num = (n: number) => n.toLocaleString('id-ID');
-  const dispatch = async () => {
-    if (busy) return;
-    setBusy(true);
-    setMessage(null);
-    const result = await sendCommand({ type: 'dispatchTug', shipId: ship.id });
-    setBusy(false);
-    if (!result.ok) setMessage({ shipId: ship.id, text: result.reason });
-  };
   return (
     <div className="card inspector">
       <EntityHeader key={ship.id} id={ship.id} name={ship.name} />
@@ -133,6 +122,12 @@ export function ShipPanel() {
         )}
         <dt>Status</dt>
         <dd>{statusText(ship)}</dd>
+        {ship.berthS !== null && (
+          <>
+            <dt>Durasi sandar</dt>
+            <dd>{formatDuration(ship.berthS)}</dd>
+          </>
+        )}
         {ship.anchoredSince !== null && (
           <>
             <dt>Lama menunggu</dt>
@@ -197,8 +192,6 @@ export function ShipPanel() {
         )}
         {ship.kpi && (
           <>
-            <dt>Berth time</dt>
-            <dd>{formatDuration(ship.kpi.berthS)}</dd>
             <dt>Moves</dt>
             <dd>
               {ship.kpi.discharged + ship.kpi.loaded} ({ship.kpi.discharged} bongkar,{' '}
@@ -219,26 +212,20 @@ export function ShipPanel() {
             </>
           )}
       </dl>
-      {ship.workHeld && <div className="text-danger">{ship.workHeld}</div>}
+      {ship.workHeld && (
+        <div className="text-warning">
+          {ship.state === 'anchored' ? `Belum dijemput: ${ship.workHeld}` : ship.workHeld}
+        </div>
+      )}
       {towsStopped &&
         !ship.cargo &&
-        (ship.state === 'anchored' ||
-          (ship.state === 'berthed' && ship.imports === 0 && ship.exports === 0)) && (
+        ship.state === 'berthed' &&
+        ship.imports === 0 &&
+        ship.exports === 0 && (
           <div className="text-danger">
             Angin terlalu kencang: tugboat belum bisa menarik kapal sampai angin reda.
           </div>
         )}
-      {canDispatch && (
-        <button
-          type="button"
-          className="action-button"
-          disabled={busy}
-          onClick={() => void dispatch()}
-        >
-          Kirim tugboat
-        </button>
-      )}
-      {message && message.shipId === ship.id && <div className="text-danger">{message.text}</div>}
     </div>
   );
 }

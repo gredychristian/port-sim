@@ -180,6 +180,8 @@ export interface ShipTally {
   discharged: number; // containers taken off
   loaded: number; // containers put on board
   cranes: CraneTally[]; // in the order they first worked for it
+  /** gameTime a container last came off or went on board (or it berthed). None = an old save: since it berthed. */
+  movedAt?: number;
 }
 
 /**
@@ -893,6 +895,12 @@ export interface JobRules {
    * truck stands under the first, the crane reaches it from the second.
    */
   pairAlongM: number;
+  /**
+   * A berthed ship with work left but no container taken off or put on
+   * board for this long (game seconds) shows in the flow card, with the
+   * reason (ShipView.stalled, systems/jobs.ts workHeld).
+   */
+  stalledAfterS: number;
 }
 
 /**

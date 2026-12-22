@@ -5,7 +5,6 @@ import type { GameMap, QuayShape, Ship, Unit } from '../../shared/types';
 import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
 import { stepWorld } from '../clock';
-import { applyCommand } from '../commands';
 import { loadWorld, saveWorld } from '../save/serialize';
 import { createWorld, type World } from '../world';
 import { MAX_ANCHOR_WAIT_S, shipClassOf, shipViews, spawnShip } from './ships';
@@ -72,6 +71,7 @@ function runUntil(w: World, done: () => boolean, limit = 200_000): number {
 }
 
 const reasonOf = (r: ReturnType<typeof dispatchTug>) => (r.ok ? null : r.reason);
+const viewOf = (w: World, ship: Ship) => shipViews(w, shipWork(w)).find((v) => v.id === ship.id)!;
 const FEEDER = shipClassOf('feeder-1000')!;
 const FEEDER_NEED_M = FEEDER.lengthM + rules.berth.safetyLengthM; // 177 m of quay
 
@@ -135,7 +135,7 @@ describe('tugboat count', () => {
     build(w, quay(-1500, 400));
     const a = anchoredShip(w, 'MV A');
     const b = anchoredShip(w, 'MV B');
-    expect(reasonOf(dispatchTug(w, a.id))).toBe('Belum punya tugboat.');
+    expect(reasonOf(dispatchTug(w, a.id))).toBe('Belum punya tugboat. Beli tugboat di layar Alat.');
 
     const t = tug(w);
     expect(dispatchTug(w, a.id)).toEqual({ ok: true, id: t.id });
@@ -174,22 +174,72 @@ describe('tugboat count', () => {
   });
 });
 
+describe('automatic tugboats (GDD 3.4.3)', () => {
+  it('fetches the ship that waited longest first, then the next once the tugboat is free', () => {
+    const w = seaWorld();
+    build(w, quay(-1500, 400)); // room for both
+    const late = anchoredShip(w, 'MV Baru'); // the lower id, but it came later
+    const early = anchoredShip(w, 'MV Lama');
+    early.anchoredSince = w.gameTime - 600;
+    const t = tug(w);
+    stepWorld(w);
+    expect(t.tugTask).toEqual({ kind: 'fetch', shipId: early.id });
+    expect(late.tugId).toBeUndefined();
+    expect(viewOf(w, late).workHeld).toMatch(/^Semua tugboat sedang bekerja/);
+    runUntil(w, () => early.state === 'berthed');
+    runUntil(w, () => t.tugTask?.shipId === late.id && t.tugTask.kind === 'fetch', 400_000);
+    runUntil(w, () => late.state === 'berthed');
+    expect(late.berthId).toBeDefined();
+  });
+
+  it('passes over a ship no quay fits, and says why', () => {
+    const w = seaWorld();
+    build(w, quay(-1500, 200)); // room for one feeder
+    const a = anchoredShip(w, 'MV A');
+    const b = anchoredShip(w, 'MV B');
+    a.anchoredSince = w.gameTime - 60;
+    tug(w);
+    tug(w);
+    stepWorld(w);
+    expect(a.tugId).toBeDefined();
+    expect(b.tugId).toBeUndefined();
+    expect(viewOf(w, b).workHeld).toMatch(/^Semua dermaga yang cocok sedang dipakai/);
+  });
+
+  it('does not set off above the tow wind limit, and goes once the wind drops', () => {
+    const w = seaWorld();
+    build(w, quay(-1500, 200));
+    const ship = anchoredShip(w);
+    const t = tug(w);
+    const calm = { ...w.weather };
+    w.weather = { ...w.weather, windMs: rules.weather.tugMaxWindMs + 5, until: w.gameTime + 3600 };
+    stepWorld(w);
+    expect(t.tugTask).toBeUndefined();
+    expect(viewOf(w, ship).workHeld).toMatch(/terlalu kencang.*berangkat setelah angin reda/);
+    w.weather = { ...calm, until: w.gameTime + 24 * 3600 };
+    stepWorld(w);
+    expect(t.tugTask).toEqual({ kind: 'fetch', shipId: ship.id });
+  });
+});
+
 describe('a visit with a tugboat', () => {
   it('tows the ship to its berth, then takes it out, and the tugboat goes home', () => {
     const w = seaWorld();
     const [quayId] = build(w, quay(-1500, 200));
-    const t = tug(w);
-    const home = tugHome(w, t);
-    expect(t.pos).toEqual(home);
     const ship = anchoredShip(w);
     const spot = ship.anchorSpot!;
 
-    runUntil(w, () => w.gameTime >= 3600); // one hour at anchor
-    expect(applyCommand(w, { type: 'dispatchTug', shipId: ship.id }).ok).toBe(true);
-    expect(shipViews(w, shipWork(w))[0]).toMatchObject({
+    runUntil(w, () => w.gameTime >= 3600); // one hour at anchor, no tugboat yet
+    expect(viewOf(w, ship).workHeld).toBe('Belum punya tugboat. Beli tugboat di layar Alat.');
+    const t = tug(w);
+    const home = tugHome(w, t);
+    expect(t.pos).toEqual(home);
+    stepWorld(w); // the tugboat sets off by itself
+    expect(viewOf(w, ship)).toMatchObject({
       tugComing: true,
       leaveAt: null,
       berthId: quayId,
+      workHeld: null,
     });
 
     runUntil(w, () => ship.state === 'towing');

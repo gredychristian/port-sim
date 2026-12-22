@@ -1,16 +1,20 @@
-// Port flow check (GDD 8.4.7): what stops containers from flowing
+// Port flow check (GDD 7.3.4.3): what stops containers from flowing
 // ship -> quay -> yard -> gate and back, read from what the sim already
-// sends (structures, path warnings, fleet). No extra state in the sim or in
-// the save file. ui/hud/Notifications.tsx shows the list as a warning card
-// in the bottom-right corner while there is something to fix.
-import type { FleetView, PathWarning } from '../shared/protocol';
+// sends (structures, path warnings, fleet, ships). No extra state in the
+// sim or in the save file. ui/hud/Notifications.tsx shows the list as a
+// warning card in the bottom-right corner while there is something to fix.
+// Below the missing parts: berthed ships whose work stalled (ShipView.stalled,
+// with what it waits for), and broken equipment until it is repaired.
+import type { FleetView, PathWarning, ShipView } from '../shared/protocol';
 import type { PathProblemReason } from '../shared/roadGraph';
 import type { EquipmentKind, Structure } from '../shared/types';
 
 export interface FlowWarning {
   key: string; // stable, for React
   text: string;
-  targetId?: number; // the structure to select on a click
+  targetId?: number; // the object to select on a click
+  /** held: work that stalls or a broken unit (the terminal is built); none = a missing part. */
+  kind?: 'held';
 }
 
 /** What the check reads: the same fields the store keeps. */
@@ -18,6 +22,7 @@ export interface FlowInput {
   structures: Structure[];
   pathWarnings: PathWarning[];
   fleet: FleetView;
+  ships: readonly ShipView[];
 }
 
 const PATH_TEXT: Record<PathProblemReason, string> = {
@@ -109,6 +114,26 @@ export function flowWarnings(s: FlowInput): FlowWarning[] {
     out.push({
       key: 'noTruck',
       text: 'Belum ada truk terminal: container tidak bisa dibawa antara dermaga dan CY.',
+    });
+  }
+
+  for (const ship of s.ships) {
+    if (!ship.stalled) continue;
+    out.push({
+      key: `stalled-${ship.id}`,
+      text: `${ship.name}: ${ship.workHeld ?? 'tidak ada container yang bergerak.'}`,
+      targetId: ship.id,
+      kind: 'held',
+    });
+  }
+  for (const u of units) {
+    const repairing = u.state === 'inService' && u.fault !== null;
+    if (u.state !== 'broken' && !repairing) continue;
+    out.push({
+      key: `broken-${u.id}`,
+      text: `${u.name} rusak: ${repairing ? 'sedang diperbaiki.' : 'perlu diperbaiki.'}`,
+      targetId: u.id,
+      kind: 'held',
     });
   }
   return out;

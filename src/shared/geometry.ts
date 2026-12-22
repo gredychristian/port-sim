@@ -17,6 +17,22 @@ export const CONTAINER_WIDTH_M = 2.438;
 export const CONTAINER_HEIGHT_M = 2.59;
 export const HIGH_CUBE_HEIGHT_M = 2.9;
 
+/** A container's own height: high cube (only ever a 40 ft one, GDD 3.1) or standard. */
+export function containerHeightM(c: { highCube: boolean }): number {
+  return c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
+}
+
+/**
+ * Height of a stack of containers (meters above its ground), each at its
+ * own height, so a high cube lifts the ones above it (yard stacks, sim and
+ * render alike).
+ */
+export function stackHeightM(list: readonly { highCube: boolean }[]): number {
+  let h = 0;
+  for (const c of list) h += containerHeightM(c);
+  return h;
+}
+
 /**
  * Unit vector for an angle. 0 = east (+x), counter-clockwise seen from
  * above, so 90 degrees = north (-z).

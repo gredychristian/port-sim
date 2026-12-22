@@ -278,6 +278,7 @@ export interface ShipWork {
   /** What each ship carries (ships with containers on board only). */
   load: ReadonlyMap<number, ShipView['load']>;
   exports: ReadonlyMap<number, number>;
+  /** Why a berthed ship's work, or the fetching of a ship at anchor, is held (ShipView.workHeld). */
   held(ship: Ship): string | null;
 }
 
@@ -296,10 +297,13 @@ function visitKpi(w: World, s: Ship): ShipView['kpi'] {
 /** Ships for the snapshot and FullState. */
 export function shipViews(w: World, work: ShipWork): ShipView[] {
   const { onBoard, exports } = work;
+  const hasWork = (s: Ship) =>
+    s.state === 'berthed' && (onBoard.get(s.id) ?? 0) + (exports.get(s.id) ?? 0) > 0;
   return w.ships.map((s) => {
     const contract = s.contractId
       ? w.contracts.active.find((c) => c.id === s.contractId)
       : undefined;
+    const kpi = visitKpi(w, s);
     return {
       id: s.id,
       classId: s.classId,
@@ -321,12 +325,13 @@ export function shipViews(w: World, work: ShipWork): ShipView[] {
       berthId: s.berthId ?? null,
       imports: onBoard.get(s.id) ?? 0,
       exports: exports.get(s.id) ?? 0,
-      workHeld:
-        s.state === 'berthed' && (onBoard.get(s.id) ?? 0) + (exports.get(s.id) ?? 0) > 0
-          ? work.held(s)
-          : null,
+      workHeld: hasWork(s) || s.state === 'anchored' ? work.held(s) : null,
+      stalled:
+        hasWork(s) &&
+        w.gameTime - (s.tally?.movedAt ?? s.berthedSince ?? w.gameTime) >= rules.jobs.stalledAfterS,
       cargo: s.cargo ? { equipmentId: s.cargo.equipmentId, count: s.cargo.count } : null,
-      kpi: visitKpi(w, s),
+      kpi,
+      berthS: s.berthedSince !== undefined ? w.gameTime - s.berthedSince : (kpi?.berthS ?? null),
       contractId: s.contractId,
       sla: contract ? { ...contract.sla } : null,
       load: work.load.get(s.id) ?? {

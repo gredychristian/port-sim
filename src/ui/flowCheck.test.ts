@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FleetView, PathWarning, UnitView } from '../shared/protocol';
+import type { FleetView, PathWarning, ShipView, UnitView } from '../shared/protocol';
 import type { EquipmentKind, Structure, UnitPost } from '../shared/types';
 import { flowWarnings, type FlowInput } from './flowCheck';
 
@@ -24,10 +24,23 @@ function input(
   structures: Structure[],
   units: UnitView[] = WORKING,
   pathWarnings: PathWarning[] = [],
+  ships: ShipView[] = [],
 ): FlowInput {
   const fleet: FleetView = { units, orders: [], incidents: [] };
-  return { structures, pathWarnings, fleet };
+  return { structures, pathWarnings, fleet, ships };
 }
+
+const ship = (id: number, over: Partial<ShipView>) =>
+  ({
+    id,
+    name: `Kapal ${id}`,
+    state: 'berthed',
+    stalled: false,
+    workHeld: null,
+    ...over,
+  }) as ShipView;
+
+const ALL = [QUAY, IMPORT, EXPORT, GATE, ROAD];
 
 const keys = (s: FlowInput) => flowWarnings(s).map((w) => w.key);
 
@@ -71,5 +84,37 @@ describe('flowWarnings', () => {
       ['yardUnit-3', 3],
     ]);
     expect(list[1]!.text).toBe('CY 1: belum ada RTG atau reach stacker yang ditugaskan.');
+  });
+
+  it('shows a berthed ship whose work stalled, with the reason, until the work goes on', () => {
+    const held = 'Menunggu truk terminal: semua truk sedang bekerja.';
+    const stalled = ship(30, { stalled: true, workHeld: held });
+    const list = flowWarnings(input(ALL, WORKING, [], [stalled, ship(31, { workHeld: held })]));
+    expect(list).toEqual([
+      { key: 'stalled-30', text: `Kapal 30: ${held}`, targetId: 30, kind: 'held' },
+    ]);
+    // The work moves again: the sim sends stalled false, and the line goes.
+    expect(flowWarnings(input(ALL, WORKING, [], [{ ...stalled, stalled: false }]))).toEqual([]);
+  });
+
+  it('keeps a broken unit on the card until it is repaired', () => {
+    const broken = {
+      ...WORKING[0]!,
+      name: 'HMC 1',
+      state: 'broken',
+      fault: 'breakdown',
+    } as UnitView;
+    const units = [broken, ...WORKING.slice(1)];
+    expect(flowWarnings(input(ALL, units))).toEqual([
+      { key: 'broken-10', text: 'HMC 1 rusak: perlu diperbaiki.', targetId: 10, kind: 'held' },
+    ]);
+    const repairing = { ...broken, state: 'inService' } as UnitView;
+    expect(flowWarnings(input(ALL, [repairing, ...WORKING.slice(1)]))[0]!.text).toBe(
+      'HMC 1 rusak: sedang diperbaiki.',
+    );
+    const serviced = { ...repairing, fault: null } as UnitView; // a plain service is no fault
+    expect(flowWarnings(input(ALL, [serviced, ...WORKING.slice(1)]))).toEqual([]);
+    const fixed = { ...broken, state: 'idle', fault: null } as UnitView;
+    expect(flowWarnings(input(ALL, [fixed, ...WORKING.slice(1)]))).toEqual([]);
   });
 });

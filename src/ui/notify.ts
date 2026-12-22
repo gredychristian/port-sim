@@ -86,7 +86,7 @@ export function noticeOf(e: SimEvent, look: NoticeLookup): Notice | null {
       return {
         tone: 'info',
         title: `${shipName(e.shipId, look)} tiba di anchorage`,
-        text: ship?.cargo ? 'Membawa alat pesanan.' : 'Klik untuk mengirim tugboat.',
+        text: ship?.cargo ? 'Membawa alat pesanan.' : 'Tugboat menjemput begitu ada yang bebas.',
         action: { select: e.shipId },
       };
     }

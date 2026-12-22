@@ -28,7 +28,7 @@ import { stepWorld } from '../clock';
 import { loadImports } from '../cargo';
 import { newUnitName } from '../naming';
 import { spawnShip } from '../systems/ships';
-import { addTug, dispatchTug } from '../systems/tugs';
+import { addTug } from '../systems/tugs';
 import { createWorld, type World } from '../world';
 
 export const TERMINAL_MAP: GameMap = {
@@ -220,13 +220,13 @@ export function incomingShip(w: World, teu: number): Ship {
   return ship;
 }
 
-/** Sends a (new, free) tugboat to a ship once it is at anchor, and steps until it is berthed. */
+/**
+ * Adds a (new, free) tugboat, which fetches the ship by itself once it is
+ * at anchor (GDD 3.4.3), and steps until the ship is berthed.
+ */
 export function fetchShip(w: World, ship: Ship): void {
   const tug = addTug(w);
   if (typeof tug === 'string') throw new Error(tug);
-  runUntil(w, () => ship.state === 'anchored');
-  const sent = dispatchTug(w, ship.id);
-  if (!sent.ok) throw new Error(sent.reason);
   runUntil(w, () => ship.state === 'berthed');
 }
 

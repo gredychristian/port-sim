@@ -67,7 +67,6 @@ export type Command =
   // Equipment (GDD 3.5): buy (delivered after a lead time), and post a unit that arrived.
   | { type: 'buyEquipment'; equipmentId: string; count: number }
   | { type: 'assignUnit'; unitId: number; post: UnitPost }
-  | { type: 'dispatchTug'; shipId: number }
   // Contracts (GDD 5.3): accept or reject an offer of a shipping line.
   | { type: 'acceptContract'; offerId: number }
   | { type: 'rejectContract'; offerId: number }
@@ -168,15 +167,29 @@ export interface ShipView {
   /** Export containers still to go on board: at their shippers, in the yard, or on their way (Task 19). */
   exports: number;
   /**
-   * Berthed with containers still to take off or put on board: why the
-   * work cannot go on (no HMC at the quay, no truck, no yard room, exports
-   * not in yet). null = nothing holds it.
+   * Berthed with containers still to take off or put on board: what the
+   * work waits for (no HMC at the quay, trucks, yard machines, yard room,
+   * a broken HMC in the way, wind, exports not in yet). At the anchorage:
+   * why no tugboat has come for it yet (no tugboat, all busy, no free
+   * quay, wind). null = nothing holds it.
    */
   workHeld: string | null;
+  /**
+   * Berthed with work left, but no container came off or went on board
+   * for rules.json jobs.stalledAfterS: shown in the flow card with
+   * workHeld, until the work goes on again.
+   */
+  stalled: boolean;
   /** A carrier bringing bought equipment: what is still on board. null = an ordinary ship. */
   cargo: { equipmentId: string; count: number } | null;
   /** KPI of this visit (GDD 5.4, sim/kpi.ts), from berthing on. null = not berthed yet. */
   kpi: ShipVisitKpi | null;
+  /**
+   * How long it has lain at the quay so far, game seconds (the whole time
+   * once the visit is over), carriers too (GDD 7.3.6 "Durasi sandar").
+   * null = not berthed yet.
+   */
+  berthS: number | null;
   /** The contract it comes for (0 = none), and the SLA limits of that contract. */
   contractId: number;
   sla: ContractSla | null;
@@ -267,6 +280,23 @@ export interface UnitView {
    * route to its post, or held up in traffic (systems/units.ts travelHeld).
    */
   travelHeld: 'noRoute' | 'traffic' | null;
+  /**
+   * An HMC, RTG, reach stacker, or terminal truck at its post: what it does
+   * or waits for, in words ("Menunggu tugas", "Menunggu HMC 2", "Menunggu
+   * diangkat di CY 1", sim/unitTask.ts). null otherwise.
+   */
+  task: string | null;
+}
+
+/**
+ * Export containers standing in one yard block for one ship (container
+ * yard panel): a container goes only on board the ship of its contract.
+ */
+export interface ExportStockView {
+  blockId: number;
+  shipId: number;
+  shipName: string; // the ship's name, also when it has not come yet (its contract's)
+  count: number;
 }
 
 /** A terminal upgrade for the container yard panel (sim/upgrades.ts). */
@@ -376,6 +406,7 @@ export interface Snapshot {
   gameOver: GameOverReason | null; // Career: the game was lost; the sim stays paused
   weather: WeatherView; // small: in every snapshot
   terminalUpgrades: TerminalUpgradeView[]; // few: in every snapshot
+  exportStock: ExportStockView[]; // few: in every snapshot (container yard panel)
   // All moving objects packed in one Float32Array, so it can be transferred
   // (moved, not copied) to the main thread. MOVER_STRIDE numbers per object.
   movers: Float32Array;

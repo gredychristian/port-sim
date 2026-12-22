@@ -66,8 +66,8 @@ function HowToPlay() {
           tiba, klik alatnya dan tugaskan ke dermaga, container yard, atau pool.
         </li>
         <li>
-          <strong>Layani kapal.</strong> Terima tawaran di layar Kontrak. Saat kapal menunggu di
-          anchorage, klik kapalnya lalu Kirim tugboat.
+          <strong>Layani kapal.</strong> Terima tawaran di layar Kontrak. Kapal yang tiba di
+          anchorage dijemput tugboat secara otomatis. Klik kapalnya untuk melihat statusnya.
         </li>
         <li>
           <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>{' '}

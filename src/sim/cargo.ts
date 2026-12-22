@@ -127,7 +127,9 @@ function pickSizes(w: World, teu: number): ContainerSize[] {
 
 /**
  * A new container of the ship's line (code, high cube, and weight random
- * through w.rng). It joins w.containers and is sent to the main thread as added.
+ * through w.rng). Only a 40 ft container may be high cube (GDD 3.1): a
+ * 20 ft one is always standard height. It joins w.containers and is sent
+ * to the main thread as added.
  */
 function newContainer(
   w: World,
@@ -141,7 +143,7 @@ function newContainer(
     id: w.nextId++,
     code: containerCode(`${owner}U`, w.rng.int(0, 1_000_000)),
     size,
-    highCube: w.rng.next() < rules.imports.highCubeShare,
+    highCube: size === 40 && w.rng.next() < rules.imports.highCubeShare,
     weightT: inRange(w, size === 40 ? rules.imports.weight40T : rules.imports.weight20T),
     flow,
     lineId: ship.lineId,

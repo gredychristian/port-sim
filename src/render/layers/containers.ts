@@ -34,7 +34,7 @@
 import * as THREE from 'three';
 import { chassisSlotOffsetM } from '../../shared/chassis';
 import type { ContainerChange, FullState } from '../../shared/protocol';
-import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../../shared/geometry';
+import { CONTAINER_HEIGHT_M, containerHeightM, yardSlotCenter } from '../../shared/geometry';
 import { bay40Of, isDeckTier, slotXZ, stowBaseY } from '../../shared/shipStowage';
 import type { Container, ContainerSize, ContainerSpec, YardBlock } from '../../shared/types';
 import { chooseLod, distanceToBox, LOD0_MAX_DISTANCE_M, type Box3Like, type Lod } from '../lod';
@@ -301,6 +301,10 @@ export function createContainerLayer(
 
   const cells = new Map<string, Cell>();
   const where = new Map<number, LodPool>(); // container id -> its pool, for those in the yard
+  // Yard stacks ("block:bay:row" -> tier -> container id), so a container
+  // stands on the real heights of those under it (a high cube is taller).
+  const stacks = new Map<string, Map<number, number>>();
+  const stackOf = new Map<number, string>(); // container id -> its stack key
   const carried = new Set<number>(); // ids of containers on a truck or held by a crane
   const cargo = new Map<number, ShipCargo>(); // by ship id
   const onShip = new Map<number, number>(); // container id -> the ship it is on
@@ -361,6 +365,25 @@ export function createContainerLayer(
   const leaveYard = (id: number) => {
     where.get(id)?.remove(id);
     where.delete(id);
+    const k = stackOf.get(id);
+    if (k === undefined) return;
+    stackOf.delete(id);
+    const tiers = stacks.get(k);
+    if (!tiers) return;
+    for (const [tier, other] of tiers) if (other === id) tiers.delete(tier);
+    if (tiers.size === 0) stacks.delete(k);
+  };
+
+  /** Height of the bottom of a yard tier: the containers under it, each at its own height. */
+  const yardBaseM = (k: string, tier: number) => {
+    const tiers = stacks.get(k);
+    let y = 0;
+    for (let t = 1; t < tier; t++) {
+      const below = tiers?.get(t);
+      const c = below === undefined ? undefined : containers.get(below);
+      y += c ? containerHeightM(c) : CONTAINER_HEIGHT_M;
+    }
+    return y;
   };
 
   /** The container is no longer on the ship it was on (its pools are filled again). */
@@ -428,23 +451,45 @@ export function createContainerLayer(
     }
   };
 
+  /** Puts a container in the yard into its pool, on the stack under it. */
+  function placeInYard(c: Container, block: YardBlock, pool: LodPool): void {
+    if (c.loc.at !== 'yard') return;
+    const p = yardSlotCenter(block, c.loc.bay, c.loc.row, c.size);
+    const k = `${c.loc.blockId}:${c.loc.bay}:${c.loc.row}`;
+    // The model's pivot is the middle of its bottom.
+    pos.set(p.x, LAND_HEIGHT_M + yardBaseM(k, c.loc.tier), p.z);
+    rot.setFromAxisAngle(up, block.rotation);
+    scale.set(1, heightScale(c), 1);
+    matrix.compose(pos, rot, scale);
+    pool.set(c.id, matrix, colorOf(c));
+    where.set(c.id, pool);
+  }
+
   /** Draws the container where its loc says, or hides it. */
   function place(c: Container): void {
     if (!models) return;
     const loc = c.loc;
     const block = loc.at === 'yard' ? blocks.get(loc.blockId) : undefined;
     if (loc.at === 'yard' && block) {
-      const p = yardSlotCenter(block, loc.bay, loc.row, c.size);
-      // The model's pivot is the middle of its bottom.
-      pos.set(p.x, LAND_HEIGHT_M + (loc.tier - 1) * CONTAINER_HEIGHT_M, p.z);
-      rot.setFromAxisAngle(up, block.rotation);
-      scale.set(1, heightScale(c), 1);
-      matrix.compose(pos, rot, scale);
-      const pool = poolAt(p.x, p.z, c.size, models);
-      if (where.get(c.id) !== pool) leaveYard(c.id);
-      pool.set(c.id, matrix, colorOf(c));
-      where.set(c.id, pool);
+      const k = `${loc.blockId}:${loc.bay}:${loc.row}`;
+      const slot = yardSlotCenter(block, loc.bay, loc.row, c.size);
+      const pool = poolAt(slot.x, slot.z, c.size, models);
+      if (where.get(c.id) !== pool || stackOf.get(c.id) !== k) leaveYard(c.id);
+      let tiers = stacks.get(k);
+      if (!tiers) {
+        tiers = new Map();
+        stacks.set(k, tiers);
+      }
+      tiers.set(loc.tier, c.id);
+      stackOf.set(c.id, k);
+      placeInYard(c, block, pool);
       carried.delete(c.id);
+      // The ones above it stand on it (the full state may bring them first).
+      for (const [tier, id] of tiers) {
+        const above = tier > loc.tier ? containers.get(id) : undefined;
+        const abovePool = above && where.get(id);
+        if (above && abovePool) placeInYard(above, block, abovePool);
+      }
       return;
     }
     leaveYard(c.id);
@@ -473,6 +518,8 @@ export function createContainerLayer(
     cargo.clear();
     onShip.clear();
     where.clear();
+    stacks.clear();
+    stackOf.clear();
     carried.clear();
   };
 
@@ -577,7 +624,7 @@ export function createContainerLayer(
         if (!c) continue;
         const holder =
           c.loc.at === 'unit' ? c.loc.unitId : c.loc.at === 'gateTruck' ? c.loc.truckId : null;
-        const heightM = c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
+        const heightM = containerHeightM(c);
         // Its half of the chassis when the truck carries two 20 ft.
         const alongM = chassisSlotOffsetM(c.loc.at === 'unit' ? c.loc.slot : undefined);
         if (holder === null || !carryMatrix(holder, matrix, heightM, alongM)) continue; // its truck is not drawn

@@ -30,6 +30,16 @@ describe('import containers on board', () => {
     expect(w.containerChanges.filter((ch) => ch.type === 'add')).toHaveLength(list.length);
   });
 
+  it('makes only 40 ft containers high cube, never 20 ft ones (GDD 3.1)', () => {
+    const w = seaWorld();
+    const ship = newShip(w);
+    const list = [...loadImports(w, ship, 600), ...bookExports(w, ship, 600, 0, 3600)];
+    expect(list.some((c) => c.size === 20)).toBe(true);
+    expect(list.filter((c) => c.size === 20).every((c) => !c.highCube)).toBe(true);
+    const share = list.filter((c) => c.size === 40 && c.highCube).length;
+    expect(share).toBeGreaterThan(0); // some 40 ft are high cube
+  });
+
   it('stows one size per stack, 40 ft on even bays, none floating, in its slots', () => {
     const w = seaWorld();
     const ship = newShip(w);

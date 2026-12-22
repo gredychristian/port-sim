@@ -8,9 +8,7 @@
 //   approve a plan while the game is paused. setYardUse (the container
 //   yard panel of the 3D view) is a one-item plan, checked the same way. The worker runs one thing at a
 //   time, so it still lands between two sim steps, never inside one.
-// - dispatchTug answers with ok or why no tugboat can go (GDD 3.4.5), so
-//   the ship panel can show the reason at once. buyEquipment and
-//   assignUnit answer at once too (the equipment screen, the unit panel),
+// - buyEquipment and assignUnit answer at once (the equipment screen, the unit panel),
 //   and so do acceptContract and rejectContract (the contract screen),
 //   scheduleService (the maintenance screen, the unit panel), and
 //   renameEntity (the name in the inspector: an invalid name is refused).
@@ -26,7 +24,6 @@ import { addDebugTrucks, clearDebugTrucks } from './debugTrucks';
 import { acceptContract, rejectContract } from './systems/contracts';
 import { buyEquipment } from './systems/deliveries';
 import { devWearUnits, scheduleService } from './systems/maintenance';
-import { dispatchTug } from './systems/tugs';
 import { assignUnit } from './systems/units';
 import { devStormSoon } from './systems/weather';
 import { upgradeTerminal, upgradeUnit } from './upgrades';
@@ -56,8 +53,6 @@ export function applyCommand(w: World, cmd: Command): CommandResult {
     case 'devClearTrucks':
       clearDebugTrucks(w);
       return { ok: true };
-    case 'dispatchTug':
-      return dispatchTug(w, cmd.shipId);
     case 'buyEquipment':
       return buyEquipment(w, cmd.equipmentId, cmd.count);
     case 'assignUnit':

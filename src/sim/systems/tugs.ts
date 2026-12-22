@@ -1,12 +1,15 @@
-// System: tugboats and berths (GDD 3.4.4 to 3.4.7, docs/architecture.md
+// System: tugboats and berths (GDD 3.4.3 to 3.4.7, docs/architecture.md
 // section 8 point 11).
 //
-// The player sends a tugboat to a ship waiting at the anchorage
-// (dispatchTug). The quay is chosen at that moment: one long enough with
-// a free stretch (shared/berth.ts) that ships can reach from the map edge
-// (sim/sea.ts), the nearest to the ship when several are free. The ship keeps that stretch until it is let go,
-// so two ships are never sent to the same place. No idle tugboat, or no
-// free quay: the command is refused with the reason.
+// Tugboats go by themselves (GDD 3.4.3): each step, the ships waiting at
+// the anchorage, the one waiting longest first, are fetched as soon as a
+// tugboat is free and a berth fits (fetchWaiting, dispatchTug). The quay
+// is chosen at that moment: one long enough with a free stretch
+// (shared/berth.ts) that ships can reach from the map edge (sim/sea.ts),
+// the nearest to the ship when several are free. The ship keeps that
+// stretch until it is let go, so two ships are never sent to the same
+// place. A ship no tugboat can fetch yet says why (fetchHeld: no tugboat,
+// all busy, no free quay, wind), shown in the ship panel.
 //
 // One tugboat works for one ship at a time:
 // 1. fetch: it sails to the ship; then it tows the ship (state towing)
@@ -34,7 +37,8 @@
 // Weather (systems/weather.ts): in strong wind tugboats and the ships they
 // tow sail slower; above the tow limit a tugboat that reached its ship
 // waits beside it, and the tow starts once the wind drops (a tow already
-// under way goes on, slowly). A tugboat may still be sent in a storm.
+// under way goes on, slowly). No tugboat sets off to fetch a ship while
+// the wind is over the tow limit (fetchWaiting).
 // No random numbers here.
 import { MOVER_STRIDE, MoverKind, type CommandResult } from '../../shared/protocol';
 import { berthPieces, berthStartM, quayFront } from '../../shared/berth';
@@ -264,9 +268,21 @@ function nearestFreeTug(w: World, p: Vec2): Unit | undefined {
   return best;
 }
 
+/** Why no tugboat is free now, or null when one is. */
+function noFreeTug(w: World): string | null {
+  if (w.units.some(isFreeTug)) return null;
+  const tugs = w.units.filter(isTug);
+  if (tugs.length === 0) return 'Belum punya tugboat. Beli tugboat di layar Alat.';
+  if (tugs.every((u) => isDown(u) || !takesWork(u))) {
+    return 'Semua tugboat sedang rusak atau diservis.';
+  }
+  return 'Semua tugboat sedang bekerja. Kapal dijemput begitu ada yang bebas.';
+}
+
 /**
  * dispatchTug: sends a free tugboat to a ship waiting at the anchorage
- * and keeps its berth. The answer's id is the tugboat.
+ * and keeps its berth (fetchWaiting calls it each step). The answer's id
+ * is the tugboat; refused with the reason.
  */
 export function dispatchTug(w: World, shipId: number): CommandResult {
   const ship = w.ships.find((s) => s.id === shipId);
@@ -283,16 +299,7 @@ export function dispatchTug(w: World, shipId: number): CommandResult {
     return { ok: false, reason: 'Kapal angkut alat sandar sendiri, tanpa tugboat.' };
   }
   const tug = nearestFreeTug(w, ship.pos);
-  if (!tug) {
-    const tugs = w.units.filter(isTug);
-    const reason =
-      tugs.length === 0
-        ? 'Belum punya tugboat.'
-        : tugs.every((u) => isDown(u) || !takesWork(u))
-          ? 'Semua tugboat sedang rusak atau diservis.'
-          : 'Semua tugboat sedang bekerja. Tunggu sampai ada yang kembali.';
-    return { ok: false, reason };
-  }
+  if (!tug) return { ok: false, reason: noFreeTug(w) ?? 'Tidak ada tugboat bebas.' };
   const berth = chooseBerth(w, ship);
   if (typeof berth === 'string') return { ok: false, reason: berth };
   const cls = shipClassOf(ship.classId)!;
@@ -302,6 +309,46 @@ export function dispatchTug(w: World, shipId: number): CommandResult {
   ship.route = towInRoute(w, quay, berth.atM, cls, ship.pos);
   assign(w, tug, ship, 'fetch', towPlace(ship, cls, tugLengthM(tug)));
   return { ok: true, id: tug.id };
+}
+
+/** Ships at the anchorage a tugboat should fetch: not a carrier, none on its way yet. */
+function waitsForTug(ship: Ship): boolean {
+  return ship.state === 'anchored' && ship.tugId === undefined && !ship.cargo;
+}
+
+/**
+ * The ships waiting at the anchorage are fetched while a tugboat is free,
+ * the one waiting longest first (ties: the lower id). A ship no quay fits
+ * now is passed over: the next may fit. Not while the wind stops tows.
+ */
+function fetchWaiting(w: World): void {
+  if (towsStopped(w) || !w.units.some(isFreeTug)) return;
+  const waiting = w.ships
+    .filter(waitsForTug)
+    .sort((a, b) => (a.anchoredSince ?? 0) - (b.anchoredSince ?? 0) || a.id - b.id);
+  for (const ship of waiting) {
+    if (!w.units.some(isFreeTug)) return;
+    dispatchTug(w, ship.id);
+  }
+}
+
+/**
+ * Why a ship at the anchorage has not been fetched yet (the ship panel):
+ * no tugboat, all busy, no quay free, or the wind. null = a tugboat is on
+ * its way (and may go on), or one goes at the next step.
+ */
+export function fetchHeld(w: World, ship: Ship): string | null {
+  if (ship.state !== 'anchored' || ship.cargo) return null;
+  const wind = `Angin ${w.weather.windMs} m/s terlalu kencang untuk menarik kapal`;
+  if (ship.tugId !== undefined) {
+    return towsStopped(w) ? `${wind}: tugboat menunggu di samping kapal sampai angin reda.` : null;
+  }
+  const tug = noFreeTug(w);
+  if (tug) return tug;
+  const berth = chooseBerth(w, ship);
+  if (typeof berth === 'string') return berth;
+  if (towsStopped(w)) return `${wind}: tugboat berangkat setelah angin reda.`;
+  return null;
 }
 
 function assign(w: World, tug: Unit, ship: Ship, kind: TugTask['kind'], meetAt: Vec2): void {
@@ -400,6 +447,8 @@ export function tugs(w: World, dt: number): void {
     if (!tug || !cls) continue;
     assign(w, tug, ship, 'escort', pullPlace(w, ship, cls, tugLengthM(tug)));
   }
+  // Then the ships waiting at the anchorage (GDD 3.4.3).
+  fetchWaiting(w);
 
   const slow = tugSpeedFactor(w);
   for (const tug of w.units) {
@@ -509,7 +558,7 @@ function finishTow(w: World, tug: Unit, ship: Ship, task: TugTask): void {
     ship.state = 'berthed';
     ship.berthedSince = w.gameTime;
     w.events.push({ type: 'shipBerthed', shipId: ship.id });
-    startTally(ship);
+    startTally(ship, w.gameTime);
     queueDischarge(w, ship);
   } else {
     // Let go at the base: it sails out to the map edge on its own.

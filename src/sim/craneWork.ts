@@ -24,7 +24,7 @@
 // No random numbers here.
 import { halfPhases, hookPoint, polarOf, poseAt, wrapAngle } from '../shared/craneMotion';
 import { chassisSlotOffsetM } from '../shared/chassis';
-import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, angleToDir } from '../shared/geometry';
+import { HIGH_CUBE_HEIGHT_M, angleToDir, containerHeightM } from '../shared/geometry';
 import type { CraneView } from '../shared/protocol';
 import { hatchTopY, isDeckTier, shipTopM, slotXZ, stowBaseY } from '../shared/shipStowage';
 import { GROUND_M } from '../shared/terrain/heightmap';
@@ -71,10 +71,8 @@ export function hmcSpecOf(u: Unit): { spec: HmcModelSpec; outreachM: number } | 
   return { spec: item.modelSpec, outreachM: item.specs.outreachM ?? 0 };
 }
 
-/** Height of a container, meters (high cube or standard). */
-export function containerHeightM(c: Pick<Container, 'highCube'>): number {
-  return c.highCube ? HIGH_CUBE_HEIGHT_M : CONTAINER_HEIGHT_M;
-}
+/** Height of a container, meters (high cube or standard): shared/geometry.ts. */
+export { containerHeightM };
 
 /** A point of a ship's model plan (x along, z across) on the ground. */
 export function shipToWorld(ship: Ship, x: number, z: number): Vec2 {

@@ -320,6 +320,28 @@ describe('save', () => {
     );
   });
 
+  it('loads a version 24 save with 20 ft high cube containers as standard height ones', () => {
+    const w = playedWorld();
+    const ship = spawnShip(w, {
+      classId: 'feeder-1000',
+      lineId: 'lembayung',
+      name: 'X',
+      contractId: 0,
+    });
+    if (typeof ship === 'string') throw new Error(ship);
+    loadImports(w, ship, 100);
+    const v24 = JSON.parse(saveWorld(w, SAVED_AT));
+    v24.version = 24;
+    for (const c of v24.containers) c.highCube = true; // the old games drew it for both sizes
+    const loaded = loadWorld(JSON.stringify(v24));
+    const list = [...loaded.containers.values()];
+    expect(list.some((c) => c.size === 20)).toBe(true);
+    expect(list.filter((c) => c.size === 20).every((c) => !c.highCube)).toBe(true);
+    expect(list.filter((c) => c.size === 40).every((c) => c.highCube)).toBe(true);
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+  });
+
   it('loads a version 4 save (before ships) with no ships', () => {
     const v4 = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
     delete v4.ships;

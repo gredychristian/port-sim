@@ -27,11 +27,12 @@
 // unit's position and heading follow it. No random numbers here.
 import { halfPhases } from '../shared/craneMotion';
 import {
-  CONTAINER_HEIGHT_M,
   CONTAINER_LENGTH_M,
   CONTAINER_WIDTH_M,
   HIGH_CUBE_HEIGHT_M,
   angleToDir,
+  containerHeightM,
+  stackHeightM,
   yardSlotCenter,
 } from '../shared/geometry';
 import type { YardMachineView } from '../shared/protocol';
@@ -65,7 +66,7 @@ import {
   yardPoseAt,
 } from '../shared/yardMachines';
 import rulesJson from '../data/rules.json';
-import { containerHeightM, truckTarget } from './craneWork';
+import { truckTarget } from './craneWork';
 import { EQUIPMENT, equipmentItem } from './equipment';
 import { alongOf, liftS, speedMs } from './rail';
 import type { World } from './world';
@@ -140,9 +141,13 @@ export function workHeading(u: Unit, rotation: number): number {
   return yardModelOf(u)?.kind === 'reachStacker' ? rotation + Math.PI / 2 : rotation;
 }
 
-/** World height of the bottom of a yard tier (as the render stacks them: standard heights). */
-export function yardTierBaseY(tier: number): number {
-  return GROUND_M + (tier - 1) * CONTAINER_HEIGHT_M;
+/**
+ * World height of the bottom of a yard tier on a stack: the containers
+ * under it at their own heights (a high cube is taller), as the render
+ * stacks them (shared/geometry.ts stackHeightM).
+ */
+export function yardTierBaseY(stack: readonly Container[], tier: number): number {
+  return GROUND_M + stackHeightM(stack.filter((o) => o.loc.at === 'yard' && o.loc.tier < tier));
 }
 
 /** Containers of a stack, bottom first. */
@@ -167,10 +172,11 @@ function stackList(w: World, s: YardStack): Container[] {
 export function stackTarget(w: World, s: YardStack, c: Container, put: boolean): YardTarget | null {
   const block = blockOf(w, s.blockId);
   if (!block) return null;
-  const tier = put ? stackList(w, s).length + 1 : c.loc.at === 'yard' ? c.loc.tier : 1;
+  const list = stackList(w, s);
+  const tier = put ? list.length + 1 : c.loc.at === 'yard' ? c.loc.tier : 1;
   return {
     at: yardSlotCenter(block, s.bay, s.row, c.size),
-    y: yardTierBaseY(tier) + containerHeightM(c),
+    y: yardTierBaseY(list, tier) + containerHeightM(c),
     yaw: block.rotation,
   };
 }
@@ -236,7 +242,7 @@ function obstacleTopY(
     const hl = CONTAINER_LENGTH_M[high.size] / 2;
     const hw = CONTAINER_WIDTH_M / 2;
     if (a + hl < a0 || a - hl > a1 || c + hw < c0 || c - hw > c1) continue;
-    top = Math.max(top, yardTierBaseY(high.loc.tier) + containerHeightM(high));
+    top = Math.max(top, GROUND_M + stackHeightM(list));
   }
   return top;
 }

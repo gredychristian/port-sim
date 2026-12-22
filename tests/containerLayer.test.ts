@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import containersJson from '../src/data/containers.json';
 import linesJson from '../src/data/shipping-lines.json';
-import { CONTAINER_HEIGHT_M, yardSlotCenter } from '../src/shared/geometry';
+import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../src/shared/geometry';
 import type { FullState } from '../src/shared/protocol';
 import type {
   Container,
@@ -115,6 +115,41 @@ describe('container layer', () => {
       new THREE.Vector3(p1.x, LAND_HEIGHT_M, p1.z),
       new THREE.Vector3(p2.x, LAND_HEIGHT_M + 2 * CONTAINER_HEIGHT_M, p2.z),
     ]);
+  });
+
+  it('stacks yard containers on the real heights of those under them (high cube taller)', () => {
+    const layer = createContainerLayer(noCarry, noShips);
+    const at = (tier: number) => ({ at: 'yard', blockId: 1, bay: 2, row: 1, tier }) as const;
+    // The top one first: the full state may bring them in any order.
+    layer.reset(
+      fullState([
+        container(3, 40, at(3)),
+        container(1, 40, at(1), true),
+        container(2, 40, at(2), true),
+      ]),
+    );
+    layer.update(cameraAt(5000, 3000, 5000), false);
+    const p = yardSlotCenter(BLOCK, 2, 1, 40);
+    expectAt(
+      drawn(layer.object).map((d) => d.at),
+      [0, HIGH_CUBE_HEIGHT_M, 2 * HIGH_CUBE_HEIGHT_M].map(
+        (y) => new THREE.Vector3(p.x, LAND_HEIGHT_M + y, p.z),
+      ),
+    );
+    // The top one taken off and put back on a standard one: on its real height again.
+    layer.applyChanges([
+      { type: 'remove', id: 3 },
+      { type: 'remove', id: 2 },
+      { type: 'add', container: container(4, 40, at(2)) },
+      { type: 'add', container: container(5, 40, at(3)) },
+    ]);
+    layer.update(cameraAt(5000, 3000, 5000), false);
+    expectAt(
+      drawn(layer.object).map((d) => d.at),
+      [0, HIGH_CUBE_HEIGHT_M, HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M].map(
+        (y) => new THREE.Vector3(p.x, LAND_HEIGHT_M + y, p.z),
+      ),
+    );
   });
 
   it('draws LOD1 far away and LOD0 up close', () => {

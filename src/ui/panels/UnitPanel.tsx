@@ -1,6 +1,7 @@
 // Unit panel (right side, the inspector of one piece of equipment): its
 // name (renamed in the head, EntityHeader.tsx), kind, brand, model,
-// status, post, and condition, with the service (or repair) button
+// status (with what it does or waits for at its post, UnitView.task),
+// post, and condition, with the service (or repair) button
 // of the maintenance screen. Shown while a unit is selected (click on it in
 // the 3D view, or in the fleet list of the equipment screen). Posting
 // (GDD 3.5) sends assignUnit: an HMC to a quay, an RTG or reach stacker to
@@ -77,7 +78,7 @@ export function UnitPanel() {
             unit.state === 'broken' ? 'text-danger' : unit.travelHeld ? 'text-warning' : undefined
           }
         >
-          {unitStatus(unit, kind)}
+          {unit.task ?? unitStatus(unit, kind)}
           {note && <div className="muted">{note}</div>}
         </dd>
         {kind !== 'tug' && (

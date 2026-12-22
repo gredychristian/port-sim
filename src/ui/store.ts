@@ -25,6 +25,7 @@ import type {
   ShipView,
   Speed,
   TerminalUpgradeView,
+  ExportStockView,
   WeatherView,
 } from '../shared/protocol';
 import type { GameStartDate } from '../shared/time';
@@ -99,6 +100,7 @@ export interface GameState {
   weatherAlertClosed: string | null; // the weather warning the player closed (WeatherAlert key)
   unitUpgrade: UnitUpgrade | null; // upgrades.json unit (from the sim); null until started
   terminalUpgrades: TerminalUpgradeView[]; // levels bought and the next prices (from the sim)
+  exportStock: ExportStockView[]; // export containers in the yard per block and ship (from the sim)
   selectedId: number | null; // object picked in the 3D view (render/ sets it via bridge/)
   ships: ShipView[]; // every ship in the game, for the ship panel
   shippingLines: ShippingLine[];
@@ -171,6 +173,7 @@ export const useGameStore = create<GameState>()(() => ({
   weatherAlertClosed: null,
   unitUpgrade: null,
   terminalUpgrades: [],
+  exportStock: [],
   selectedId: getSelectedId(),
   ships: [],
   shippingLines: [],
@@ -338,6 +341,7 @@ onSnapshot((s) => {
     gameOver: s.gameOver,
     weather: s.weather,
     terminalUpgrades: s.terminalUpgrades,
+    exportStock: s.exportStock,
     ships: s.ships,
     ...(s.structures && { structures: s.structures }),
     ...(s.pathWarnings && { pathWarnings: s.pathWarnings }),

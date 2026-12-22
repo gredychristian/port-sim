@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { halfPhases } from '../shared/craneMotion';
-import { yardSlotCenter } from '../shared/geometry';
+import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../shared/geometry';
 import type { Container, ContainerLoc, Job, Unit, YardMotion } from '../shared/types';
 import { bodyAt, spreaderAt, yardPoseAt } from '../shared/yardMachines';
 import { stepWorld } from './clock';
@@ -9,7 +9,8 @@ import { liftS } from './rail';
 import { stackIn, laneSpot } from './systems/yard';
 import { YARD, addUnit, terminal } from './testing/terminal';
 import type { World } from './world';
-import { jobTruckTarget, yardTierBaseY, type YardTarget } from './yardWork';
+import { GROUND_M } from '../shared/terrain/heightmap';
+import { jobTruckTarget, stackTarget, yardTierBaseY, type YardTarget } from './yardWork';
 import { containerHeightM } from './craneWork';
 
 /** A container standing in the yard. */
@@ -162,7 +163,7 @@ describe('yard machines move containers in half cycles (GDD 7.1.5)', () => {
       // Each change happened at the latch, with the spreader on the container.
       const slot = {
         at: yardSlotCenter(block, bay, 2, 40),
-        y: yardTierBaseY(1) + containerHeightM(c),
+        y: yardTierBaseY([], 1) + containerHeightM(c),
         yaw: 0,
       };
       const [picked, placed] = list as [Change, Change];
@@ -187,15 +188,40 @@ describe('yard machines move containers in half cycles (GDD 7.1.5)', () => {
     });
   }
 
+  it('stacks on the real heights of the containers under it (a high cube is taller)', () => {
+    const { w, yardId, block } = yardWith('rtg-6-1');
+    const bay = laneBay(block.slotSizes, 40);
+    const low = put(w, yardId, 40, bay, 1, 1);
+    low.highCube = true;
+    const mid = put(w, yardId, 40, bay, 1, 2);
+    const stack = { blockId: yardId, bay, row: 1 };
+    // Picking the standard one: its top is on the high cube under it.
+    expect(stackTarget(w, stack, mid, false)!.y).toBeCloseTo(
+      GROUND_M + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M,
+      6,
+    );
+    // A high cube put on top: on both, at their own heights.
+    const next = put(w, yardId, 40, bay, 3, 1);
+    next.highCube = true;
+    expect(stackTarget(w, stack, next, true)!.y).toBeCloseTo(
+      GROUND_M + HIGH_CUBE_HEIGHT_M + CONTAINER_HEIGHT_M + HIGH_CUBE_HEIGHT_M,
+      6,
+    );
+  });
+
   it('the load clears the stacks in between at travel height', () => {
     const { w, yardId, block, machine } = yardWith('rtg-6-1');
     const bay = laneBay(block.slotSizes, 40);
     // A stack of three between the truck and the container (rows 0 and 1).
-    for (const row of [0, 1]) for (const tier of [1, 2, 3]) put(w, yardId, 40, bay, row, tier);
+    const between: Container[] = [];
+    for (const row of [0, 1]) {
+      for (const tier of [1, 2, 3]) between.push(put(w, yardId, 40, bay, row, tier));
+    }
     const c = put(w, yardId, 40, bay, 2, 1);
     pickupJob(w, yardId, c);
     const { motions } = watch(w, machine, [c], () => c.loc.at === 'gateTruck');
-    const top = yardTierBaseY(3) + containerHeightM(c);
+    const row0 = between.slice(0, 3);
+    const top = yardTierBaseY(row0, 3) + containerHeightM(row0[2]!);
     const place = motions.find((m) => m.half === 'place')!;
     const travel = place.keys[place.keys.length - 1]!.y;
     expect(travel - containerHeightM(c)).toBeGreaterThan(top);

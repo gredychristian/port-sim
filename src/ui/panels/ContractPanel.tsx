@@ -3,7 +3,7 @@
 // with where their ship is, and the last closed ones with their SLA result.
 // Opened with the "Kontrak" button of the top bar. In the MVP one contract
 // is one ship call: its ship comes at the time shown and waits at the
-// anchorage until the player sends a tugboat (ship panel).
+// anchorage until a free tugboat fetches it by itself (GDD 3.4.3).
 import { useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { sendCommand } from '../../bridge/simClient';
@@ -182,9 +182,10 @@ export function ContractPanel() {
       title="Kontrak"
       intro={
         <>
-          Satu kontrak = satu kali kunjungan kapal. Kapal menunggu di anchorage sampai kamu mengirim
-          tugboat (klik kapalnya). Lewat SLA kena denda per jam, dan kapal yang menunggu lebih dari
-          24 jam pergi ke pelabuhan lain.
+          Satu kontrak = satu kali kunjungan kapal. Kapal menunggu di anchorage sampai dijemput
+          tugboat yang bebas, bila ada dermaga yang cocok (klik kapalnya untuk melihat alasannya
+          bila belum dijemput). Lewat SLA kena denda per jam, dan kapal yang menunggu lebih dari 24
+          jam pergi ke pelabuhan lain.
         </>
       }
     >

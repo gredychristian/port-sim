@@ -3,7 +3,8 @@
 // seconds (longer for red ones), or with ×. A click selects the ship or unit
 // it is about, or opens the screen it points to. Above them, a card that
 // stays while the terminal's flow has a problem (../flowCheck.ts): no road,
-// no export yard, a yard block not connected, and so on.
+// no export yard, a yard block not connected, a ship whose work stalled,
+// a broken unit, and so on.
 import { useEffect, useState } from 'react';
 import { setSelectedId } from '../../bridge/selection';
 import { flowWarnings } from '../flowCheck';
@@ -68,9 +69,13 @@ function FlowCard() {
   const structures = useGameStore((s) => s.structures);
   const pathWarnings = useGameStore((s) => s.pathWarnings);
   const fleet = useGameStore((s) => s.fleet);
+  const ships = useGameStore((s) => s.ships);
   const [open, setOpen] = useState(true);
-  const list = flowWarnings({ structures, pathWarnings, fleet });
+  const list = flowWarnings({ structures, pathWarnings, fleet, ships });
   if (list.length === 0) return null;
+  const title = list.every((w) => w.kind === 'held')
+    ? 'Pekerjaan terhambat'
+    : 'Alur terminal belum lengkap';
   return (
     <li className="notice warning flow-card">
       <div className="flow-card-inner">
@@ -82,7 +87,7 @@ function FlowCard() {
         >
           <Icon name="alert" />
           <span className="notice-title">
-            Alur terminal belum lengkap ({list.length}) {open ? '▾' : '▸'}
+            {title} ({list.length}) {open ? '▾' : '▸'}
           </span>
         </button>
         {open && (

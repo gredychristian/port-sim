@@ -82,7 +82,13 @@
 // when the roads changed, a truck finds the road again from there.
 //
 // Runs after the units, before the cranes (docs/architecture.md section 6).
-import { MOVER_STRIDE, MoverKind, type ShipView, type TruckLoad } from '../../shared/protocol';
+import {
+  MOVER_STRIDE,
+  MoverKind,
+  type ExportStockView,
+  type ShipView,
+  type TruckLoad,
+} from '../../shared/protocol';
 import { reachable, targetNode } from '../../shared/roadGraph';
 import type {
   Container,
@@ -115,6 +121,7 @@ import { driveToQuayStop, leaveQuay } from '../quayTraffic';
 import {
   alongOf,
   canClaim,
+  halfLengthM,
   stretchOf,
   takeTruck,
   takeUnit,
@@ -124,6 +131,7 @@ import {
 import type { World } from '../world';
 import {
   bayPoint,
+  craneIdle,
   craneOnRail,
   craneStretch,
   cranePoint,
@@ -140,11 +148,20 @@ import { dealerEntry } from './gate';
 import { isDown, takesWork } from './maintenance';
 import type { ShipWork } from './ships';
 import { shipClassOf } from './ships';
-import { quayOf, type Quay } from './tugs';
+import { fetchHeld, quayOf, type Quay } from './tugs';
 import { startNode } from './units';
 import { removeVehicle, setVehicleGoal, spawnVehicle, vehicleSpec, type Vehicle } from './vehicles';
 import { cranesStopped } from './weather';
-import { blockWorks, blocksFor, chooseStack, laneSpot, stackIn, yardShapeOf } from './yard';
+import {
+  blockWorks,
+  blocksFor,
+  chooseStack,
+  jobStack,
+  laneSpot,
+  machinesIn,
+  stackIn,
+  yardShapeOf,
+} from './yard';
 
 const rules: RulesData = rulesJson;
 
@@ -1114,6 +1131,32 @@ function isExportLeft(j: Job): boolean {
   return j.kind === 'load' || (j.kind === 'receive' && j.stage !== 'out');
 }
 
+/**
+ * Export containers in the yard per block and ship (load jobs whose
+ * container stands in a block), by block id, then ship id.
+ */
+export function exportStock(w: World): ExportStockView[] {
+  const counts = new Map<string, ExportStockView>();
+  for (const j of w.jobs) {
+    if (j.kind !== 'load' || j.shipId === undefined) continue;
+    const c = w.containers.get(j.containerId);
+    if (c?.loc.at !== 'yard') continue;
+    const k = `${c.loc.blockId}:${j.shipId}`;
+    const row = counts.get(k);
+    if (row) {
+      row.count++;
+      continue;
+    }
+    const shipId = j.shipId;
+    const shipName =
+      w.ships.find((s) => s.id === shipId)?.name ??
+      w.contracts.active.find((x) => x.shipId === shipId)?.shipName ??
+      `Kapal #${shipId}`;
+    counts.set(k, { blockId: c.loc.blockId, shipId, shipName, count: 1 });
+  }
+  return [...counts.values()].sort((a, b) => a.blockId - b.blockId || a.shipId - b.shipId);
+}
+
 /** The work of the ships, for the ship views (systems/ships.ts shipViews). */
 export function shipWork(w: World): ShipWork {
   const onBoard = new Map<number, number>();
@@ -1139,12 +1182,74 @@ export function shipWork(w: World): ShipWork {
       exports.set(j.shipId, (exports.get(j.shipId) ?? 0) + 1);
     }
   }
-  return { onBoard, load, exports, held: (ship) => workHeld(w, ship) };
+  return {
+    onBoard,
+    load,
+    exports,
+    held: (ship) => (ship.state === 'anchored' ? fetchHeld(w, ship) : workHeld(w, ship)),
+  };
+}
+
+/** "20 ft", "40 ft", or nothing for both sizes: the sizes a full yard has no room for. */
+function fullText(full: ContainerSize[]): string {
+  return full.length === 1 ? ` untuk container ${full[0]} ft` : '';
+}
+
+/** The sizes of the jobs' containers, smallest first. */
+function sizesOf(w: World, list: readonly Job[]): ContainerSize[] {
+  const out = new Set<ContainerSize>();
+  for (const j of list) {
+    const c = w.containers.get(j.containerId);
+    if (c) out.add(c.size);
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 /**
- * Why a berthed ship's containers cannot come off, or go on board, now
- * (shown in the ship panel), or null when nothing holds them.
+ * The broken (or serviced) crane that stands between every ready crane of
+ * the quay and every bay of the ship, so none can reach it; or null.
+ */
+function craneInTheWay(quay: Quay, ship: Ship, cranes: readonly Unit[]): Unit | null {
+  const down = cranes.filter(isDown);
+  const ready = cranes.filter((u) => !isDown(u));
+  const cls = shipClassOf(ship.classId);
+  if (down.length === 0 || ready.length === 0 || !cls) return null;
+  const bays = Array.from({ length: cls.stowage.bays40 }, (_, p) =>
+    alongOf(quay, bayCenter(ship, cls, p)),
+  );
+  const between = (u: Unit, a: number, b: number) => {
+    const at = alongOf(quay, u.pos);
+    const half = halfLengthM(u);
+    return at + half > Math.min(a, b) && at - half < Math.max(a, b);
+  };
+  let blocker: Unit | null = null;
+  for (const crane of ready) {
+    const from = alongOf(quay, crane.pos);
+    for (const bay of bays) {
+      const inWay = down.find((d) => between(d, from, bay));
+      if (!inWay) return null; // this crane reaches this bay
+      blocker ??= inWay;
+    }
+  }
+  return blocker;
+}
+
+/** The block a terminal truck's job stands in to be served there (stage yard), or null. */
+function waitingBlock(w: World, j: Job): number | null {
+  if (j.stage !== 'yard' || !j.truckParked || (j.kind !== 'discharge' && j.kind !== 'load')) {
+    return null;
+  }
+  return jobStack(w, j)?.blockId ?? null;
+}
+
+/**
+ * Why a berthed ship's containers cannot come off, or go on board, now, or
+ * what the work waits for (shown in the ship panel, and in the flow card
+ * once the work stalls, ShipView.stalled); null when nothing holds it.
+ * In order: no HMC, all HMC down, wind, no trucks, no yard or no room in it
+ * (per size), a broken HMC in the way, a truck waiting in a block whose
+ * machines are down, cranes waiting for trucks (and the trucks for the
+ * yard machines), exports still to come in by road.
  */
 export function workHeld(w: World, ship: Ship): string | null {
   const quay = quayOf(w, ship.berthId);
@@ -1158,40 +1263,84 @@ export function workHeld(w: World, ship: Ship): string | null {
   const trucks = poolTrucks(w);
   if (trucks.length === 0) return 'Belum ada truk terminal yang ditugaskan ke pool.';
   if (trucks.every(isDown)) return 'Semua truk terminal sedang rusak atau diservis.';
+  const mine = w.jobs.filter((j) => j.shipId === ship.id);
+  const left = mine.filter(isExportLeft);
+  // Jobs no crane has taken yet: what the cranes could start.
+  let queued: Job[];
   if (discharging(w).has(ship.id)) {
     if (blocksFor(w, 'import', quay.center).length === 0) {
       return 'Belum ada container yard impor yang tersambung jalan dan punya RTG atau reach stacker.';
     }
-    if (!chooseStack(w, 20, quay.center) && !chooseStack(w, 40, quay.center)) {
-      return 'Container yard impor penuh.';
-    }
-    return null;
-  }
-  const left = w.jobs.filter((j) => j.shipId === ship.id && isExportLeft(j));
-  if (left.some((j) => j.kind === 'load')) {
+    queued = mine.filter(
+      (j) => j.kind === 'discharge' && j.stage === 'quay' && j.craneId === undefined,
+    );
+    const full = sizesOf(w, queued).filter((size) => !chooseStack(w, size, quay.center));
+    if (full.length > 0) return `Container yard impor penuh${fullText(full)}.`;
+  } else if (left.some((j) => j.kind === 'load')) {
     // In the yard: held only when none can be fetched (and none is on its way).
+    const loads = left.filter((j) => j.kind === 'load');
     const stuck = (j: Job) => {
       const c: Container | undefined = w.containers.get(j.containerId);
       return j.stage === 'waiting' && c?.loc.at === 'yard' && !blockWorks(w, c.loc.blockId);
     };
-    const loads = left.filter((j) => j.kind === 'load');
     if (loads.every(stuck)) {
       return 'Container ekspor ada di container yard yang tidak tersambung jalan atau tanpa RTG atau reach stacker.';
     }
+    queued = loads.filter((j) => j.stage === 'waiting' && j.craneId === undefined && !stuck(j));
+  } else {
+    queued = [];
+  }
+
+  const blocker = craneInTheWay(quay, ship, cranes);
+  if (blocker) return `HMC terhalang ${blocker.name} yang rusak atau diservis.`;
+
+  // A truck of this ship stands in a block whose yard machines are all down.
+  for (const j of mine) {
+    const blockId = waitingBlock(w, j);
+    if (blockId === null) continue;
+    const machines = machinesIn(w, blockId);
+    if (machines.length > 0 && machines.every(isDown)) {
+      const name = yardShapeOf(w, blockId)?.name ?? 'container yard';
+      return `Menunggu alat CY: RTG atau reach stacker di ${name} sedang rusak atau diservis.`;
+    }
+  }
+
+  // Work ready for an idle crane, but no free truck to carry it.
+  const idleCrane = cranes.some((u) => !isDown(u) && takesWork(u) && craneIdle(w, u));
+  const truckFree = trucks.some(
+    (u) => u.state === 'idle' && u.truckJobs === undefined && takesWork(u),
+  );
+  if (queued.length > 0 && idleCrane && !truckFree) {
+    // Most trucks stand in one block, waiting for its machines: the machines hold the work.
+    const waitingIn = new Map<number, number>();
+    for (const u of trucks) {
+      const first = u.truckJobs?.[0];
+      const j = first === undefined ? undefined : w.jobs.find((x) => x.id === first);
+      const blockId = j ? waitingBlock(w, j) : null;
+      if (blockId !== null) waitingIn.set(blockId, (waitingIn.get(blockId) ?? 0) + 1);
+    }
+    let busiest: [number, number] | null = null;
+    for (const e of waitingIn) if (!busiest || e[1] > busiest[1]) busiest = e;
+    if (busiest && busiest[1] * 2 >= trucks.length) {
+      const name = yardShapeOf(w, busiest[0])?.name ?? 'container yard';
+      return `Menunggu alat CY: truk terminal antre untuk dilayani di ${name}.`;
+    }
+    return 'Menunggu truk terminal: semua truk sedang bekerja.';
+  }
+
+  if (left.length === 0 || left.some((j) => j.kind === 'load') || discharging(w).has(ship.id)) {
     return null;
   }
-  if (left.length === 0) return null;
   // Only containers still to come in through the gate.
   const entry = dealerEntry(w);
   if (typeof entry === 'string') return entry;
   if (blocksFor(w, 'export', entry.gate.center).length === 0) {
     return 'Belum ada container yard ekspor yang tersambung jalan dan punya RTG atau reach stacker.';
   }
-  if (
-    !chooseStack(w, 20, entry.gate.center, 'export') &&
-    !chooseStack(w, 40, entry.gate.center, 'export')
-  ) {
-    return 'Container yard ekspor penuh.';
-  }
+  const coming = left.filter((j) => j.kind === 'receive' && j.stage === 'waiting');
+  const full = sizesOf(w, coming).filter(
+    (size) => !chooseStack(w, size, entry.gate.center, 'export'),
+  );
+  if (full.length > 0) return `Container yard ekspor penuh${fullText(full)}.`;
   return `Menunggu ${left.length} container ekspor dari truk pemilik barang.`;
 }

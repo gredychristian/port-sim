@@ -8,7 +8,7 @@ import type { LedgerKind } from '../src/shared/types';
 import { stepWorld } from '../src/sim/clock';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
 import { acceptContract, makeOffer } from '../src/sim/systems/contracts';
-import { addTug, dispatchTug } from '../src/sim/systems/tugs';
+import { addTug } from '../src/sim/systems/tugs';
 import { exportTerminal, runUntil } from '../src/sim/testing/terminal';
 import type { World } from '../src/sim/world';
 
@@ -29,7 +29,7 @@ function gameInProgress(): World {
 
   runUntil(w, () => w.ships.some((s) => s.state === 'anchored'), 4 * SECONDS_PER_HOUR);
   const ship = w.ships[0]!;
-  expect(dispatchTug(w, ship.id).ok).toBe(true);
+  expect(ship.tugId).toBeDefined(); // the tugboat set off by itself
   runUntil(w, () => ship.state === 'berthed' && w.vehicles.length > 0, 100_000);
   // A little longer: some containers moved, some still to move.
   for (let i = 0; i < 600; i++) stepWorld(w);

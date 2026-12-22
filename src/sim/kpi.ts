@@ -16,9 +16,9 @@ import type { World } from './world';
 /** Most visits kept: the oldest are dropped (the save stays small). */
 export const MAX_VISITS = 500;
 
-/** A new, empty tally: the ship just berthed. */
-export function startTally(ship: Ship): void {
-  ship.tally = { discharged: 0, loaded: 0, cranes: [] };
+/** A new, empty tally: the ship just berthed (at gameTime now). */
+export function startTally(ship: Ship, now: number): void {
+  ship.tally = { discharged: 0, loaded: 0, cranes: [], movedAt: now };
 }
 
 function craneTally(ship: Ship, unitId: number): CraneTally | undefined {
@@ -54,6 +54,7 @@ export function countMove(
   const t = ship && craneTally(ship, unitId);
   if (!ship?.tally || !t) return;
   t.moves++;
+  ship.tally.movedAt = w.gameTime;
   if (kind === 'discharge') ship.tally.discharged++;
   else ship.tally.loaded++;
 }

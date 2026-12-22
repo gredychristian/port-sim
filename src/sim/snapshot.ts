@@ -10,7 +10,7 @@ import { comesByRoad, dealerEntry } from './systems/gate';
 import { dueUnits, nextDueAt, seaHeld } from './systems/deliveries';
 import { financeView } from './systems/economy';
 import { ageDays, serviceCost } from './systems/maintenance';
-import { ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
+import { exportStock, ownerTruckMovers, shipWork, truckLoads } from './systems/jobs';
 import { licenseRevokeAt } from './systems/reputation';
 import { shipViews } from './systems/ships';
 import { tugMovers } from './systems/tugs';
@@ -18,6 +18,7 @@ import { travelHeld, unitMovers } from './systems/units';
 import { vehicleMovers } from './systems/vehicles';
 import { weatherView } from './systems/weather';
 import { terminalUpgradeViews, unitUpgradeCost } from './upgrades';
+import { unitTask } from './unitTask';
 import type { World } from './world';
 
 /** Breakdowns and accidents shown on the maintenance screen (the newest). */
@@ -47,6 +48,7 @@ export function fleetView(w: World): FleetView {
       speedLevel: u.speedLevel ?? 0,
       upgradeCost: unitUpgradeCost(u),
       travelHeld: travelHeld(w, u),
+      task: unitTask(w, u),
     })),
     incidents: w.incidents.slice(-INCIDENTS_SHOWN).reverse(),
     orders: w.orders.flatMap((o) => {
@@ -112,6 +114,7 @@ export function buildSnapshot(w: World): Snapshot {
     gameOver: w.gameOver,
     weather: weatherView(w),
     terminalUpgrades: terminalUpgradeViews(w),
+    exportStock: exportStock(w),
     movers: movers(w),
     cranes: w.units.filter(isCrane).map((u) => craneView(w, u)),
     yardMachines: w.units.filter((u) => yardModelOf(u) !== null).map((u) => yardMachineView(w, u)),

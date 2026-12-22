@@ -190,7 +190,23 @@ export const migrations: Record<number, Migration> = {
   // (units[].movedAt); a cargo owner's truck its spot (jobs[].truckTo).
   // All are new and optional: an older save has none of them.
   23: (s) => ({ ...s, version: 24 }),
+  // Version 25: only a 40 ft container may be high cube (GDD 3.1): 20 ft
+  // high cube containers become standard height. Ships' KPI tally may
+  // carry when a container last moved (tally.movedAt; none = since berthing).
+  24: (s) => ({ ...standardTwenties(s), version: 25 }),
 };
+
+/** Version 24 -> 25: a 20 ft container is never high cube. */
+function standardTwenties(s: RawSave): RawSave {
+  const containers = rawList(s.containers);
+  if (!containers) return s;
+  return {
+    ...s,
+    containers: containers.map((c) =>
+      c.size === 20 && c.highCube === true ? { ...c, highCube: false } : c,
+    ),
+  };
+}
 
 /** Version 22 -> 23: yard jobs lose their lift timer. */
 function yardOldSave(s: RawSave): RawSave {

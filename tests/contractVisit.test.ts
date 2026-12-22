@@ -8,7 +8,7 @@ import { SECONDS_PER_HOUR } from '../src/shared/time';
 import type { LedgerKind } from '../src/shared/types';
 import { loadWorld, saveWorld } from '../src/sim/save/serialize';
 import { acceptContract, makeOffer } from '../src/sim/systems/contracts';
-import { addTug, dispatchTug } from '../src/sim/systems/tugs';
+import { addTug } from '../src/sim/systems/tugs';
 import { exportTerminal, runUntil } from '../src/sim/testing/terminal';
 import type { World } from '../src/sim/world';
 
@@ -45,8 +45,8 @@ describe('contract visit', () => {
     const loaded = loadWorld(saveWorld(w, 'now'));
     expect(loaded.contracts).toEqual(w.contracts);
 
-    const sent = dispatchTug(w, ship.id);
-    expect(sent.ok).toBe(true);
+    // The tugboat fetched it by itself.
+    expect(ship.tugId).toBeDefined();
     runUntil(w, () => w.contracts.history.length > 0, 200_000);
 
     expect(w.contracts.active).toHaveLength(0);

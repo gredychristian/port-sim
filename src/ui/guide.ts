@@ -76,8 +76,8 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     },
     {
       id: 'tug',
-      title: 'Kirim tugboat ke kapal',
-      hint: 'Saat kapal menunggu di anchorage (ikon jangkar di bar atas), klik ikon itu lalu Kirim tugboat. Kirim setelah HMC siap di dermaga. Kapal pergi bila menunggu terlalu lama: sisa waktunya ada di tooltip ikon jangkar.',
+      title: 'Kapal dijemput tugboat',
+      hint: 'Saat kapal tiba di anchorage (ikon jangkar di bar atas), tugboat yang bebas menjemputnya sendiri ke dermaga yang cocok. Bila belum dijemput, klik kapalnya untuk melihat alasannya. Kapal pergi bila menunggu terlalu lama: sisa waktunya ada di tooltip ikon jangkar.',
       done: towed,
     },
     {

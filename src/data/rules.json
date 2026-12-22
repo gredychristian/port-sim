@@ -1,5 +1,5 @@
 {
-  "version": 27,
+  "version": 28,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -67,7 +67,8 @@
     "retryS": 30,
     "hookClearanceM": 2,
     "loadsPerCrane": 2,
-    "pairAlongM": 15
+    "pairAlongM": 15,
+    "stalledAfterS": 1800
   },
   "gateTrucks": {
     "lengthM": 17,

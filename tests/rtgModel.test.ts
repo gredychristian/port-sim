@@ -198,7 +198,7 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     const p = spreader(l, rtg.id);
     expect(p.x).toBeCloseTo(slot.x, 4);
     expect(p.z).toBeCloseTo(slot.z, 4);
-    expect(p.y).toBeCloseTo(yardTierBaseY(1) + CONTAINER_HEIGHT_M, 4);
+    expect(p.y).toBeCloseTo(yardTierBaseY([], 1) + CONTAINER_HEIGHT_M, 4);
     // The sim latches: the container is on the RTG, under its spreader.
     while (c.loc.at === 'yard') stepWorld(w);
     expect(c.loc).toEqual({ at: 'unit', unitId: rtg.id });
