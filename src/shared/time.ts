@@ -8,6 +8,12 @@
 /** Game seconds per sim step. The step is fixed so results are the same on any computer. */
 export const SIM_DT = 1;
 
+/**
+ * Real milliseconds between the worker's loop ticks, and so between
+ * snapshots (20 Hz). Here so the render's drawing clock uses the same number.
+ */
+export const TICK_MS = 50;
+
 export const SECONDS_PER_MINUTE = 60;
 export const SECONDS_PER_HOUR = 3600;
 export const SECONDS_PER_DAY = 86400;

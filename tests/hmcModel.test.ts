@@ -11,6 +11,7 @@ import { LAND_HEIGHT_M } from '../src/render/layers/terrain';
 import { triangleCount } from '../src/render/models/build';
 import { buildHmcModel, hasHmcModel, poseHmc } from '../src/render/models/hmc';
 import { boomFor, boomLengthM } from '../src/shared/craneMotion';
+import { easeSegment } from '../src/shared/easing';
 import { MOVER_STRIDE, MoverKind, type CraneView } from '../src/shared/protocol';
 import type { CraneMotion, EquipmentData } from '../src/shared/types';
 
@@ -125,8 +126,14 @@ describe('movers layer: an HMC at work', () => {
   const movers = new Float32Array(MOVER_STRIDE);
   movers.set([crane, MoverKind.hmc, 100, -50, 0, 0]);
 
+  // The drawing clock's times, set by each test (render/renderClock.ts).
+  const times = { craneTime: 0, moverTime: 0 };
+  const setTimes = (crane: number, mover = crane) => {
+    times.craneTime = crane;
+    times.moverTime = mover;
+  };
   function layer() {
-    const l = createMoverLayer();
+    const l = createMoverLayer(undefined, times);
     l.setEquipment(equipment.items);
     return l;
   }
@@ -139,13 +146,15 @@ describe('movers layer: an HMC at work', () => {
   it('draws the hook where the motion is, and the container hangs under the spreader', () => {
     const l = layer();
     l.push(movers, 0);
-    l.pushCranes([{ id: crane, motion } satisfies CraneView], 60, 0, 0); // paused, after the latch
-    l.update(10);
+    l.pushCranes([{ id: crane, motion } satisfies CraneView], 61); // after the latch
+    setTimes(60);
+    l.update();
     const p = at(l);
-    // 25 m north of the crane (z - 25), the spreader's bottom 10 m up... then up at 30 by t 72.
+    // 25 m north of the crane (z - 25), the spreader's bottom 10 m up... then up at 30 by
+    // t 72, starting softly (shared/easing.ts).
     expect(p.x).toBeCloseTo(100, 4);
     expect(p.z).toBeCloseTo(-75, 4);
-    expect(p.y).toBeCloseTo(10 + (30 - 10) * (6 / 18), 4);
+    expect(p.y).toBeCloseTo(10 + (30 - 10) * easeSegment(6 / 18), 4);
     const c = new THREE.Matrix4();
     expect(l.carryMatrix(crane, c, 2.59)).toBe(true);
     expect(new THREE.Vector3().setFromMatrixPosition(c).y).toBeCloseTo(p.y - 2.59, 6);
@@ -157,14 +166,33 @@ describe('movers layer: an HMC at work', () => {
   it('at 1200x waits at the latch until the snapshot shows the load changed hands', () => {
     const l = layer();
     l.push(movers, 0);
-    l.pushCranes([{ id: crane, motion }], 40, 1200, 0); // 1200 game s per real s
-    l.update(20); // 24 game s on: past the latch (54), but the sim has not latched yet
+    l.pushCranes([{ id: crane, motion }], 40);
+    setTimes(64); // past the latch (54), but the sim has not latched yet
+    l.update();
     expect(at(l).y).toBeCloseTo(10, 6);
-    // The next snapshot: latched (latchAt null), the clock runs on.
-    l.pushCranes([{ id: crane, motion: { ...motion, latchAt: null } }], 70, 1200, 50);
-    l.update(50);
-    expect(at(l).y).toBeCloseTo(10 + (30 - 10) * (16 / 18), 4);
-    l.update(500);
+    // The next snapshot: latched (latchAt null), the hook goes on.
+    l.pushCranes([{ id: crane, motion: { ...motion, latchAt: null } }], 70);
+    l.update();
+    expect(at(l).y).toBeCloseTo(10 + (30 - 10) * easeSegment(10 / 18), 4);
+    setTimes(500);
+    l.update();
     expect(at(l).y).toBeCloseTo(30, 6); // done: up at travel height
+  });
+
+  it('its body follows the mover time: it drives in, then stands where the motion was planned', () => {
+    const l = layer();
+    const driving = new Float32Array(MOVER_STRIDE);
+    driving.set([crane, MoverKind.hmc, 90, -50, 0, 0]);
+    l.push(driving, -3);
+    l.push(movers, 0);
+    l.pushCranes([{ id: crane, motion }], 2);
+    const root = () => l.object.children.find((o) => o.userData.unitId === crane)!;
+    // The hook already moves (crane time 1), the body is still on its way (mover time -1.5).
+    setTimes(1, -1.5);
+    l.update();
+    expect(root().position.x).toBeCloseTo(95, 6);
+    setTimes(4, 0.5);
+    l.update();
+    expect(root().position.x).toBe(100);
   });
 });

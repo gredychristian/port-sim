@@ -146,9 +146,10 @@ describe('taking a container out', () => {
       last = m;
       return c.loc.at === 'gateTruck';
     });
-    // reach-stacker-45: 20 moves per hour = 180 s a cycle, 90 s a half
-    // (it drove level with the stack first, so it does not travel in a half).
-    expect(halves).toEqual([90, 90]);
+    // reach-stacker-45: 20 moves per hour x 1.2 (jobs.handlingSpeedFactor) = 24:
+    // 150 s a cycle, 75 s a half (it drove level with the stack first, so it
+    // does not travel in a half).
+    expect(halves).toEqual([75, 75]);
     stepWorld(w);
     expect(stacker.jobId).toBeUndefined();
   });

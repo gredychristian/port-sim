@@ -17,6 +17,9 @@
 import { angleToDir } from './geometry';
 import type { CraneCycle, CraneKey, CraneMotion, HmcModelSpec, Vec2 } from './types';
 
+/** The fraction of a segment's way at fraction f of its time, in a straight line. */
+export const linear = (f: number): number => f;
+
 /** An angle turned into -pi..pi. */
 export function wrapAngle(a: number): number {
   let d = a % (2 * Math.PI);
@@ -57,9 +60,16 @@ export function blendKeys(a: CraneKey, b: CraneKey, t: number): CraneKey {
 
 /**
  * The hook's pose at game time t: before the first key the first, after
- * the last key the last.
+ * the last key the last. ease turns the fraction of a segment's time into
+ * the fraction of its way: the sim keeps it linear; the render passes
+ * shared/easing.ts easeSegment for soft starts and stops (the keys stay
+ * the same).
  */
-export function poseAt(m: Pick<CraneMotion, 'keys'>, t: number): CraneKey {
+export function poseAt(
+  m: Pick<CraneMotion, 'keys'>,
+  t: number,
+  ease: (f: number) => number = linear,
+): CraneKey {
   const keys = m.keys;
   const first = keys[0]!;
   if (t <= first.t) return { ...first, t };
@@ -68,7 +78,7 @@ export function poseAt(m: Pick<CraneMotion, 'keys'>, t: number): CraneKey {
     if (t > b.t) continue;
     const a = keys[i - 1]!;
     const span = b.t - a.t;
-    return { ...blendKeys(a, b, span > 0 ? (t - a.t) / span : 1), t };
+    return { ...blendKeys(a, b, span > 0 ? ease((t - a.t) / span) : 1), t };
   }
   return { ...keys[keys.length - 1]!, t };
 }

@@ -114,6 +114,7 @@ export interface GameState {
 
   // ---- Equipment (GDD 3.5) ----
   equipment: EquipmentItem[]; // what can be bought (equipment.json, from the sim)
+  handlingSpeedFactor: number; // rules.json jobs.handlingSpeedFactor: the catalog's moves per hour
   fleet: FleetView; // the player's units and the orders on their way
   prices: PricesData | null; // prices.json (from the sim); null until the sim has started
 
@@ -187,6 +188,7 @@ export const useGameStore = create<GameState>()(() => ({
   ships: [],
   shippingLines: [],
   equipment: [],
+  handlingSpeedFactor: 1,
   fleet: { units: [], orders: [], incidents: [] },
   prices: null,
   finance: null,
@@ -261,6 +263,7 @@ onFullState((full) => {
     ships: full.ships,
     shippingLines: full.shippingLines,
     equipment: full.equipment,
+    handlingSpeedFactor: full.handlingSpeedFactor,
     fleet: full.fleet,
     prices: full.prices,
     finance: full.finance,

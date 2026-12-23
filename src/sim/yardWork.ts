@@ -3,8 +3,8 @@
 // go to. The same idea as an HMC's hook (sim/craneWork.ts).
 //
 // Every move of a container is two half cycles: pick it up, put it down.
-// Each half has four parts (equipment.json cycle, shares of
-// 3600 / movesPerHour / 2):
+// Each half has four parts (equipment.json cycle, shares of liftS,
+// sim/rail.ts):
 // 1. traverse: the machine moves along its block until the spreader is
 //    level with the spot (an RTG drives its gantry; a reach stacker drives
 //    along the lane), and the trolley (RTG) or the boom (reach stacker)

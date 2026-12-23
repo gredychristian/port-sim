@@ -422,6 +422,12 @@ export type TruckLoad = 0 | 20 | 40;
 export interface Snapshot {
   step: number; // last sim step number
   gameTime: number; // game seconds since start
+  /**
+   * gameTime + the part of a step the loop owes (Clock.fraction x SIM_DT):
+   * the game time when the snapshot was made. Only for the render's drawing
+   * clock (render/renderClock.ts): not saved, never read by the sim systems.
+   */
+  clockTime: number;
   speed: Speed;
   money: number; // in Sandbox it never changes: the money is unlimited (GDD 2.4)
   reputation: number; // 0..100
@@ -482,6 +488,8 @@ export interface FullState {
   shipClasses: ShipClass[]; // from ships.json, for "largest ship" at a quay
   carrierClass: ShipClass; // from ships.json: the carrier that brings big equipment
   equipment: EquipmentItem[]; // equipment.json: what can be bought
+  /** rules.json jobs.handlingSpeedFactor: the catalog shows movesPerHour x this (GDD 3.5.2.1). */
+  handlingSpeedFactor: number;
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' trucks (their model)
   structureModels: StructureModelsData; // structure-models.json: details of the built structures
   structures: Structure[];

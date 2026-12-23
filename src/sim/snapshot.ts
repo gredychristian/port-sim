@@ -1,5 +1,6 @@
 // Build a Snapshot from World (docs/architecture.md section 5).
 import { type FleetView, type Snapshot } from '../shared/protocol';
+import { SIM_DT } from '../shared/time';
 import { craneView } from './craneWork';
 import { yardMachineView, yardModelOf } from './yardWork';
 import { equipmentItem } from './equipment';
@@ -77,8 +78,12 @@ export function fleetView(w: World): FleetView {
   };
 }
 
-/** Builds the snapshot and empties the event and change lists, so each is sent once. */
-export function buildSnapshot(w: World): Snapshot {
+/**
+ * Builds the snapshot and empties the event and change lists, so each is
+ * sent once. fraction: the part of a step the loop owes (SimLoop.fraction),
+ * for Snapshot.clockTime.
+ */
+export function buildSnapshot(w: World, fraction = 0): Snapshot {
   const events = w.events;
   const containerChanges = w.containerChanges;
   const structures = w.structuresChanged ? w.structures : null;
@@ -107,6 +112,7 @@ export function buildSnapshot(w: World): Snapshot {
   return {
     step: w.step,
     gameTime: w.gameTime,
+    clockTime: w.gameTime + fraction * SIM_DT,
     speed: w.speed,
     money: w.money,
     reputation: w.reputation,

@@ -70,7 +70,7 @@ describe('units on a carrier deck', () => {
       });
     };
     layer.push([view(6)], 0);
-    layer.update(0, camera, false);
+    layer.update(camera, false);
     const full = drawn();
     expect(full).toHaveLength(6);
     // The cargo block of the stand-in is hidden: the units are drawn instead.
@@ -81,7 +81,7 @@ describe('units on a carrier deck', () => {
     expect(boxes).toBe(2); // hull and deckhouse
 
     layer.push([view(4)], 50);
-    layer.update(100, camera, false);
+    layer.update(camera, false);
     expect(drawn()).toEqual(full.slice(0, 4)); // the two bow ones are gone, the rest stay put
     layer.dispose();
   });

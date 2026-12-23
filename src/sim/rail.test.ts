@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { canClaim, railLimits, railTargets, type RailMachine } from './rail';
+import { kmhToMs } from '../shared/units';
+import type { Unit } from '../shared/types';
+import rulesJson from '../data/rules.json';
+import { equipmentItem } from './equipment';
+import { canClaim, liftS, railLimits, railTargets, speedMs, type RailMachine } from './rail';
 
 const GAP = 4;
 
@@ -51,5 +55,31 @@ describe('the rail: idle machines make way (GDD 3.6, 4.3)', () => {
     expect(t.has(1)).toBe(false);
     expect(t.get(2)).toBe(39); // 30 + 4 + 5
     expect(t.get(3)).toBe(53); // 39 + 5 + 4 + 5
+  });
+});
+
+describe('lift time (GDD 3.5.2.1: lifting machines 1.2x their catalog rate)', () => {
+  const unit = (equipmentId: string, speedLevel = 0) => ({ equipmentId, speedLevel }) as Unit;
+
+  it('the factor is in the rules data', () => {
+    expect(rulesJson.jobs.handlingSpeedFactor).toBe(1.2);
+  });
+
+  it('a half cycle: HMC 60 s, RTG 68 s, reach stacker 75 s', () => {
+    expect(liftS(unit('hmc-lhm-420'))).toBe(60); // 25 -> 30 moves per hour
+    expect(liftS(unit('rtg-6-1'))).toBe(68); // 22 -> 26
+    expect(liftS(unit('reach-stacker-45'))).toBe(75); // 20 -> 24
+  });
+
+  it('an upgrade makes it faster still', () => {
+    // 3600 / 25 / 2 / 1.2 / 1.1 = 54.5
+    expect(liftS(unit('hmc-lhm-420', 1))).toBe(55);
+  });
+
+  it('the driving speeds stay the real ones', () => {
+    for (const id of ['hmc-lhm-420', 'rtg-6-1', 'reach-stacker-45']) {
+      const kmh = equipmentItem(id)!.specs.maxSpeedKmh!;
+      expect(speedMs(unit(id))).toBeCloseTo(kmhToMs(kmh), 9);
+    }
   });
 });

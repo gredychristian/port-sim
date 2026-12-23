@@ -154,6 +154,7 @@ function BuyBox({ item }: { item: EquipmentItem }) {
 }
 
 function ItemDetail({ item }: { item: EquipmentItem }) {
+  const handlingFactor = useGameStore((s) => s.handlingSpeedFactor);
   return (
     <aside className="catalog-detail">
       <ModelStage item={item} />
@@ -164,7 +165,7 @@ function ItemDetail({ item }: { item: EquipmentItem }) {
         <h2 className="catalog-detail-name">{item.model}</h2>
         <p className="muted catalog-detail-delivery">{deliveryText(item)}</p>
         <dl className="spec-grid">
-          {specRows(item).map(([label, value]) => (
+          {specRows(item, handlingFactor).map(([label, value]) => (
             <div key={label}>
               <dt>{label}</dt>
               <dd>{value}</dd>

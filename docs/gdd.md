@@ -103,7 +103,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 1. Pilihan kecepatan: pause, 1x, 60x, 300x, dan 1200x. Angkanya adalah kelipatan waktu nyata yang sebenarnya. Game dimulai di 60x (kecepatan bawaan).
 2. Skala waktu: 1x = waktu nyata (1 detik nyata = 1 detik game), untuk pemain yang ingin menikmati gerak alat dan kapal dengan kecepatan aslinya. 60x = 1 detik nyata = 1 menit game (1 hari game = 24 menit nyata). 300x = 1 detik nyata = 5 menit game, 1200x = 1 detik nyata = 20 menit game (1 hari game = 72 detik nyata).
 3. Contoh: satu kali sandar kapal (12 sampai 24 jam game) selesai dalam 12 sampai 24 menit nyata di 60x, 2 sampai 5 menit di 300x, dan 36 detik sampai 1,2 menit di 1200x.
-4. Kecepatan alat dan kendaraan tetap memakai angka nyata (meter per detik, moves per jam). Yang dipadatkan hanya jam game.
+4. Kecepatan alat dan kendaraan tetap memakai angka nyata (meter per detik). Yang dipadatkan hanya jam game. Satu pengecualian: bongkar muat semua alat angkat (HMC, STS nanti, RTG, reach stacker, dan sejenisnya) 1,2x lebih cepat dari moves per jam acuannya (lihat 3.5), supaya pekerjaan dermaga dan yard tidak terasa lambat. Kecepatan jalan kendaraan dan alat tetap angka nyata.
 5. Siklus visual siang dan malam (setelah MVP) mengikuti jam game, jadi satu hari game = 24 menit nyata di 60x.
 6. Opsi "siang terus": tampilan selalu siang, tetapi mekanisme malam tetap berjalan.
 7. Saat ada hal yang butuh perhatian pemain, kecepatan berapa pun (termasuk 1x) kembali ke kecepatan bawaan 60x: kapal tiba di anchorage, kapal hampir kena denda atau hampir pergi, kapal pergi, tawaran kontrak baru, alat tiba, alat rusak atau kecelakaan, peringatan reputasi, peringatan cuaca, dan dermaga yang tidak bisa dicapai kapal. Game yang sedang pause tetap pause.
@@ -150,6 +150,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
    7. Forklift: untuk CFS.
    8. Tugboat: menjemput kapal dari anchorage ke dermaga secara otomatis (lihat 3.4).
 2. Atribut tiap alat: merek, harga, kecepatan, kapasitas, biaya operasi per jam, umur pakai (life span), kondisi (kesehatan alat).
+   1. Kecepatan bongkar muat alat angkat (HMC, STS nanti, RTG, reach stacker, dan sejenisnya) = 1,2x moves per jam model acuannya. Angka 1,2 ada di data aturan dan berlaku sama untuk semua alat angkat. Katalog alat menampilkan angka yang sudah dikali (contoh HMC 25 menjadi 30 moves per jam). Kecepatan jalan alat, truk, truk pemilik barang, tugboat, dan kapal tetap angka nyata.
 3. Merek memakai nama plesetan yang lucu, tetapi tiap alat merujuk ke model asli sebagai acuan bentuk dan spesifikasi.
 4. Pengadaan alat: alat yang dibeli tidak langsung muncul, tetapi dikirim dengan waktu tunggu.
    1. Alat kecil (truk, reach stacker, forklift): datang lewat darat dari dealer, beberapa unit sekaligus, masuk lewat gate. Alat tidak muncul tiba-tiba di ujung jalan terminal: ia terlihat datang menyusuri jalan kota dari jauh (sekitar 1,5 km, angkanya di data aturan) di lajurnya sendiri, beriringan dengan jarak aman, lalu belok masuk ke jalan terminal dan ke gate.

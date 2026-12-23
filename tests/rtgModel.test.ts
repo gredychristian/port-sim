@@ -172,8 +172,14 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     return { ...t, rtg, c, slot };
   }
 
+  // The drawing clock's times, set by each test (render/renderClock.ts).
+  const times = { craneTime: 0, moverTime: 0 };
+  const setTimes = (t: number) => {
+    times.craneTime = t;
+    times.moverTime = t;
+  };
   const layerFor = (w: ReturnType<typeof terminal>['w'], id: number) => {
-    const l = createMoverLayer();
+    const l = createMoverLayer(undefined, times);
     l.setEquipment(equipment.items);
     const u = w.units.find((x) => x.id === id)!;
     const movers = new Float32Array(MOVER_STRIDE);
@@ -192,9 +198,10 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     const view = yardMachineView(w, rtg);
     const latchAt = view.motion.latchAt!;
     const l = layerFor(w, rtg.id);
-    l.pushCranes([], latchAt, 0, 0); // paused at the latch
+    l.pushCranes([], latchAt);
+    setTimes(latchAt); // drawn at the latch
     l.pushYardMachines([view]);
-    l.update(10);
+    l.update();
     const p = spreader(l, rtg.id);
     expect(p.x).toBeCloseTo(slot.x, 4);
     expect(p.z).toBeCloseTo(slot.z, 4);
@@ -203,9 +210,10 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     while (c.loc.at === 'yard') stepWorld(w);
     expect(c.loc).toEqual({ at: 'unit', unitId: rtg.id });
     const after = yardMachineView(w, rtg);
-    l.pushCranes([], w.gameTime, 0, 20);
+    l.pushCranes([], w.gameTime);
+    setTimes(w.gameTime);
     l.pushYardMachines([after]);
-    l.update(30);
+    l.update();
     const q = spreader(l, rtg.id);
     const m = new THREE.Matrix4();
     expect(l.carryMatrix(rtg.id, m, CONTAINER_HEIGHT_M)).toBe(true);
@@ -220,15 +228,17 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     const view = yardMachineView(w, rtg);
     const latchAt = view.motion.latchAt!;
     const l = layerFor(w, rtg.id);
-    l.pushCranes([], latchAt - 2, 1200, 0); // 1200 game s per real s
+    l.pushCranes([], latchAt - 2);
+    setTimes(latchAt + 40); // well past the latch, but the sim has not latched yet
     l.pushYardMachines([view]);
-    l.update(40); // well past the latch, but the sim has not latched yet
+    l.update();
     const down = view.motion.keys[view.motion.keys.length - 2]!.y;
     expect(spreader(l, rtg.id).y).toBeCloseTo(down, 6);
     // The next snapshot: latched (latchAt null), the clock runs on and the spreader rises.
-    l.pushCranes([], latchAt + 1, 1200, 50);
+    l.pushCranes([], latchAt + 1);
+    setTimes(latchAt + 5000);
     l.pushYardMachines([{ ...view, motion: { ...view.motion, latchAt: null } }]);
-    l.update(5000);
+    l.update();
     expect(spreader(l, rtg.id).y).toBeCloseTo(view.motion.keys.at(-1)!.y, 6);
   });
 
@@ -237,9 +247,10 @@ describe('movers layer: an RTG at work (motion from the sim)', () => {
     const view = yardMachineView(w, rtg);
     expect(view.spanM).not.toBeNull();
     const l = layerFor(w, rtg.id);
-    l.pushCranes([], w.gameTime, 0, 0);
+    l.pushCranes([], w.gameTime);
+    setTimes(w.gameTime);
     l.pushYardMachines([view]);
-    l.update(10);
+    l.update();
     const root = l.object.children.find((o) => o.userData.unitId === rtg.id)!;
     expect(root.position.x).toBeCloseTo(rtg.pos.x, 4);
     expect(root.position.z).toBeCloseTo(rtg.pos.z, 4);

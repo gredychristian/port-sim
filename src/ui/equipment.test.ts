@@ -32,4 +32,12 @@ describe('equipment catalog (GDD 3.5)', () => {
       ['Umur pakai', '25 tahun'],
     ]);
   });
+
+  it('shows the moves per hour of the game: the catalog x the handling factor, rounded', () => {
+    expect(specRows(crane, 1.2)[0]).toEqual(['Kecepatan kerja', '26 moves/jam']); // 22 x 1.2 = 26.4
+    expect(specRows({ ...crane, specs: { movesPerHour: 25 } }, 1.2)[0]).toEqual([
+      'Kecepatan kerja',
+      '30 moves/jam',
+    ]);
+  });
 });

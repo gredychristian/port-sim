@@ -21,19 +21,23 @@
 // the waterline lies on the sea surface (y = 0). The model is built along
 // +x (bow) and turned by the ship's heading, like the vehicles.
 //
-// Like the movers layer, it keeps the last two snapshots and draws each
-// ship between them, so it sails smoothly. There are few ships (<= 20),
+// Like the movers layer, it keeps the last few snapshot frames with their
+// gameTime (render/frameHistory.ts) and draws each ship between the two
+// frames around the drawing clock's moverTime (render/renderClock.ts), so
+// it sails smoothly at any speed. There are few ships (<= 20),
 // so each is its own small group of meshes. The containers on board are
 // drawn by the containers layer, inside the ship's group (cargoHost).
 import * as THREE from 'three';
 import { CONTAINER_HEIGHT_M } from '../../shared/geometry';
 import type { ShipView } from '../../shared/protocol';
 import type { EquipmentItem, ShipClass, ShippingLine } from '../../shared/types';
+import { FrameHistory } from '../frameHistory';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildDeckModel, deckSlots, type DeckModel } from '../models/deckCargo';
 import { buildFeederShipModel, buildWaterplane, hasShipModel } from '../models/feederShip';
 import { MARK, SHIP } from '../palette';
+import type { DrawTimes } from '../renderClock';
 import { WATER_CUT_ORDER, waterCutMaterial } from '../waterCut';
 import { QUAY_TOP_Y } from '../../shared/levels';
 
@@ -114,8 +118,10 @@ export interface ShipLayer {
    * the world, once at start and after load. Clears all ships.
    */
   setWorld(classes: ShipClass[], lines: ShippingLine[], equipment?: EquipmentItem[]): void;
-  push(ships: ShipView[], timeMs: number): void; // a new snapshot arrived
-  update(nowMs: number, camera: THREE.Camera, designView: boolean): void; // once per frame
+  /** A new snapshot arrived (or the full state): its ships and its gameTime. */
+  push(ships: ShipView[], gameTime: number): void;
+  /** Once per frame, after the drawing clock's update. */
+  update(camera: THREE.Camera, designView: boolean): void;
   /** The nearest ship hit by the ray, and how far. */
   pick(raycaster: THREE.Raycaster): { id: number; distance: number } | null;
   setHighlight(id: number | null): void;
@@ -183,7 +189,14 @@ function hatchKeyOf(s: ShipView): string {
 /** Says where a crane's spreader is this frame (bottom middle, turned to its yaw): movers.spreaderMatrix. */
 export type SpreaderMatrix = (craneId: number, out: THREE.Matrix4) => boolean;
 
-export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipLayer {
+/**
+ * times: the game times to draw at (the shared drawing clock,
+ * render/renderClock.ts). Without one, the newest pose of every ship.
+ */
+export function createShipLayer(
+  spreaderOf: SpreaderMatrix = () => false,
+  times: DrawTimes = { craneTime: Infinity, moverTime: Infinity },
+): ShipLayer {
   const group = new THREE.Group();
   group.name = 'ships';
 
@@ -206,11 +219,11 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
   const drawn = new Map<number, DrawnShip>(); // by ship id
   let highlightId: number | null = null;
 
-  let prev = new Map<number, ShipView>();
-  let prevTimeMs = 0;
+  const history = new FrameHistory<Map<number, ShipView>>();
   let cur: ShipView[] = [];
-  let curTimeMs = 0;
   const views = new Map<number, ShipView>(); // the latest view of each ship
+  let pickId = 0;
+  const pickShip = (f: Map<number, ShipView>) => f.get(pickId);
 
   const modelOf = (classId: string): ShipModel | null => {
     let m = models.get(classId);
@@ -400,7 +413,7 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
 
   const clearShips = () => {
     for (const [id, d] of [...drawn]) removeShip(id, d);
-    prev = new Map();
+    history.clear();
     cur = [];
     views.clear();
   };
@@ -449,28 +462,28 @@ export function createShipLayer(spreaderOf: SpreaderMatrix = () => false): ShipL
       }
     },
 
-    push(ships, timeMs) {
-      prev = new Map(cur.map((s) => [s.id, s]));
-      prevTimeMs = curTimeMs;
+    push(ships, gameTime) {
       cur = ships;
-      curTimeMs = timeMs;
       views.clear();
       for (const s of ships) views.set(s.id, s);
+      history.push(gameTime, new Map(views));
       for (const [id, d] of drawn) if (!views.has(id)) removeShip(id, d);
     },
 
-    update(nowMs, camera, designView) {
+    update(camera, designView) {
       camera.getWorldPosition(camPos);
-      // t goes 0 -> 1 over one snapshot interval after cur arrived.
-      const interval = Math.max(1, curTimeMs - prevTimeMs);
-      const t = Math.min(1, Math.max(0, (nowMs - curTimeMs) / interval));
       for (const s of cur) {
         const d = drawn.get(s.id) ?? add(s);
         if (!d) continue;
-        const p = prev.get(s.id);
-        const x = p ? p.pos.x + (s.pos.x - p.pos.x) * t : s.pos.x;
-        const z = p ? p.pos.z + (s.pos.z - p.pos.z) * t : s.pos.z;
-        const heading = p ? lerpAngle(p.heading, s.heading, t) : s.heading;
+        // Between the two frames around the mover time, by game time.
+        pickId = s.id;
+        const p = history.around(times.moverTime, pickShip);
+        const a = p?.a ?? s;
+        const b = p?.b ?? s;
+        const t = p?.f ?? 0;
+        const x = a.pos.x + (b.pos.x - a.pos.x) * t;
+        const z = a.pos.z + (b.pos.z - a.pos.z) * t;
+        const heading = lerpAngle(a.heading, b.heading, t);
         const detailed = d.model.kind === 'detailed';
         const cls = classes.get(s.classId);
         d.group.position.set(x, detailed && cls ? -cls.draftM : 0, z);

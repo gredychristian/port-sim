@@ -114,7 +114,7 @@ describe('feeder model', () => {
       ],
       0,
     );
-    layer.update(0, new THREE.PerspectiveCamera(), false);
+    layer.update(new THREE.PerspectiveCamera(), false);
     const cuts: THREE.Mesh[] = [];
     layer.object.traverse((o) => {
       if (o instanceof THREE.Mesh && o.renderOrder === WATER_CUT_ORDER) cuts.push(o);
@@ -203,7 +203,7 @@ describe('containers on board', () => {
       craneId: null,
     }));
     shipLayer.push([shipView(closed)], 0);
-    shipLayer.update(0, camera, false);
+    shipLayer.update(camera, false);
     layer.update(camera, false);
 
     // The deck container: in its slot, turned and moved with the ship, lowered by the draft.
@@ -222,7 +222,7 @@ describe('containers on board', () => {
       p === 2 ? { ...h, state: 'onQuay' as const, pos: { x: 900, z: -1980 }, heading: 0.4 } : h,
     );
     shipLayer.push([shipView(open)], 50);
-    shipLayer.update(100, camera, false);
+    shipLayer.update(camera, false);
     layer.update(camera, false);
     at = onBoard(shipLayer.object);
     expect(at).toHaveLength(2);

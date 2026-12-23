@@ -41,16 +41,16 @@ describe('HMC at work', () => {
     expect(spot.z).toBeCloseTo(hmc.pos.z, 6);
   });
 
-  it('plays slew, lower, latch, hoist in order; a whole move takes 3600 / movesPerHour', () => {
+  it('plays slew, lower, latch, hoist in order; a whole move takes 2 x liftS', () => {
     const { w, hmc, trucks } = equippedTerminal(1);
     berthedShip(w, 1);
     const [c] = [...w.containers.values()];
     const job = w.jobs[0]!;
     const item = equipmentItem(hmc.equipmentId)!;
-    // hmc-lhm-420: 25 moves per hour = 144 s a move, 72 s a half.
-    expect(liftS(hmc)).toBe(72);
+    // hmc-lhm-420: 25 moves per hour x 1.2 (jobs.handlingSpeedFactor) = 30: 120 s a move, 60 s a half.
+    expect(liftS(hmc)).toBe(60);
     const ph = halfPhases(liftS(hmc), item.cycle!);
-    expect(ph.slew + ph.lower + ph.latch + ph.hoist).toBe(72);
+    expect(ph.slew + ph.lower + ph.latch + ph.hoist).toBe(60);
 
     // Every step the container is somewhere: in its slot, on the spreader, or on the truck.
     const where: { t: number; loc: ContainerLoc }[] = [];

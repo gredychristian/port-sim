@@ -60,7 +60,7 @@ export function createSimApi(): SimApi {
 
   const sendSnapshot = () => {
     if (!world || !listener) return;
-    const snap = buildSnapshot(world);
+    const snap = buildSnapshot(world, loop?.fraction() ?? 0);
     // transfer() moves the Float32Array memory to the main thread instead
     // of copying it. After this the worker can no longer use that buffer.
     listener(Comlink.transfer(snap, [snap.movers.buffer]));
@@ -122,6 +122,7 @@ export function createSimApi(): SimApi {
         shipClasses: ships.classes,
         carrierClass: ships.carrier,
         equipment: [...EQUIPMENT],
+        handlingSpeedFactor: rules.jobs.handlingSpeedFactor,
         gateTrucks: rules.gateTrucks,
         structureModels,
         structures: w.structures,

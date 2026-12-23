@@ -908,6 +908,13 @@ export interface JobRules {
    * reason (ShipView.stalled, systems/jobs.ts workHeld).
    */
   stalledAfterS: number;
+  /**
+   * Every lifting machine (HMC, RTG, reach stacker, later STS and the like)
+   * handles containers this many times faster than its catalog
+   * movesPerHour (GDD 3.5.2.1). Used only by sim/rail.ts liftS, so the
+   * hook motions and the sim go faster together. Driving speeds stay real.
+   */
+  handlingSpeedFactor: number;
 }
 
 /**
@@ -1260,7 +1267,7 @@ export interface EquipmentItem {
   specs: {
     teuCapacity?: number; // terminal truck
     maxSpeedKmh?: number; // every land unit: driving on the roads
-    movesPerHour?: number; // cranes and yard equipment
+    movesPerHour?: number; // cranes and yard equipment, before rules.json jobs.handlingSpeedFactor
     outreachM?: number; // HMC
     maxLiftT?: number;
     stackTiers?: number; // RTG, reach stacker
@@ -1272,7 +1279,8 @@ export interface EquipmentItem {
   footprint: { lengthM: number; widthM: number };
   /**
    * HMC, RTG, reach stacker: the parts of one half cycle (slew is the traverse for the
-   * yard machines; shares of 3600 / movesPerHour / 2, adding up to 1).
+   * yard machines; shares of liftS = 3600 / movesPerHour / 2 /
+   * rules.json jobs.handlingSpeedFactor / upgrade, adding up to 1).
    */
   cycle?: CraneCycle;
   /** HMC: sizes of the procedural model (render/models/hmc.ts). */

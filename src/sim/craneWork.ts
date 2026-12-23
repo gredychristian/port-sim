@@ -3,7 +3,7 @@
 //
 // Every move of a load (a container, or a hatch cover) is two half cycles
 // of the crane: pick it up, put it down. Each half has four parts
-// (equipment.json cycle, shares of 3600 / movesPerHour / 2):
+// (equipment.json cycle, shares of liftS, sim/rail.ts):
 // 1. slew: the crane turns and luffs until the hook is over the spot, the
 //    hook at travel height (travelY: the load clears every ship at the
 //    quay, the trucks, and the cover stacks);
@@ -16,7 +16,8 @@
 // place on board does not take the load yet) swings over its spot first
 // and holds there (waiting), and goes on with lower, latch, and hoist once
 // it may (continueHalf). Without waiting a whole move takes exactly
-// 3600 / movesPerHour game seconds.
+// 2 x liftS game seconds (3600 / movesPerHour, faster by rules.json
+// jobs.handlingSpeedFactor and the unit's upgrade).
 //
 // The motion is kept on the unit (saved) and sent in the snapshot as a
 // whole, so the render draws the hook at any moment of it

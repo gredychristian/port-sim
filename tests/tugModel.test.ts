@@ -167,7 +167,7 @@ describe('tugboat drawer', () => {
     const data = new Float32Array(MOVER_STRIDE);
     data.set([42, MoverKind.tug, 300, -400, 0, 1]);
     layer.push(data, 0);
-    layer.update(0);
+    layer.update();
     layer.object.updateMatrixWorld(true);
     const ray = new THREE.Raycaster(new THREE.Vector3(300, 100, -400), new THREE.Vector3(0, -1, 0));
     expect(layer.pick(ray)).toBe(42);

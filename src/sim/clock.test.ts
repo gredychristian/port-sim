@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Speed } from '../shared/protocol';
-import { Clock, MAX_STEPS_PER_TICK, SimLoop, TICK_MS, stepWorld } from './clock';
+import { TICK_MS } from '../shared/time';
+import { Clock, MAX_STEPS_PER_TICK, SimLoop, stepWorld } from './clock';
 import { createWorld } from './world';
 
 /** Runs the loop for realMs with a fake clock (no worker, no timers). Returns steps run. */
@@ -95,6 +96,17 @@ describe('Clock', () => {
     // 10 ms at 60x = 0.6 steps each tick.
     const steps = Array.from({ length: 5 }, () => clock.stepsFor(10, 60));
     expect(steps.reduce((a, b) => a + b, 0)).toBe(3);
+  });
+
+  it('tells the part of a step owed (fraction, for Snapshot.clockTime)', () => {
+    const clock = new Clock();
+    expect(clock.fraction).toBe(0);
+    clock.stepsFor(300, 1); // 0.3 of a step at 1x
+    expect(clock.fraction).toBeCloseTo(0.3, 9);
+    clock.stepsFor(800, 1); // 1.1 owed: 1 step run, 0.1 left
+    expect(clock.fraction).toBeCloseTo(0.1, 9);
+    clock.stepsFor(1000, 300); // 100 steps left over: still at most one step
+    expect(clock.fraction).toBe(1);
   });
 });
 

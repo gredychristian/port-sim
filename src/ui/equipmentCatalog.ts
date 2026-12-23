@@ -30,12 +30,18 @@ export const EQUIPMENT_GROUPS: readonly {
   },
 ];
 
-/** The main numbers of an item, one row each: label and value. */
-export function specRows(item: EquipmentItem): [string, string][] {
+/**
+ * The main numbers of an item, one row each: label and value. The moves
+ * per hour are the ones in the game: the catalog's x handlingFactor
+ * (rules.json jobs.handlingSpeedFactor, GDD 3.5.2.1), rounded.
+ */
+export function specRows(item: EquipmentItem, handlingFactor = 1): [string, string][] {
   const s = item.specs;
   const num = (n: number) => n.toLocaleString('id-ID');
   const rows: [string, string][] = [];
-  if (s.movesPerHour) rows.push(['Kecepatan kerja', `${num(s.movesPerHour)} moves/jam`]);
+  if (s.movesPerHour) {
+    rows.push(['Kecepatan kerja', `${num(Math.round(s.movesPerHour * handlingFactor))} moves/jam`]);
+  }
   if (s.outreachM) rows.push(['Jangkauan', `${num(s.outreachM)} m`]);
   if (s.maxLiftT) rows.push(['Daya angkat', `${num(s.maxLiftT)} t`]);
   if (s.stackTiers) rows.push(['Tumpukan', `${num(s.stackTiers)} tier`]);

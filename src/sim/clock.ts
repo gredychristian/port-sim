@@ -9,7 +9,7 @@
 // The parts here take the time and the work as parameters (no worker,
 // no timers inside Clock), so they can be tested in Node.
 import type { Speed } from '../shared/protocol';
-import { SIM_DT } from '../shared/time';
+import { SIM_DT, TICK_MS } from '../shared/time';
 import { slowDownForEvents } from './attention';
 import { debugTrucksStep } from './debugTrucks';
 import { perfStep } from './perf';
@@ -32,9 +32,6 @@ import type { World } from './world';
 /** Emergency brake: never run more steps than this in one tick. */
 export const MAX_STEPS_PER_TICK = 200;
 
-/** Real milliseconds between loop ticks, and so between snapshots (20 Hz). */
-export const TICK_MS = 50;
-
 /** Counts how many sim steps are owed for the real time that passed. */
 export class Clock {
   private debt = 0; // steps owed but not yet run (may be a fraction)
@@ -51,6 +48,15 @@ export class Clock {
     // The computer is far behind: drop the debt instead of letting it pile up.
     if (this.debt > MAX_STEPS_PER_TICK) this.debt = 0;
     return steps;
+  }
+
+  /**
+   * The part of a step owed but not run yet (0 up to 1): the game time
+   * now is gameTime + fraction x SIM_DT. For the render's drawing clock
+   * only (Snapshot.clockTime), never for the game's result.
+   */
+  get fraction(): number {
+    return Math.min(Math.max(this.debt, 0), 1);
   }
 }
 
@@ -69,6 +75,11 @@ export class SimLoop {
 
   constructor(private hooks: LoopHooks) {
     this.last = hooks.now();
+  }
+
+  /** The part of a step owed but not run yet (Clock.fraction). */
+  fraction(): number {
+    return this.clock.fraction;
   }
 
   /** One loop pass. Returns the number of steps run. Called by start(), or directly in tests. */

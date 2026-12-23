@@ -161,14 +161,15 @@ describe('movers layer: a reach stacker at work (motion from the sim)', () => {
     runUntil(t.w, () => rs.yardMotion?.half === 'pick');
     const view = yardMachineView(t.w, rs);
     const m = view.motion;
-    const l = createMoverLayer();
+    // Drawn at the latch (the drawing clock's times, render/renderClock.ts).
+    const l = createMoverLayer(undefined, { craneTime: m.latchAt!, moverTime: m.latchAt! });
     l.setEquipment(equipment.items);
     const movers = new Float32Array(MOVER_STRIDE);
     movers.set([rs.id, MoverKind.reachStacker, rs.pos.x, rs.pos.z, rs.heading, 0]);
     l.push(movers, 0);
-    l.pushCranes([], m.latchAt!, 0, 0);
+    l.pushCranes([], m.latchAt!);
     l.pushYardMachines([view]);
-    l.update(10);
+    l.update();
     const s = new THREE.Matrix4();
     expect(l.spreaderMatrix(rs.id, s)).toBe(true);
     const p = new THREE.Vector3().setFromMatrixPosition(s);

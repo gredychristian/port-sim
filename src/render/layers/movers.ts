@@ -1,10 +1,13 @@
 // Render layer: vehicles, cranes, tugboats: terminal trucks, reach
 // stackers, HMCs, RTGs (on the road or standing still), and tugboats.
 //
-// Snapshots arrive about 20 times per second, the screen draws about 60.
-// The layer keeps the last two snapshots and draws each object between
-// them (linear interpolation), so movement looks smooth. The picture is
-// about one snapshot (~50 ms) behind the sim, which nobody notices.
+// Snapshots arrive about 20 times per second, the screen draws about 60,
+// and the sim steps once per game second (at 1x, once per real second).
+// The layer keeps the last few snapshot frames with their gameTime
+// (render/frameHistory.ts) and draws each object between the two frames
+// around the drawing clock's moverTime (render/renderClock.ts, shared
+// with the other layers), by game time, so movement is smooth at any
+// speed. A snapshot with the same gameTime replaces the newest frame.
 //
 // Each kind (MoverKind) has its own look: one InstancedMesh per part, all
 // parts of a kind sharing the same instance matrices. Models are built
@@ -17,10 +20,12 @@
 // HMCs (Task 35) are the detailed model (models/hmc.ts), one copy per
 // crane (few of them), posed from Snapshot.cranes: the sim sends each
 // crane's whole hook motion (shared/craneMotion.ts), and the layer draws
-// it at a game time of its own, run on from the snapshot's gameTime at
-// the game speed. That clock stops at a latch the sim has not done yet
+// it at the drawing clock's craneTime, softly between the keys
+// (shared/easing.ts). That time stops at a latch the sim has not done yet
 // (CraneMotion.latchAt), so a load never leaves its place, or lands,
-// before the snapshot that moves it arrives: at 5x and 10x too. The
+// before the snapshot that moves it arrives, at any speed. The crane's
+// body follows moverTime, like the vehicles, so it does not jump when it
+// goes from driving to working and back. The
 // carried load (container or hatch cover) hangs under the spreader
 // (carryMatrix, spreaderMatrix). Without an HMC model in the equipment
 // data, the plain stand-in boxes are drawn instead.
@@ -38,11 +43,12 @@
 //
 // RTGs and reach stackers (Task 37) are the detailed models (models/rtg.ts,
 // models/reachStacker.ts), one copy per machine, drawn by
-// layers/yardMachines.ts from Snapshot.yardMachines at the cranes' game
-// clock, the same way as the HMCs: the container hangs under the spreader
+// layers/yardMachines.ts from Snapshot.yardMachines at the same times as
+// the HMCs: the container hangs under the spreader
 // (carryMatrix). Without their models in the data, the stand-ins are drawn.
 import * as THREE from 'three';
 import { poseAt } from '../../shared/craneMotion';
+import { easeSegment } from '../../shared/easing';
 import {
   MOVER_STRIDE,
   MoverKind,
@@ -51,6 +57,7 @@ import {
 } from '../../shared/protocol';
 import { CONTAINER_WIDTH_M } from '../../shared/geometry';
 import type { CraneKey, EquipmentItem, GateTruckRules } from '../../shared/types';
+import { FrameHistory } from '../frameHistory';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
 import { buildHmcModel, hasHmcModel, poseHmc, type HmcItem } from '../models/hmc';
@@ -60,6 +67,7 @@ import { createTruckDrawer, type TruckModelInput } from './trucks';
 import { createTugDrawer } from './tugs';
 import { createYardMachineDrawer } from './yardMachines';
 import { MOVER } from '../palette';
+import type { DrawTimes } from '../renderClock';
 
 // Sizes from equipment.json footprints (render may not import data/).
 // Stand-in truck: terminal tractor with a 40 ft chassis (GDD 7.1: yellow/orange),
@@ -113,9 +121,10 @@ const CARRY: Record<number, { forwardM: number; upM: number; yaw: number }> = {
   [MoverKind.rtg]: { forwardM: 0, upM: 12, yaw: 0 },
 };
 
+/** One snapshot's movers, and where each object is in it. */
 interface Frame {
   data: Float32Array;
-  timeMs: number; // when it arrived on the main thread
+  index: Map<number, number>; // id -> offset in data
 }
 
 export interface MoverLayer {
@@ -125,13 +134,19 @@ export interface MoverLayer {
    * HMC model, the truck models, and their deck heights.
    */
   setEquipment(items: EquipmentItem[], gateTrucks?: GateTruckRules): void;
-  push(movers: Float32Array, timeMs: number): void; // a new snapshot arrived
-  /** The cranes of the same snapshot, with its game time and speed. */
-  pushCranes(cranes: CraneView[], gameTime: number, speed: number, timeMs: number): void;
-  /** The RTGs and reach stackers of the same snapshot (after pushCranes: the same clock). */
+  /** A new snapshot arrived: its movers and its gameTime. */
+  push(movers: Float32Array, gameTime: number): void;
+  /** The cranes of the same snapshot, with its game time (for the latch rule). */
+  pushCranes(cranes: CraneView[], gameTime: number): void;
+  /** The RTGs and reach stackers of the same snapshot. */
   pushYardMachines(views: YardMachineView[]): void;
-  /** Once per frame; the camera picks each crane's LOD (always LOD1 in the design view). */
-  update(nowMs: number, camera?: THREE.Camera, designView?: boolean): void;
+  /** A new world (new game, load): forget the old frames. */
+  reset(): void;
+  /**
+   * Once per frame, after the drawing clock's update; the camera picks each
+   * crane's LOD (always LOD1 in the design view).
+   */
+  update(camera?: THREE.Camera, designView?: boolean): void;
   pick(raycaster: THREE.Raycaster): number | null; // id of the nearest object hit
   /**
    * Sets out to where object id holds a container heightM tall this frame
@@ -143,7 +158,7 @@ export interface MoverLayer {
   carryMatrix(id: number, out: THREE.Matrix4, heightM: number, alongM?: number): boolean;
   /** Sets out to the bottom middle of crane id's spreader, turned to its yaw. False if not drawn. */
   spreaderMatrix(id: number, out: THREE.Matrix4): boolean;
-  /** Where object id is in the latest snapshot (ground), or null when it is not there. */
+  /** Where object id is drawn (ground), else where it is in the latest snapshot, or null. */
   positionOf(id: number): { x: number; z: number } | null;
 }
 
@@ -278,7 +293,14 @@ function newMesh(geometry: THREE.BufferGeometry, material: THREE.Material, size:
   return mesh;
 }
 
-export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): MoverLayer {
+/**
+ * times: the game times to draw at (the shared drawing clock,
+ * render/renderClock.ts). Without one, the newest pose of everything.
+ */
+export function createMoverLayer(
+  surface: SurfaceIndex = new SurfaceIndex(),
+  times: DrawTimes = { craneTime: Infinity, moverTime: Infinity },
+): MoverLayer {
   let kinds = looks(DEFAULT_TRUCK_DECK_M);
   const group = new THREE.Group();
   group.name = 'movers';
@@ -294,8 +316,7 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
   const hooks = new Map<number, HookPose>(); // this frame
   let craneViews = new Map<number, CraneView>();
   let frameNo = 0;
-  // The cranes' game clock: the last snapshot's gameTime, run on at its speed.
-  const clock = { snapTime: 0, speed: 0, atMs: 0, stepS: 1, last: -Infinity };
+  let snapTime = -Infinity; // the latest snapshot's gameTime (the latch rule)
   const camPos = new THREE.Vector3();
 
   const dropCrane = (id: number) => {
@@ -331,21 +352,15 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
     for (const o of c.lodObjects) o.visible = o.name === `lod${lod}`;
   };
 
-  /** The game time the cranes are drawn at this frame. */
-  const craneClock = (nowMs: number): number => {
-    const ahead = ((nowMs - clock.atMs) / 1000) * clock.speed;
-    const t = clock.snapTime + Math.min(Math.max(0, ahead), clock.stepS * 1.5);
-    clock.last = Math.max(clock.last, t); // never back (a snapshot a little behind the guess)
-    return clock.last;
-  };
-
-  /** Draws crane id (its body at x, z, heading from the movers) in its hook pose at game time t. */
+  /**
+   * Draws crane id (the movers put its body at x, z, heading) with its hook
+   * at the crane time; its body follows the mover time.
+   */
   const drawCrane = (
     id: number,
     x: number,
     z: number,
     heading: number,
-    t: number,
     camera?: THREE.Camera,
     designView?: boolean,
   ) => {
@@ -356,14 +371,22 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
     let key: CraneKey | null = null;
     if (m) {
       // Not past a latch the snapshot has not shown yet: the load has not changed hands.
-      const at = m.latchAt !== null && m.latchAt >= clock.snapTime ? Math.min(t, m.latchAt) : t;
+      const hold = (t: number) =>
+        m.latchAt !== null && m.latchAt >= snapTime ? Math.min(t, m.latchAt) : t;
+      const at = hold(times.craneTime);
+      const bodyAt = hold(times.moverTime);
+      const first = m.keys[0]!;
       const last = m.keys[m.keys.length - 1]!;
-      if (at <= last.t || m.latchAt !== null || m.waiting) {
-        // At work the crane stands still where its motion was planned.
+      const held = m.latchAt !== null || m.waiting;
+      if (bodyAt >= first.t && (bodyAt <= last.t || held)) {
+        // At work the crane stands still where its motion was planned (from
+        // when the movers got there, so it does not jump ahead of them).
         x = m.center.x;
         z = m.center.z;
         heading = m.heading;
-        key = poseAt(m, at);
+      }
+      if (at <= last.t || held) {
+        key = poseAt(m, at, easeSegment);
       } else {
         // Done: the hook stays put relative to the crane, which may drive and turn.
         const turn = heading - m.heading;
@@ -412,9 +435,37 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
   const carryPos = new THREE.Vector3();
   const carryRot = new THREE.Quaternion();
 
-  let prev: Frame | null = null;
-  let cur: Frame | null = null;
-  let prevIndex = new Map<number, number>(); // id -> offset in prev.data
+  const history = new FrameHistory<Frame>();
+  let pickId = 0;
+  const pickOffset = (f: Frame) => f.index.get(pickId);
+
+  /** Instances per kind for the newest frame (some kinds are drawn by their own drawers). */
+  const recount = (data: Float32Array) => {
+    const counts = new Map<number, number>();
+    for (let o = 0; o < data.length; o += MOVER_STRIDE) {
+      counts.set(data[o + 1]!, (counts.get(data[o + 1]!) ?? 0) + 1);
+    }
+    for (const [kind, k] of kinds) {
+      // HMCs with the detailed model are drawn one by one (update), trucks and
+      // tugboats by their drawers.
+      const own =
+        (kind === MoverKind.hmc && hmc) ||
+        trucks.has(kind) ||
+        (kind === MoverKind.tug && tugs.has()) ||
+        yardMachines.has(kind);
+      k.count = own ? 0 : (counts.get(kind) ?? 0);
+      for (const p of k.parts) {
+        if (k.count > p.mesh.instanceMatrix.count) {
+          // More objects than room: replace the mesh with a bigger one.
+          group.remove(p.mesh);
+          p.mesh.dispose();
+          p.mesh = newMesh(p.geometry, p.material, k.count * 2);
+          group.add(p.mesh);
+        }
+        p.mesh.count = k.count;
+      }
+    }
+  };
 
   const matrix = new THREE.Matrix4();
   const pos = new THREE.Vector3();
@@ -459,70 +510,41 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
       }
       kinds = looks(deck);
       for (const k of kinds.values()) for (const p of k.parts) group.add(p.mesh);
-      if (cur) this.push(cur.data, cur.timeMs);
+      const latest = history.latest;
+      if (latest) recount(latest.data.data);
     },
 
-    pushCranes(views, gameTime, speed, timeMs) {
-      if (gameTime > clock.snapTime) clock.stepS = gameTime - clock.snapTime;
-      if (gameTime < clock.last - 3600) clock.last = -Infinity; // another world (a load)
-      clock.snapTime = gameTime;
-      clock.speed = speed;
-      clock.atMs = timeMs;
+    pushCranes(views, gameTime) {
+      snapTime = gameTime;
       craneViews = new Map(views.map((v) => [v.id, v]));
+    },
+
+    reset() {
+      history.clear();
+      snapTime = -Infinity;
     },
 
     pushYardMachines(views) {
       yardMachines.setViews(views);
     },
 
-    push(data, timeMs) {
-      prev = cur;
-      cur = { data, timeMs };
-      prevIndex = new Map();
-      if (prev) {
-        for (let o = 0; o < prev.data.length; o += MOVER_STRIDE) {
-          prevIndex.set(prev.data[o]!, o);
-        }
-      }
-      const counts = new Map<number, number>();
-      for (let o = 0; o < data.length; o += MOVER_STRIDE) {
-        counts.set(data[o + 1]!, (counts.get(data[o + 1]!) ?? 0) + 1);
-      }
-      for (const [kind, k] of kinds) {
-        // HMCs with the detailed model are drawn one by one (update), trucks and
-        // tugboats by their drawers.
-        const own =
-          (kind === MoverKind.hmc && hmc) ||
-          trucks.has(kind) ||
-          (kind === MoverKind.tug && tugs.has()) ||
-          yardMachines.has(kind);
-        k.count = own ? 0 : (counts.get(kind) ?? 0);
-        for (const p of k.parts) {
-          if (k.count > p.mesh.instanceMatrix.count) {
-            // More objects than room: replace the mesh with a bigger one.
-            group.remove(p.mesh);
-            p.mesh.dispose();
-            p.mesh = newMesh(p.geometry, p.material, k.count * 2);
-            group.add(p.mesh);
-          }
-          p.mesh.count = k.count;
-        }
-      }
+    push(data, gameTime) {
+      const index = new Map<number, number>();
+      for (let o = 0; o < data.length; o += MOVER_STRIDE) index.set(data[o]!, o);
+      history.push(gameTime, { data, index });
+      recount(data);
     },
 
-    update(nowMs, camera, designView) {
-      if (!cur) return;
+    update(camera, designView) {
+      const latest = history.latest;
+      if (!latest) return;
       frameNo++;
       hooks.clear();
       camera?.getWorldPosition(camPos);
-      const craneT = craneClock(nowMs);
       trucks.begin(camera ? camPos : null, designView ?? false);
       tugs.begin(camera ? camPos : null, designView ?? false);
       yardMachines.begin(camera ? camPos : null, designView ?? false);
-      // t goes 0 -> 1 over one snapshot interval after cur arrived.
-      const interval = prev ? Math.max(1, cur.timeMs - prev.timeMs) : 1;
-      const t = prev ? Math.min(1, Math.max(0, (nowMs - cur.timeMs) / interval)) : 1;
-      const d = cur.data;
+      const d = latest.data.data;
       const next = new Map<number, number>(); // kind -> next instance index
       drawnAt.clear();
       if (poses.length < (d.length / MOVER_STRIDE) * 4) poses = new Float64Array(d.length);
@@ -532,12 +554,16 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
         let x = d[o + 2]!;
         let z = d[o + 3]!;
         let heading = d[o + 4]!;
-        const po = prev ? prevIndex.get(d[o]!) : undefined;
-        if (prev && po !== undefined) {
-          const p = prev.data;
-          x = p[po + 2]! + (x - p[po + 2]!) * t;
-          z = p[po + 3]! + (z - p[po + 3]!) * t;
-          heading = lerpAngle(p[po + 4]!, heading, t);
+        // Between the two frames around the mover time, by game time.
+        pickId = d[o]!;
+        const p = history.around(times.moverTime, pickOffset);
+        if (p) {
+          const a = p.aFrame.data;
+          const b = p.bFrame.data;
+          const f = p.f;
+          x = a[p.a + 2]! + (b[p.b + 2]! - a[p.a + 2]!) * f;
+          z = a[p.a + 3]! + (b[p.b + 3]! - a[p.a + 3]!) * f;
+          heading = lerpAngle(a[p.a + 4]!, b[p.b + 4]!, f);
         }
         const at = drawnAt.size * 4;
         drawnAt.set(d[o]!, at);
@@ -546,7 +572,7 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
         poses[at + 2] = heading;
         poses[at + 3] = d[o + 1]!;
         if (d[o + 1] === MoverKind.hmc && hmc) {
-          drawCrane(d[o]!, x, z, heading, craneT, camera, designView);
+          drawCrane(d[o]!, x, z, heading, camera, designView);
           continue;
         }
         if (trucks.has(d[o + 1]!)) {
@@ -558,7 +584,7 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
           continue;
         }
         if (yardMachines.has(d[o + 1]!)) {
-          const hook = yardMachines.add(d[o]!, d[o + 1]!, x, z, heading, craneT, clock.snapTime);
+          const hook = yardMachines.add(d[o]!, d[o + 1]!, x, z, heading, times, snapTime);
           if (hook) hooks.set(d[o]!, hook);
           continue;
         }
@@ -611,7 +637,9 @@ export function createMoverLayer(surface: SurfaceIndex = new SurfaceIndex()): Mo
     },
 
     positionOf(id) {
-      const d = cur?.data;
+      const at = drawnAt.get(id);
+      if (at !== undefined) return { x: poses[at]!, z: poses[at + 1]! };
+      const d = history.latest?.data.data;
       if (!d) return null;
       for (let o = 0; o < d.length; o += MOVER_STRIDE) {
         if (d[o] === id) return { x: d[o + 2]!, z: d[o + 3]! };

@@ -23,7 +23,7 @@
 // every number goes in a straight line (the headings the short way), so
 // the spreader moves straight, and straight up and down when only y
 // changes.
-import { turnToward } from './craneMotion';
+import { linear, turnToward } from './craneMotion';
 import { YARD_ROW_WIDTH_M, angleToDir } from './geometry';
 import type {
   RectShape,
@@ -123,8 +123,15 @@ export function blendYardKeys(a: YardKey, b: YardKey, t: number): YardKey {
   };
 }
 
-/** The pose at game time t: before the first key the first, after the last key the last. */
-export function yardPoseAt(m: Pick<YardMotion, 'keys'>, t: number): YardKey {
+/**
+ * The pose at game time t: before the first key the first, after the last
+ * key the last. ease as in craneMotion.ts poseAt (the sim keeps it linear).
+ */
+export function yardPoseAt(
+  m: Pick<YardMotion, 'keys'>,
+  t: number,
+  ease: (f: number) => number = linear,
+): YardKey {
   const keys = m.keys;
   const first = keys[0]!;
   if (t <= first.t) return { ...first, t };
@@ -133,7 +140,7 @@ export function yardPoseAt(m: Pick<YardMotion, 'keys'>, t: number): YardKey {
     if (t > b.t) continue;
     const a = keys[i - 1]!;
     const span = b.t - a.t;
-    return { ...blendYardKeys(a, b, span > 0 ? (t - a.t) / span : 1), t };
+    return { ...blendYardKeys(a, b, span > 0 ? ease((t - a.t) / span) : 1), t };
   }
   return { ...keys[keys.length - 1]!, t };
 }

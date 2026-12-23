@@ -35,6 +35,7 @@ import { createSunShadow, markShadows, shadowsAllowed } from './shadows';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
 import { LIGHT, SKY } from './palette';
+import { createRenderClock } from './renderClock';
 import { startView } from './startView';
 import { createWeatherEffect } from './weather';
 
@@ -82,9 +83,11 @@ export function createRenderer(container: HTMLElement): Renderer {
   scene.add(terrain.object);
 
   const surface = new SurfaceIndex(); // what the land units stand on
-  const movers = createMoverLayer(surface);
+  // One drawing clock for every moving thing (renderClock.ts, architecture.md section 6).
+  const clock = createRenderClock();
+  const movers = createMoverLayer(surface, clock);
   // A hatch cover on a crane hangs under its spreader.
-  const ships = createShipLayer((id, out) => movers.spreaderMatrix(id, out));
+  const ships = createShipLayer((id, out) => movers.spreaderMatrix(id, out), clock);
   // Containers on trucks and cranes go where the movers hold them; those on board in the ship's group.
   const containers = createContainerLayer(
     (id, out, heightM) => movers.carryMatrix(id, out, heightM),
@@ -121,6 +124,8 @@ export function createRenderer(container: HTMLElement): Renderer {
     terrain.setMap(full.map);
     setGround(full.map?.terrain ?? null);
     containers.reset(full);
+    clock.reset(); // a new world: start over at its next snapshot, even back in time
+    movers.reset();
     movers.setEquipment(full.equipment, full.gateTrucks);
     structures.setWorld(full.map, full.buildRules);
     structures.setModels(full.structureModels);
@@ -132,7 +137,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     showWarnings();
     showPlan(getPlanPreview());
     ships.setWorld([...full.shipClasses, full.carrierClass], full.shippingLines, full.equipment);
-    ships.push(full.ships, performance.now());
+    ships.push(full.ships, full.gameTime);
     weather.setWeather(full.weather.state, full.weather.windMs);
     setSelectedId(null); // new world (start or load): old ids mean nothing
   });
@@ -153,10 +158,11 @@ export function createRenderer(container: HTMLElement): Renderer {
       showPlan(getPlanPreview());
     }
     if (s.pathWarnings || s.seaWarnings) showWarnings();
-    movers.push(s.movers, performance.now());
-    movers.pushCranes(s.cranes, s.gameTime, s.speed, performance.now());
+    clock.push(s.clockTime, s.speed, performance.now());
+    movers.push(s.movers, s.gameTime);
+    movers.pushCranes(s.cranes, s.gameTime);
     movers.pushYardMachines(s.yardMachines);
-    ships.push(s.ships, performance.now());
+    ships.push(s.ships, s.gameTime);
     weather.setWeather(s.weather.state, s.weather.windMs);
   });
 
@@ -295,8 +301,9 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.update(dt);
       weather.update(dt, camera);
     }
-    movers.update(now, designOn ? design.camera : camera, designOn);
-    ships.update(now, designOn ? design.camera : camera, designOn);
+    clock.update(now); // before the layers: they draw at its times
+    movers.update(designOn ? design.camera : camera, designOn);
+    ships.update(designOn ? design.camera : camera, designOn);
     containers.update(designOn ? design.camera : camera, designOn);
     structures.update(designOn ? undefined : camera, designOn);
     const view = controls.getView();

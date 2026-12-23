@@ -10,7 +10,7 @@
 // 2. picks the container up: it swings the hook over it, lowers it onto
 //    the container (into the hold, down to its tier, when it is there),
 //    locks on (the container is on the spreader from now on), and hoists
-//    it up (half a cycle of specs.movesPerHour, sim/craneWork.ts);
+//    it up (liftS, half a cycle, sim/rail.ts and sim/craneWork.ts);
 // 3. puts it on the truck: it swings over the truck lane beside it and
 //    waits there until the truck stands under it, lowers the container
 //    onto the truck's chassis, lets go (the truck drives to the yard), and

@@ -4,13 +4,16 @@
 //
 // One copy per machine (there are few), posed from Snapshot.yardMachines:
 // the sim sends each machine's whole spreader motion (sim/yardWork.ts,
-// shared/yardMachines.ts), and the layer draws it at the cranes' game
-// clock (movers.ts), stopped at a latch the sim has not done yet, so a
+// shared/yardMachines.ts). The spreader is drawn at the drawing clock's
+// craneTime (render/renderClock.ts), softly between the keys
+// (shared/easing.ts), stopped at a latch the sim has not done yet, so a
 // container never leaves the truck or the stack, or lands, before the
-// snapshot that moves it. While a motion runs the machine stands where
-// the motion says (an RTG drives its gantry, a reach stacker drives and
-// turns); after it, where the movers put it, its spreader held where it
-// was relative to it. An RTG's model is built as wide as its block needs
+// snapshot that moves it. The machine's body follows the moverTime, like
+// the vehicles, so it does not jump between driving and working: while
+// the motion runs (by that time) it stands where the motion says (an RTG
+// drives its gantry, a reach stacker drives and turns); before and after
+// it, where the movers put it, its spreader held where it was relative to
+// it. An RTG's model is built as wide as its block needs
 // (YardMachineView.spanM), one per span.
 //
 // add() returns where the spreader is this frame: the movers layer hangs
@@ -18,6 +21,7 @@
 import * as THREE from 'three';
 import { MoverKind, type YardMachineView } from '../../shared/protocol';
 import type { EquipmentItem, YardKey } from '../../shared/types';
+import { easeSegment } from '../../shared/easing';
 import { bodyAt, spreaderAt, yardPoseAt } from '../../shared/yardMachines';
 import { chooseLod, distanceToBox, type Lod } from '../lod';
 import { modelMaterial, type ModelLods } from '../models/build';
@@ -28,6 +32,7 @@ import {
   type ReachStackerItem,
 } from '../models/reachStacker';
 import { buildRtgModel, hasRtgModel, poseRtg, type RtgItem, type RtgLayout } from '../models/rtg';
+import type { DrawTimes } from '../renderClock';
 import { SurfaceIndex } from '../surface';
 
 /** Where a machine's spreader is this frame (its bottom middle, world), and its yaw. */
@@ -47,9 +52,10 @@ export interface YardMachineDrawer {
   setViews(views: YardMachineView[]): void;
   begin(camPos: THREE.Vector3 | null, designView: boolean): void;
   /**
-   * Draws machine id (the movers put it at x, z, heading) at game time t;
-   * a latch after snapTime (the snapshot's game time) holds the clock.
-   * Returns its spreader, or null when it is not drawn here.
+   * Draws machine id (the movers put it at x, z, heading): its spreader at
+   * times.craneTime, its body at times.moverTime; a latch after snapTime
+   * (the snapshot's game time) holds both. Returns its spreader, or null
+   * when it is not drawn here.
    */
   add(
     id: number,
@@ -57,7 +63,7 @@ export interface YardMachineDrawer {
     x: number,
     z: number,
     heading: number,
-    t: number,
+    times: DrawTimes,
     snapTime: number,
   ): YardHook | null;
   end(): void;
@@ -133,26 +139,41 @@ export function createYardMachineDrawer(
     return { key, ...m };
   };
 
-  /** The pose of a motion at game time t, and where the machine stands for it. */
+  /**
+   * The spreader's pose (in the machine's frame, at the crane time) and
+   * where the machine stands and faces (at the mover time). The key's
+   * heading is the body's; its yaw is the spreader's on the ground.
+   */
   const poseOf = (
     view: YardMachineView,
     x: number,
     z: number,
     heading: number,
-    t: number,
+    times: DrawTimes,
     snapTime: number,
   ): { key: YardKey; body: { x: number; z: number } } => {
     const m = view.motion;
     // Not past a latch the snapshot has not shown yet: the container has not changed hands.
-    const at = m.latchAt !== null && m.latchAt >= snapTime ? Math.min(t, m.latchAt) : t;
+    const hold = (t: number) =>
+      m.latchAt !== null && m.latchAt >= snapTime ? Math.min(t, m.latchAt) : t;
+    const at = hold(times.craneTime);
+    const bodyT = hold(times.moverTime);
+    const first = m.keys[0]!;
     const last = m.keys[m.keys.length - 1]!;
-    if (at <= last.t || m.latchAt !== null) {
-      const key = yardPoseAt(m, at);
-      return { key, body: bodyAt(m, key) };
+    const held = m.latchAt !== null;
+    // The body: on the motion while it runs by the mover time, else where the movers put it.
+    let body = { x, z };
+    let bodyHeading = heading;
+    if (bodyT >= first.t && (bodyT <= last.t || held)) {
+      const k = yardPoseAt(m, bodyT, easeSegment);
+      body = bodyAt(m, k);
+      bodyHeading = k.heading;
     }
-    // Done: the spreader stays put relative to the machine, which may drive and turn.
-    const turn = heading - last.heading;
-    return { key: { ...last, body: 0, heading, yaw: last.yaw + turn }, body: { x, z } };
+    // The spreader, relative to the machine; after the motion it stays put
+    // relative to the machine, which may drive and turn.
+    const k = at <= last.t || held ? yardPoseAt(m, at, easeSegment) : last;
+    const key: YardKey = { ...k, heading: bodyHeading, yaw: bodyHeading + (k.yaw - k.heading) };
+    return { key, body };
   };
 
   return {
@@ -183,10 +204,10 @@ export function createYardMachineDrawer(
       designView = design;
     },
 
-    add(id, kind, x, z, heading, t, snapTime) {
+    add(id, kind, x, z, heading, times, snapTime) {
       const view = views.get(id);
       if (!view) return null;
-      const { key, body } = poseOf(view, x, z, heading, t, snapTime);
+      const { key, body } = poseOf(view, x, z, heading, times, snapTime);
       const m = view.motion;
       const groundY = surface.topAt(body.x, body.z); // the yard slab, a road, or the land
       let d: Drawn;

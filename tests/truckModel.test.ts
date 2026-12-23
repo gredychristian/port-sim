@@ -314,7 +314,7 @@ function truckWith(kind: number, loads: Container[], x: number, z: number, headi
   const data = new Float32Array(MOVER_STRIDE);
   data.set([7, kind, x, z, heading, 0]);
   movers.push(data, 0);
-  movers.update(0);
+  movers.update();
   const layer = createContainerLayer(movers.carryMatrix, noShips);
   layer.reset(fullState(loads));
   const camera = new THREE.PerspectiveCamera();

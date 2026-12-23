@@ -15,15 +15,21 @@
 // (an old save) may only move apart.
 //
 // A lift takes half of the machine's cycle (3600 / specs.movesPerHour
-// game seconds): one half to pick the container up, one half to put it
-// down (sim/craneWork.ts and sim/yardWork.ts plan the motions). A unit
+// game seconds, divided by rules.json jobs.handlingSpeedFactor: every
+// lifting machine handles 1.2x its catalog rate, GDD 3.5.2.1): one half to
+// pick the container up, one half to put it down (sim/craneWork.ts and
+// sim/yardWork.ts plan the motions). The factor is used here only, so the
+// motions and the sim go faster together; driving speeds stay real. A unit
 // upgrade (sim/upgrades.ts) makes both the moves and the lifts faster. No
 // random numbers here.
 import { angleToDir } from '../shared/geometry';
-import type { ChassisSlot, Job, RectShape, Unit, Vec2 } from '../shared/types';
+import type { ChassisSlot, Job, RectShape, RulesData, Unit, Vec2 } from '../shared/types';
+import rulesJson from '../data/rules.json';
 import { kmhToMs } from '../shared/units';
 import { equipmentItem } from './equipment';
 import { unitSpeedFactor } from './upgrades';
+
+const rules: RulesData = rulesJson;
 
 /** A stretch along a quay or block, meters from its center: what a machine covers. */
 export interface Stretch {
@@ -205,10 +211,14 @@ export function speedMs(u: Unit): number {
   return kmhToMs(equipmentItem(u.equipmentId)?.specs.maxSpeedKmh ?? 0) * unitSpeedFactor(u);
 }
 
-/** Game seconds of one lift (half a cycle of specs.movesPerHour, shorter with its upgrade). */
+/**
+ * Game seconds of one lift: half a cycle of specs.movesPerHour, faster by
+ * rules.json jobs.handlingSpeedFactor and by the unit's upgrade.
+ */
 export function liftS(u: Unit): number {
   const perHour = equipmentItem(u.equipmentId)?.specs.movesPerHour ?? 0;
-  return perHour > 0 ? Math.round(3600 / perHour / 2 / unitSpeedFactor(u)) : 60;
+  const factor = rules.jobs.handlingSpeedFactor * unitSpeedFactor(u);
+  return perHour > 0 ? Math.round(3600 / perHour / 2 / factor) : 60;
 }
 
 /** The unit no longer works for a job: it stands idle where it is. */
