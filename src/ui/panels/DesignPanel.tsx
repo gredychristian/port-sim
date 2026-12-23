@@ -303,6 +303,7 @@ export function DesignPanel() {
           type="button"
           className="primary"
           disabled={!canApprove}
+          data-tutorial="approve"
           onClick={() => void approvePlan()}
         >
           Setujui

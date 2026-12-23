@@ -1,7 +1,8 @@
 // Root React component. Only HUD and panels live here, never the 3D world.
-// Layout (GDD 7.3): the top bar; warnings under it; the first steps card on
-// the left (3D view), or the design panel there and its tool bar at the
-// bottom (design mode); the full screens in
+// Layout (GDD 7.3): the top bar; warnings under it; the first steps card, or
+// the tutorial card (GDD 7.5), on the left (3D view), or the design panel
+// there and its tool bar at the bottom (design mode; the tutorial card then
+// moves to the top of the right column, as with a full screen open); the full screens in
 // the middle; the inspector (selected ship, unit, yard, or other structure) on the right;
 // notifications in the bottom right corner.
 import { useDesignKeys } from './design';
@@ -13,6 +14,7 @@ import { Notifications } from './hud/Notifications';
 import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
 import { TopBar } from './hud/TopBar';
+import { TutorialCard } from './hud/TutorialCard';
 import { WeatherAlert } from './hud/WeatherAlert';
 import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
@@ -58,6 +60,9 @@ export function App() {
       <ErrorBoundary name="Langkah awal" resetKey={gameId}>
         <GuidePanel />
       </ErrorBoundary>
+      <ErrorBoundary name="Tutorial" resetKey={gameId}>
+        <TutorialCard side="left" />
+      </ErrorBoundary>
       <ErrorBoundary name="Layar kontrak, alat, keuangan, dan perawatan" resetKey={gameId}>
         <ContractPanel />
         <EquipmentPanel />
@@ -69,8 +74,11 @@ export function App() {
       </ErrorBoundary>
       <Attribution />
       {perf && <PerfPanel />}
-      {/* Right column: dev tools (dev server only), then the selected ship, unit, or structure. */}
+      {/* Right column: the tutorial card (design mode, full screen), dev tools (dev server only), then the selected ship, unit, or structure. */}
       <div className="hud-right">
+        <ErrorBoundary name="Tutorial" resetKey={gameId}>
+          <TutorialCard side="right" />
+        </ErrorBoundary>
         {import.meta.env.DEV && <DevPanel />}
         <ErrorBoundary name="Panel detail" resetKey={`${gameId}-${selectedId}`}>
           <ShipPanel />

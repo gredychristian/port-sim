@@ -2,6 +2,10 @@
 // start; or continue a game from a save file (Task 27, ../saveLoad.ts), or
 // from the browser's autosave (GDD 8.3.3, ../autosave.ts) when there is one.
 // "Laporkan masalah" copies the facts of a bug report (GDD 7.3.8, ../report.ts).
+// The Tutorial switch (GDD 7.5.2, on by default) sits above the how-to on
+// the right; while it is on, the how-to keeps only the camera and time.
+// Everything fits at 1366 x 768, also with the Lanjutkan button: the site
+// and mode choices stand side by side.
 // Shown when the page opens (not in the perf test, ?perf=1) and after a
 // lost Career game. Starting asks the sim for a new world: the old one,
 // if any, is replaced.
@@ -17,7 +21,8 @@ import { continueAutosave } from '../autosave';
 import { copyReport, type ReportResult } from '../report';
 import { SITES, siteName } from '../sites';
 import { loadFromFile } from '../saveLoad';
-import { useGameStore } from '../store';
+import { setNextTutorial, useGameStore } from '../store';
+import { TUTORIAL_NEW, TUTORIAL_OFF } from '../tutorial';
 
 const MODES: { mode: GameMode; name: string; about: string }[] = [
   {
@@ -34,10 +39,59 @@ const MODES: { mode: GameMode; name: string; about: string }[] = [
   },
 ];
 
-/** Short how-to beside the choices (Task 29): the first screen a friend sees. */
-function HowToPlay() {
+/** The camera and time keys: all the how-to says while the tutorial is on. */
+function ControlsHelp() {
   return (
-    <aside className="howto" aria-label="Cara bermain">
+    <ul className="howto-keys">
+      <li>
+        <strong>Kamera.</strong> Seret klik kiri untuk geser, klik tengah untuk putar, scroll untuk
+        zoom.
+      </li>
+      <li>
+        <strong>Waktu.</strong> <kbd>Spasi</kbd> pause, <kbd>1</kbd> sampai <kbd>4</kbd> kecepatan
+        1x, 60x (bawaan), 300x, 1200x.
+      </li>
+    </ul>
+  );
+}
+
+/** The tutorial switch (GDD 7.5.2). */
+function TutorialSwitch(props: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={props.on}
+      className="tutorial-switch"
+      onClick={() => props.onChange(!props.on)}
+    >
+      <span className="tutorial-switch-text">
+        <strong>Tutorial</strong>
+        <span>
+          Dipandu langkah demi langkah sampai kapal pertama selesai dilayani. Cocok untuk pemain
+          baru.
+        </span>
+      </span>
+      <span className="switch-track" aria-hidden>
+        <span className="switch-thumb" />
+      </span>
+    </button>
+  );
+}
+
+/** Short how-to beside the choices (Task 29): the first screen a friend sees. */
+function HowToPlay({ tutorial }: { tutorial: boolean }) {
+  if (tutorial) {
+    return (
+      <div className="howto" aria-label="Cara bermain">
+        <h3>Cara bermain</h3>
+        <ControlsHelp />
+        <p className="muted">Kartu tutorial di layar memandu sisanya.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="howto" aria-label="Cara bermain">
       <h3>Cara bermain</h3>
       <ol>
         <li>
@@ -62,7 +116,7 @@ function HowToPlay() {
         Kartu Langkah awal di kiri layar menuntun sampai kapal pertama. Kamera: seret klik kiri
         untuk geser, klik tengah untuk putar, scroll untuk zoom.
       </p>
-    </aside>
+    </div>
   );
 }
 
@@ -78,6 +132,7 @@ export function NewGameScreen() {
   const perf = useGameStore((s) => s.perf);
   const [siteId, setSiteId] = useState('surabaya');
   const [mode, setMode] = useState<GameMode>('sandbox');
+  const [tutorial, setTutorial] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -116,6 +171,7 @@ export function NewGameScreen() {
       setDesignMode(false);
       setSelectedId(null);
       useGameStore.setState({ screen: null, notices: [] });
+      setNextTutorial(tutorial ? TUTORIAL_NEW : TUTORIAL_OFF);
       // The seed may come from Math.random() here: only sim/ must be repeatable.
       await startSim({ mapId: siteId, mode, seed: Math.floor(Math.random() * 2 ** 31) });
     } catch (e) {
@@ -160,7 +216,7 @@ export function NewGameScreen() {
           )}
 
           <h3>Lokasi</h3>
-          <div className="choice-list">
+          <div className="choice-list choice-row">
             {SITES.map((site) => (
               <button
                 key={site.id}
@@ -177,7 +233,7 @@ export function NewGameScreen() {
           </div>
 
           <h3>Mode</h3>
-          <div className="choice-list">
+          <div className="choice-list choice-row">
             {MODES.map((m) => (
               <button
                 key={m.mode}
@@ -241,7 +297,10 @@ export function NewGameScreen() {
             </div>
           )}
         </div>
-        <HowToPlay />
+        <aside className="new-game-side">
+          <TutorialSwitch on={tutorial} onChange={setTutorial} />
+          <HowToPlay tutorial={tutorial} />
+        </aside>
       </div>
     </div>
   );

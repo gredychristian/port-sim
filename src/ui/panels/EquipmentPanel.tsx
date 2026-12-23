@@ -40,6 +40,7 @@ function CatalogCard(props: { item: EquipmentItem; selected: boolean; onSelect: 
       type="button"
       className="catalog-card"
       aria-pressed={props.selected}
+      data-tutorial={`equip-${item.kind}`}
       onClick={props.onSelect}
     >
       <span className="catalog-thumb">
@@ -141,6 +142,7 @@ function BuyBox({ item }: { item: EquipmentItem }) {
           type="button"
           className="primary buy-box-button"
           disabled={busy}
+          data-tutorial="buy"
           onClick={() => void buy()}
         >
           Beli {total !== null && <span className="num">{formatMoney(total)}</span>}
@@ -286,6 +288,12 @@ function Fleet() {
             <tr
               key={u.id}
               className={u.id === selectedId ? 'selected' : undefined}
+              // Arrived but not posted yet: the rows the tutorial points at.
+              data-tutorial={
+                u.state !== 'delivering' && u.post === null && u.kind !== 'tug'
+                  ? 'fleet-row'
+                  : undefined
+              }
               title="Klik untuk memilih alat ini"
               onClick={() => setSelectedId(u.id)}
             >
@@ -326,6 +334,7 @@ export function EquipmentPanel() {
             role="tab"
             aria-selected={tab === t.id}
             className="tab"
+            data-tutorial={`tab-${t.id}`}
             onClick={() => setTab(t.id)}
           >
             {t.label}

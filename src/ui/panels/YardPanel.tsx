@@ -82,6 +82,7 @@ export function YardPanel() {
             key={u}
             type="button"
             className={`use-${u}`}
+            data-tutorial={`yard-${u}`}
             aria-pressed={yard.use === u}
             disabled={busy}
             onClick={() => void pick(u)}

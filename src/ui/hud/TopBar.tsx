@@ -8,7 +8,8 @@
 //   reach some places (no road);
 // - right: the full screens (contracts with the offers waiting, equipment,
 //   maintenance with the broken units, finance), the first steps card
-//   (? button, ./GuidePanel.tsx), Save and Load (a file on
+//   (? button, ./GuidePanel.tsx; while the tutorial runs it opens and folds
+//   the tutorial card, ./TutorialCard.tsx, also in the design mode), Save and Load (a file on
 //   the player's computer, ../saveLoad.ts), the bug report for testers
 //   (../report.ts), and the switch between the 3D view and the design mode.
 // The bar keeps to one line, also at 1366 x 768 (GDD 7.3.4.1): below 1500 px
@@ -226,6 +227,7 @@ export function TopBar() {
   const offers = useGameStore((s) => s.contracts.offers.length);
   const broken = useGameStore((s) => s.fleet.units.filter((u) => u.state === 'broken').length);
   const guideOpen = useGameStore((s) => s.guideOpen);
+  const tutorial = useGameStore((s) => s.tutorial.active);
   const barRef = useRef<HTMLElement>(null);
   useHudKeys();
   useBarBottom(barRef);
@@ -301,6 +303,7 @@ export function TopBar() {
                 className="hud-button"
                 aria-pressed={screen === s.screen}
                 aria-label={s.label}
+                data-tutorial={`menu-${s.screen}`}
                 title={`${s.label}: ${s.title}`}
                 onClick={() => toggleScreen(s.screen)}
               >
@@ -314,13 +317,17 @@ export function TopBar() {
               </button>
             );
           })}
-        {!designMode && (
+        {(!designMode || tutorial) && (
           <button
             type="button"
             className="hud-button"
             aria-pressed={guideOpen}
-            aria-label="Petunjuk"
-            title="Petunjuk langkah awal: membangun, membeli alat, dan melayani kapal pertama"
+            aria-label={tutorial ? 'Tutorial' : 'Petunjuk'}
+            title={
+              tutorial
+                ? 'Buka atau ciutkan kartu tutorial'
+                : 'Petunjuk langkah awal: membangun, membeli alat, dan melayani kapal pertama'
+            }
             onClick={() => useGameStore.setState((s) => ({ guideOpen: !s.guideOpen }))}
           >
             <Icon name="info" />
@@ -362,6 +369,7 @@ export function TopBar() {
           type="button"
           className="hud-button primary"
           aria-pressed={designMode}
+          data-tutorial="design-mode"
           title="Pindah antara tampilan 3D dan mode desain (tombol B)"
           onClick={toggleDesignMode}
         >

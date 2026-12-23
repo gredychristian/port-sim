@@ -104,6 +104,7 @@ function OfferRow({ offer }: { offer: ContractOffer }) {
             type="button"
             className="primary"
             disabled={busy}
+            data-tutorial="contract-accept"
             onClick={() => void answer('acceptContract')}
           >
             Terima

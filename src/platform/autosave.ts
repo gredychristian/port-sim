@@ -14,6 +14,8 @@ export interface AutosaveInfo {
   gameTime: number; // game seconds
   startDate: GameStartDate;
   savedAt: number; // real time, ms since 1970 (Date.now())
+  /** The tutorial (GDD 7.5.3, ui/tutorial.ts), so continuing goes on with it. Older autosaves have none: off. */
+  tutorial?: { active: boolean; seen: string[] };
 }
 
 const DB_NAME = 'port-sim';

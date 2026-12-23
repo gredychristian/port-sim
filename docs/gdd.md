@@ -405,7 +405,7 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 7. Layar penuh terpisah: keuangan, kontrak, alat, perawatan alat, dan statistik (setelah MVP).
    1. Layar Alat berupa galeri katalog yang dikelompokkan: Quay Cranes (HMC, nanti STS), Yard Equipment (RTG, reach stacker, nanti RMG dan straddle carrier), Internal Vehicles (truk terminal), dan Tug Services (tugboat). Tiap alat tampil sebagai kartu dengan gambar model 3D-nya, nama, merek, dan harga. Alat yang dipilih tampil di panel detail dengan model 3D yang bisa diputar dan di-zoom (sedang bekerja, misalnya boom HMC berputar), spesifikasi, cara dan lama pengiriman, harga, biaya operasi, jumlah, dan tombol Beli. Pesanan dan armada ada di tab sendiri.
 8. Tombol "Laporkan masalah" di layar Game baru dan bar atas: menyalin versi game, peta, mode, tanggal game, browser, dan ukuran layar ke clipboard, lalu mengingatkan pemain untuk melampirkan file save. Tidak ada yang dikirim ke server.
-9. Urutan saat game dibuka: video intro (bisa dilewati dengan klik atau tombol), lalu menu utama berisi wordmark Portizen dengan huruf sans dan tombol Play di bawahnya, lalu layar pilih lokasi dan mode game. Tanpa file video, menu utama langsung tampil.
+9. Urutan saat game dibuka: video intro (bisa dilewati dengan klik atau tombol), lalu menu utama berisi wordmark Portizen dengan huruf sans dan tombol Play di bawahnya, lalu layar pilih lokasi dan mode game, dengan sakelar Tutorial (7.5, bawaan aktif). Tanpa file video, menu utama langsung tampil.
 10. Panel alat dev (hanya build pengembangan) bisa diciutkan menjadi satu bar kecil dan dibuka lagi, supaya tidak menutupi layar saat menguji.
 
 ### 7.4 Audio
@@ -413,6 +413,26 @@ Angka jam masih perkiraan dan akan diuji bersama tester: catat kapan mereka berh
 1. MVP: belum ada file audio. Kode audio sudah disiapkan: daftar slot suara (musik latar, ambient, klakson kapal, mesin crane, truk, klik UI) dan pemanggilnya di setiap kejadian game. Slot yang kosong tidak berbunyi.
 2. Nanti file audio tinggal dimasukkan ke slot tanpa mengubah kode game.
 3. Sumber audio: file berlisensi CC0 dari Freesound atau OpenGameArt. Sumber setiap file dicatat di file CREDITS.
+
+### 7.5 Tutorial
+
+1. Tujuan: pemain yang tidak tahu apa-apa soal pelabuhan bisa membangun terminal, membeli alat, mengambil kontrak, dan melayani satu kapal sampai pergi, sambil paham alurnya.
+2. Pilihan di layar Game baru: sakelar "Tutorial", bawaan aktif ("Dipandu langkah demi langkah sampai kapal pertama selesai dilayani. Cocok untuk pemain baru."). Saat aktif, kotak "Cara bermain" diringkas menjadi kontrol kamera dan waktu saja. Tutorial mati: game berjalan dengan kartu Langkah awal (10.5.2).
+3. Tutorial hanya bagian tampilan: tidak mengubah simulasi, aturan game, atau isi file save. Kemajuannya ikut di autosave, jadi "Lanjutkan" meneruskan tutorial. Autosave lama tanpa data tutorial dan file save dari komputer selalu mulai dengan tutorial mati.
+4. Dua jenis kartu:
+   1. **Aksi**: selesai sendiri saat dunia game memenuhi syaratnya. Aksi yang sudah dipenuhi lebih awal dilewati.
+   2. **Info**: selesai lewat tombol "Lanjut".
+5. Isi kartu: nama bab dan progres (contoh "Bangun, 3 dari 8"), judul, isi paling banyak 3 kalimat pendek dengan istilah penting ditebalkan, lalu tombol Lanjut (kartu info), Kembali, Ciutkan, dan "Lewati tutorial" (dengan konfirmasi di dalam kartu). "Kembali" hanya membuka ulang bacaan, tidak membatalkan aksi. Angka di teks (ukuran, jam, batas angin, harga) diambil dari data game.
+6. Posisi kartu: kiri di tampilan 3D. Di mode desain dan saat layar penuh terbuka: kanan, di bawah bar atas, di atas lapisan redup. Kartu tidak menutupi panel desain, bilah alat, inspector, atau notifikasi. Tombol yang harus diklik diberi cincin berdenyut (diam bila pemain memilih gerak dikurangi). Tombol ? di bar atas membuka lagi kartu yang diciutkan.
+7. Langkah:
+   1. **Kenalan**: selamat datang (tugas pemain), dua arah barang (impor: kapal, dermaga, CY impor, truk pemilik barang; ekspor: truk, CY ekspor, kapal; sebagai diagram ikon), dan kontrol (geser, putar, zoom, kecepatan).
+   2. **Bangun** (mode desain): buka mode desain (rencana dulu, uang dipotong saat Setujui); dermaga (contoh 10.5.2); dua container yard (lebar harus pas dengan bentang RTG, satu impor dan satu ekspor); gate; jalan (CY butuh jalan satu arah masuk dan keluar); pool truk; Setujui (selesai bila semua bangunan itu ada dan semuanya tersambung jalan; bila belum, kartu menyebut nama tempat dan sebabnya); atur peruntukan satu CY menjadi ekspor di tampilan 3D. Objek yang masih rencana dihitung selesai untuk langkah dermaga sampai pool truk. Bila jumlah baris CY tidak cocok dengan bentang RTG mana pun di katalog, kartu memperingatkan (misalnya "CY ini 8 baris, RTG yang ada membentang 6 baris. Ubah lebarnya, atau pakai reach stacker."), tetapi pemain tetap boleh lanjut.
+   3. **Beli alat**: jenis alat (empat kelompok dan tempatnya), lalu beli 1 HMC, 2 RTG (reach stacker juga dihitung), 4 truk terminal, dan 1 tugboat; tiap kartu menulis fungsi alat lalu tempatnya. Langkah menunggu dan menugaskan menampilkan daftar centang per alat (dikirim, tiba, ditugaskan) dengan perkiraan tibanya, alasan bila penugasan ditolak, dan tombol "Masukkan semua truk ke pool" setelah truk pertama ditugaskan. Selama menunggu, kartu info bergantian di bawah daftar: bottleneck, yard penuh, perawatan, dan cuaca.
+   4. **Kontrak dan kapal pertama**: apa itu kontrak dan SLA; terima satu tawaran (arti bongkar, muat, TEU, tarif, tunggu maks, sandar maks); kapal datang ke anchorage (hitung mundur, dan alasan bila kapal tertahan); bongkar muat (sisa bongkar dan muat secara langsung, ajakan mengikuti satu container); selesai (hasil kontrak, lama sandar, pemasukan bongkar muat, dan tiga saran berikutnya), dengan tombol "Lanjut bermain" yang menutup tutorial.
+8. Tutorial selesai saat ada kontrak yang ditutup dengan hasil selain kapal pergi (5.3): kapal selesai bongkar muat dan ditarik dari dermaga. Bila kapal pergi karena menunggu terlalu lama, kartu menjelaskan sebabnya, lalu tutorial kembali ke langkah kontrak.
+9. Tips sesuai keadaan muncul sekali saat terjadi, tanpa menggeser langkah aktif: peringatan cuaca atau crane berhenti karena angin, kapal sandar tetapi pekerjaannya macet (dengan alasannya), dan alat rusak.
+10. Percepat: kecepatan kembali ke 60x di setiap kejadian (3.2), jadi di langkah menunggu (alat dikirim, tawaran kontrak, kapal datang) kartu punya tombol "Percepat 1200x" yang muncul lagi setiap kecepatan turun. Saat bongkar muat, kartu menawarkan paling tinggi 300x supaya gerakannya sempat terlihat.
+11. Selama tutorial aktif, kartu Langkah awal tidak tampil, dan peringatan alur terminal (7.3.4.3) baru tampil mulai langkah kontrak. Saat tutorial mati, tombol ? tetap membuka Langkah awal, dan kartu itu punya tombol "Mulai tutorial".
 
 ## 8. Teknis
 
@@ -552,7 +572,7 @@ Ide di atas baru dipertimbangkan setelah ada masukan pemain.
 ### 10.5 Kriteria selesai
 
 1. Semua fitur di 10.2 bisa dimainkan dari awal sampai akhir tanpa error fatal.
-2. Pemain baru bisa membangun terminal pertama dan melayani kapal pertama dalam 10 menit tanpa dibantu. Panduan langkah awal memberi contoh ukuran yang pasti jalan: dermaga 340 x 60 m (muat satu feeder dan satu kapal pengirim alat sekaligus), container yard 15 slot × 6 baris + 1 jalur truk (cocok untuk RTG 6+1 dan reach stacker), jalan lebar 10 m, 1 HMC, 2 alat yard, 4 truk, dan 1 tugboat.
+2. Pemain baru bisa membangun terminal pertama dan melayani kapal pertama dalam 10 menit tanpa dibantu. Panduan langkah awal memberi contoh ukuran yang pasti jalan: dermaga 340 x 60 m (muat satu feeder dan satu kapal pengirim alat sekaligus), container yard 15 slot × 6 baris + 1 jalur truk (cocok untuk RTG 6+1 dan reach stacker), jalan lebar 10 m, 1 HMC, 2 alat yard, 4 truk, dan 1 tugboat. Tutorial (7.5, bawaan aktif di Game baru) memandu pemain yang belum tahu apa-apa soal pelabuhan dengan contoh ukuran yang sama sampai kapal pertama selesai dilayani.
 3. Satu sesi 30 menit berjalan stabil di minimal 30 FPS pada laptop grafis terintegrasi.
 4. Save ke file, tutup browser, lalu load kembali tanpa data hilang.
 5. Game bisa dibuka lewat link GitHub Pages dan minimal 3 teman sudah mencoba serta memberi masukan (lewat tombol "Laporkan masalah", dengan file save terlampir).

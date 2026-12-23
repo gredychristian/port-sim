@@ -13,7 +13,8 @@ import { loadGame, saveGame } from '../bridge/simClient';
 import { gameTimeToDate } from '../shared/time';
 import { downloadTextFile, openTextFile, type OpenedFile } from '../platform/files';
 import { MAX_SAVE_BYTES, SAVE_ACCEPT, saveFileName } from './saveName';
-import { pushNotice, useGameStore } from './store';
+import { pushNotice, setNextTutorial, useGameStore } from './store';
+import { TUTORIAL_OFF } from './tutorial';
 
 /** The message of an error from the worker or the browser. */
 function messageOf(e: unknown): string {
@@ -59,6 +60,7 @@ export async function loadFromFile(): Promise<string | null> {
   if (!file || useGameStore.getState().fileBusy) return null; // cancelled
   useGameStore.setState({ fileBusy: true });
   try {
+    setNextTutorial(TUTORIAL_OFF); // a save file never carries the tutorial (GDD 7.5.3)
     await loadGame(file.text);
     // A new world: leave the design mode, drop the selection and the screens.
     setDesignMode(false);

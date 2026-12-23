@@ -97,6 +97,7 @@ export function DesignToolbar() {
                 type="button"
                 className="tool-button"
                 aria-pressed={tool === t.tool}
+                data-tutorial={`tool-${t.tool}`}
                 title={t.title}
                 onClick={() => setPlanTool(t.tool)}
               >

@@ -4,13 +4,16 @@
 // it is about, or opens the screen it points to. Above them, a card that
 // stays while the terminal's flow has a problem (../flowCheck.ts): no road,
 // no export yard, a yard block not connected, a ship whose work stalled,
-// a broken unit, and so on.
+// a broken unit, and so on. While the tutorial guides the building and the
+// equipment (GDD 7.5.11), that card waits until the contract steps.
 import { useEffect, useState } from 'react';
 import { focusObject, setSelectedId } from '../../bridge/selection';
 import { flowWarnings } from '../flowCheck';
 import { Icon, type IconName } from '../icons';
 import type { NoticeTone, ShownNotice } from '../notify';
 import { dismissNotice, useGameStore } from '../store';
+import { flowCardHidden } from '../tutorial';
+import { useTutorialInput } from './TutorialCard';
 
 /** How long a notice stays, in real milliseconds. */
 const SHOWN_MS: Record<NoticeTone, number> = { info: 6000, warning: 9000, danger: 12000 };
@@ -73,8 +76,10 @@ function FlowCard() {
   const fleet = useGameStore((s) => s.fleet);
   const ships = useGameStore((s) => s.ships);
   const [open, setOpen] = useState(true);
+  const tutorial = useGameStore((s) => s.tutorial);
+  const tutorialInput = useTutorialInput();
   const list = flowWarnings({ structures, pathWarnings, fleet, ships });
-  if (list.length === 0) return null;
+  if (list.length === 0 || flowCardHidden(tutorialInput, tutorial)) return null;
   const title = list.every((w) => w.kind === 'held')
     ? 'Pekerjaan terhambat'
     : 'Alur terminal belum lengkap';

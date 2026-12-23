@@ -47,6 +47,7 @@ import type {
 } from '../shared/types';
 import { currentStep, guideSteps } from './guide';
 import { addNotices, noticeOf, type Notice, type ShownNotice } from './notify';
+import { TUTORIAL_OFF, type TutorialState } from './tutorial';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
 export type PlanTool =
@@ -127,7 +128,12 @@ export interface GameState {
   // ---- HUD (GDD 7.3) ----
   screen: Screen | null; // the full screen shown, at most one
   notices: ShownNotice[]; // the corner notifications, oldest first
-  guideOpen: boolean; // the first steps card (ui/hud/GuidePanel.tsx) is shown
+  /** The card is open: the tutorial's (ui/hud/TutorialCard.tsx) while it runs, else the first steps (GuidePanel.tsx). */
+  guideOpen: boolean;
+  /** The tutorial (GDD 7.5, ./tutorial.ts): on or off, and the cards read. Kept in the autosave's summary. */
+  tutorial: TutorialState;
+  /** Why the sim refused the last posting of a unit (UnitPanel), for the tutorial card. */
+  assignRejection: string | null;
 
   // ---- World data the design mode checks plans against ----
   map: GameMap | null;
@@ -195,6 +201,8 @@ export const useGameStore = create<GameState>()(() => ({
   contracts: { offers: [], active: [], history: [] },
   screen: null,
   guideOpen: true,
+  tutorial: TUTORIAL_OFF,
+  assignRejection: null,
   notices: [],
   map: null,
   buildRules: null,
@@ -230,9 +238,19 @@ let lastUpdate = -Infinity;
 // The ledger comes only when it changed, but often: kept here until the
 // next store update instead of forcing one.
 let pendingFinance: FinanceView | null = null;
+// The tutorial of the next world (start, load, continue), set before the
+// sim is asked for it: the full state that answers takes it. Off unless set.
+let nextTutorial: TutorialState = TUTORIAL_OFF;
+
+/** The tutorial for the world asked for next (a new game, a file, the autosave). */
+export function setNextTutorial(tutorial: TutorialState): void {
+  nextTutorial = tutorial;
+}
 
 onFullState((full) => {
   pendingFinance = null;
+  const tutorial = nextTutorial;
+  nextTutorial = TUTORIAL_OFF;
   useGameStore.setState((s) => ({
     gameId: s.gameId + 1,
     newGameOpen: false,
@@ -251,9 +269,11 @@ onFullState((full) => {
     gameOver: full.gameOver,
     reputationAlert: null,
     notices: [],
-    // The first steps open again in a new world, unless they are all done
-    // (a loaded game that is past them).
-    guideOpen: currentStep(guideSteps(full)) !== null,
+    // The tutorial card, or the first steps, open again in a new world,
+    // unless the first steps are all done (a loaded game that is past them).
+    tutorial,
+    assignRejection: null,
+    guideOpen: tutorial.active || currentStep(guideSteps(full)) !== null,
     reputationRules: full.reputationRules,
     weather: full.weather,
     weatherRules: full.weatherRules,

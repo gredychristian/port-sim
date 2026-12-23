@@ -1,7 +1,8 @@
 // Autosave (GDD 8.3.3): the running game is saved to the browser's one
 // autosave slot (platform/autosave.ts) every 2 real minutes and when the
 // tab is hidden (switched away from, minimized, or about to close). The
-// new game screen offers to continue from it (continueAutosave).
+// new game screen offers to continue from it (continueAutosave). The
+// autosave's summary also keeps the tutorial (GDD 7.5.3), so it goes on too.
 // While a game runs, closing the tab first asks the player (the browser's
 // own warning).
 //
@@ -10,8 +11,9 @@
 import { setDesignMode } from '../bridge/design';
 import { setSelectedId } from '../bridge/selection';
 import { loadGame, saveGame } from '../bridge/simClient';
-import { readAutosave, writeAutosave } from '../platform/autosave';
-import { pushNotice, useGameStore } from './store';
+import { readAutosave, readAutosaveInfo, writeAutosave } from '../platform/autosave';
+import { pushNotice, setNextTutorial, useGameStore } from './store';
+import { tutorialFromAutosave } from './tutorial';
 
 /** Real milliseconds between autosaves. */
 export const AUTOSAVE_EVERY_MS = 2 * 60 * 1000;
@@ -34,7 +36,15 @@ export async function autosave(): Promise<void> {
   try {
     const { mapId, startDate, gameTime } = s;
     const json = await saveGame();
-    await writeAutosave(json, { mapId, startDate, gameTime, savedAt: Date.now() });
+    // The tutorial as it is when the save text is ready (the player may have read a card meanwhile).
+    const { active, seen } = useGameStore.getState().tutorial;
+    await writeAutosave(json, {
+      mapId,
+      startDate,
+      gameTime,
+      savedAt: Date.now(),
+      tutorial: { active, seen: [...seen] },
+    });
     warned = false;
   } catch (e) {
     if (!warned) {
@@ -76,6 +86,9 @@ export async function continueAutosave(): Promise<string | null> {
   try {
     const json = await readAutosave();
     if (!json) return 'Autosave tidak ditemukan.';
+    // The tutorial goes on where it was; an older autosave has none: off.
+    const info = await readAutosaveInfo().catch(() => null);
+    setNextTutorial(tutorialFromAutosave(info));
     await loadGame(json);
     // A new world: leave the design mode, drop the selection and the screens.
     setDesignMode(false);

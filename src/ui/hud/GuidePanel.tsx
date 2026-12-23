@@ -2,10 +2,12 @@
 // contract, tugboat, serve. Each step ticks itself off (../guide.ts); only
 // the current one shows what to do. Hidden in the design mode (its panel
 // sits there and has its own hints). The player can close it; the ? button
-// in the top bar opens it again.
+// in the top bar opens it again. Hidden while the tutorial runs (GDD 7.5.11:
+// its card guides then); "Mulai tutorial" starts it.
 import { Icon } from '../icons';
 import { currentStep, guideSteps } from '../guide';
 import { useGameStore } from '../store';
+import { TUTORIAL_NEW } from '../tutorial';
 
 export function GuidePanel() {
   const open = useGameStore((s) => s.guideOpen);
@@ -16,7 +18,8 @@ export function GuidePanel() {
   const fleet = useGameStore((s) => s.fleet);
   const contracts = useGameStore((s) => s.contracts);
   const ships = useGameStore((s) => s.ships);
-  if (!open || designMode) return null;
+  const tutorial = useGameStore((s) => s.tutorial.active);
+  if (!open || designMode || tutorial) return null;
 
   const steps = guideSteps({ structures, pathWarnings, equipment, fleet, contracts, ships });
   const now = currentStep(steps);
@@ -56,6 +59,14 @@ export function GuidePanel() {
           ? 'Terminal pertama sudah melayani kapal. Terima kontrak lain, rawat alat di layar Perawatan, dan beli upgrade dari panel alat.'
           : 'Spasi: pause. 1 sampai 4: kecepatan 1x (waktu nyata), 60x, 300x, 1200x. B: mode desain. Geser peta: seret klik kiri. Putar: seret klik tengah.'}
       </p>
+      <button
+        type="button"
+        className="action-button guide-tutorial"
+        title="Dipandu langkah demi langkah sampai kapal pertama selesai dilayani"
+        onClick={() => useGameStore.setState({ tutorial: TUTORIAL_NEW, guideOpen: true })}
+      >
+        Mulai tutorial
+      </button>
     </section>
   );
 }

@@ -64,6 +64,10 @@ export function UnitPanel() {
     const result = await sendCommand({ type: 'assignUnit', unitId: unit.id, post });
     setBusy(false);
     if (!result.ok) setMessage({ unitId: unit.id, text: result.reason });
+    // The tutorial card shows the reason too (GDD 7.5.7.3).
+    useGameStore.setState({
+      assignRejection: result.ok ? null : `${unit.name}: ${result.reason}`,
+    });
   };
   const assignChosen = () => {
     if (chosen === null) return;
@@ -120,6 +124,7 @@ export function UnitPanel() {
           type="button"
           className="action-button"
           disabled={busy || delivering || down || unit.post?.at === 'pool'}
+          data-tutorial="assign"
           onClick={() => void assign({ at: 'pool' })}
         >
           Masukkan ke pool terminal
@@ -143,6 +148,7 @@ export function UnitPanel() {
             type="button"
             className="action-button"
             disabled={busy || delivering || down || chosen === null}
+            data-tutorial="assign"
             onClick={assignChosen}
           >
             Tugaskan
