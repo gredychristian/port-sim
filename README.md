@@ -16,6 +16,10 @@ npm run preview  # buka hasil build
 npm run format   # rapikan format kode (Prettier)
 ```
 
+## Kontribusi
+
+Buat issue dulu, baru kerjakan perbaikannya. Format issue, label, nama branch, dan aturan pull request ada di [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Lisensi
 
 - Kode: GPL-3.0 ([LICENSE](LICENSE)).

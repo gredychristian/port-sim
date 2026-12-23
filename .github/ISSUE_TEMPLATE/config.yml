@@ -1,0 +1,7 @@
+# Halaman "New issue": hanya template (bug.md, fitur.md), tanpa issue kosong,
+# dan tautan ke Panduan Kontribusi selalu tampil di bawah pilihan template.
+blank_issues_enabled: false
+contact_links:
+  - name: Panduan Kontribusi
+    url: https://github.com/gredychristian/port-sim/blob/main/CONTRIBUTING.md
+    about: Format issue, label, nama branch, dan aturan pull request. Baca sebelum membuat issue.

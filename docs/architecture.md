@@ -1270,6 +1270,7 @@ Aturan model 3D:
 1. Claude Code tidak pernah commit, push, atau membuat branch.
 2. Gredy commit sendiri lewat GitHub Desktop. Kerja harian di branch `dev`; `main` hanya untuk versi stabil yang di-deploy ke GitHub Pages.
 3. Setelah tiap tugas, jalankan `npm run lint`, `npm test`, dan `npm run build`, lalu sarankan pesan commit (Conventional Commits, contoh `feat(sim): add game clock with speeds`).
+4. Issue, label, nama branch issue (`fix/`, `feat/`, `perf/`, `docs/`, `hotfix/`), dan pull request mengikuti `CONTRIBUTING.md`. Template issue (`.github/ISSUE_TEMPLATE/`, issue kosong dimatikan) dan template PR (`.github/pull_request_template.md`) memakai format yang sama.
 
 ---
 
