@@ -219,6 +219,11 @@ function mayOverlap(a: StructureType, b: StructureType): boolean {
   );
 }
 
+/** True when two shapes overlap where the rules allow no overlap (the tutorial hides such an example). */
+export function shapesClash(a: StructureShape, b: StructureShape): boolean {
+  return !mayOverlap(a.type, b.type) && piecesOverlap(shapePieces(a), shapePieces(b));
+}
+
 /** A road this close to parallel with a gate (sine of the angle between them) counts as in line. */
 const GATE_ALIGN_SIN = 0.01;
 

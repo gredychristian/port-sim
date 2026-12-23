@@ -15,6 +15,7 @@ import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
 import { TopBar } from './hud/TopBar';
 import { TutorialCard } from './hud/TutorialCard';
+import { TutorialPointer } from './hud/TutorialPointer';
 import { WeatherAlert } from './hud/WeatherAlert';
 import { ContractPanel } from './panels/ContractPanel';
 import { DesignPanel } from './panels/DesignPanel';
@@ -61,6 +62,7 @@ export function App() {
         <GuidePanel />
       </ErrorBoundary>
       <ErrorBoundary name="Tutorial" resetKey={gameId}>
+        <TutorialPointer />
         <TutorialCard side="left" />
       </ErrorBoundary>
       <ErrorBoundary name="Layar kontrak, alat, keuangan, dan perawatan" resetKey={gameId}>

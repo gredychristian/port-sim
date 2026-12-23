@@ -41,6 +41,7 @@ import type {
   ShipClass,
   ShippingLine,
   Structure,
+  TutorialLayout,
   UnitUpgrade,
   Vec2,
   WeatherRules,
@@ -48,6 +49,7 @@ import type {
 import { currentStep, guideSteps } from './guide';
 import { addNotices, noticeOf, type Notice, type ShownNotice } from './notify';
 import { TUTORIAL_OFF, type TutorialState } from './tutorial';
+import type { ExampleStep } from './tutorialLayout';
 
 /** What a left click on the design view does: select, or draw one kind of object. */
 export type PlanTool =
@@ -134,6 +136,10 @@ export interface GameState {
   tutorial: TutorialState;
   /** Why the sim refused the last posting of a unit (UnitPanel), for the tutorial card. */
   assignRejection: string | null;
+  /** tutorial.json: this map's example terminal (GDD 7.5.12); null when it has none. */
+  tutorialLayout: TutorialLayout | null;
+  /** The tutorial's build step whose example the design mode shows (ui/tutorialGuide.ts); null: none. */
+  exampleStep: ExampleStep | null;
 
   // ---- World data the design mode checks plans against ----
   map: GameMap | null;
@@ -203,6 +209,8 @@ export const useGameStore = create<GameState>()(() => ({
   guideOpen: true,
   tutorial: TUTORIAL_OFF,
   assignRejection: null,
+  tutorialLayout: null,
+  exampleStep: null,
   notices: [],
   map: null,
   buildRules: null,
@@ -273,6 +281,8 @@ onFullState((full) => {
     // unless the first steps are all done (a loaded game that is past them).
     tutorial,
     assignRejection: null,
+    tutorialLayout: full.tutorialLayout ?? null,
+    exampleStep: null,
     guideOpen: tutorial.active || currentStep(guideSteps(full)) !== null,
     reputationRules: full.reputationRules,
     weather: full.weather,

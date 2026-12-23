@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "yardSlots": 15,
+  "yardRows": 6,
+  "roadWidthM": 10,
+  "maps": {
+    "surabaya": {
+      "quay": [
+        [6990, -5250],
+        [6990, -4910],
+        [6930, -4910]
+      ],
+      "yards": [
+        { "use": "import", "start": [7030, -5075], "lengthDir": "east", "widthDir": "south" },
+        { "use": "export", "start": [7030, -5085], "lengthDir": "east", "widthDir": "north" }
+      ],
+      "gate": { "center": [7280, -5080], "angleDeg": 0 },
+      "roads": [
+        {
+          "id": "A",
+          "oneWay": false,
+          "points": [
+            [6990, -5080],
+            [7015, -5080]
+          ]
+        },
+        {
+          "id": "B",
+          "oneWay": true,
+          "points": [
+            [7245, -5080],
+            [7015, -5080],
+            [7015, -5020],
+            [7245, -5020],
+            [7245, -5080]
+          ]
+        },
+        {
+          "id": "C",
+          "oneWay": false,
+          "points": [
+            [7245, -5080],
+            [7265, -5080]
+          ]
+        },
+        {
+          "id": "D",
+          "oneWay": false,
+          "points": [
+            [7295, -5080],
+            [7647.1, -5080]
+          ]
+        }
+      ],
+      "pool": [
+        [7100, -4995],
+        [7160, -4995],
+        [7160, -5015]
+      ]
+    },
+    "batam": {
+      "quay": [
+        [7810, -9390],
+        [8150, -9390],
+        [8150, -9450]
+      ],
+      "yards": [
+        { "use": "import", "start": [7985, -9350], "lengthDir": "south", "widthDir": "east" },
+        { "use": "export", "start": [7975, -9350], "lengthDir": "south", "widthDir": "west" }
+      ],
+      "gate": { "center": [7980, -9100], "angleDeg": 90 },
+      "roads": [
+        {
+          "id": "A",
+          "oneWay": false,
+          "points": [
+            [7980, -9390],
+            [7980, -9365]
+          ]
+        },
+        {
+          "id": "B",
+          "oneWay": true,
+          "points": [
+            [7980, -9135],
+            [7980, -9365],
+            [8040, -9365],
+            [8040, -9135],
+            [7980, -9135]
+          ]
+        },
+        {
+          "id": "C",
+          "oneWay": false,
+          "points": [
+            [7980, -9135],
+            [7980, -9115]
+          ]
+        },
+        {
+          "id": "D",
+          "oneWay": false,
+          "points": [
+            [7980, -9085],
+            [7980, -7529.4],
+            [7470.6, -7529.4]
+          ]
+        }
+      ],
+      "pool": [
+        [8045, -9280],
+        [8045, -9220],
+        [8065, -9220]
+      ]
+    }
+  }
+}

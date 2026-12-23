@@ -11,12 +11,15 @@ import type {
   ShippingLinesData,
   ShipsData,
   StructureModelsData,
+  TutorialData,
+  TutorialLayout,
 } from '../shared/types';
 import containersJson from '../data/containers.json';
 import linesJson from '../data/shipping-lines.json';
 import rulesJson from '../data/rules.json';
 import shipsJson from '../data/ships.json';
 import structureModelsJson from '../data/structure-models.json';
+import tutorialJson from '../data/tutorial.json';
 import { SimLoop, stepWorld } from './clock';
 import { BUILD_RULES } from './build';
 import { applyCommand } from './commands';
@@ -39,6 +42,16 @@ const lines: ShippingLinesData = linesJson;
 const ships: ShipsData = shipsJson;
 const containerSpec: ContainerSpec = containersJson;
 const structureModels: StructureModelsData = structureModelsJson;
+// JSON arrays come in as number[][]; the points are pairs (checked in tests/tutorialLayout.test.ts).
+const tutorial = tutorialJson as unknown as TutorialData;
+
+/** The tutorial's example terminal of a map (GDD 7.5.7.2), or null when tutorial.json has none. */
+function tutorialLayoutOf(mapId: string): TutorialLayout | null {
+  const layout = tutorial.maps[mapId];
+  if (!layout) return null;
+  const { yardSlots, yardRows, roadWidthM } = tutorial;
+  return { ...layout, yardSlots, yardRows, roadWidthM };
+}
 
 export function createSimApi(): SimApi {
   let world: World | undefined;
@@ -125,6 +138,7 @@ export function createSimApi(): SimApi {
         handlingSpeedFactor: rules.jobs.handlingSpeedFactor,
         gateTrucks: rules.gateTrucks,
         structureModels,
+        tutorialLayout: tutorialLayoutOf(w.mapId),
         structures: w.structures,
         pathWarnings: w.pathWarnings,
         seaWarnings: w.seaWarnings,

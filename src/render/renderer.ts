@@ -17,8 +17,15 @@ import {
 } from '../bridge/design';
 import { getSelectedId, onFocus, onSelection, setSelectedId } from '../bridge/selection';
 import { onFullState, onSnapshot } from '../bridge/simClient';
+import {
+  getGuideTargets,
+  onLookRequest,
+  setGuideScreen,
+  type GuideScreenPoint,
+  type GuideTarget,
+} from '../bridge/tutorialGuide';
 import { sampleHeight, type Heightmap } from '../shared/terrain/heightmap';
-import type { ContainerFlow, ContainerSpec, Vec2 } from '../shared/types';
+import type { ContainerFlow, ContainerSpec, Structure, Vec2 } from '../shared/types';
 import { createCameraControls } from './camera';
 import { createDesignView } from './designView';
 import { createEdgeFog, setEdgeFogOn } from './edgeFog';
@@ -34,10 +41,15 @@ import { createShipLayer } from './layers/ships';
 import { createSunShadow, markShadows, shadowsAllowed } from './shadows';
 import { createStructureLayer } from './layers/structures';
 import { createTerrain } from './layers/terrain';
+import { createTutorialExampleLayer } from './layers/tutorialExample';
 import { LIGHT, SKY } from './palette';
 import { createRenderClock } from './renderClock';
 import { startView } from './startView';
 import { createWeatherEffect } from './weather';
+
+/** The tutorial pointer stands this high over a unit or ship (meters), over the ground for a point. */
+const GUIDE_OBJECT_Y_M = 12;
+const GUIDE_GROUND_Y_M = 2;
 
 /** Visible ground height of the 3D view at distance d (50 degree field of view, looking down). */
 const VIEW_HEIGHT_PER_DISTANCE = 2 * Math.tan(THREE.MathUtils.degToRad(25));
@@ -97,7 +109,10 @@ export function createRenderer(container: HTMLElement): Renderer {
   const preview = createBuildPreviewLayer();
   preview.object.visible = false;
   const pathMarks = createPathMarkLayer();
+  const example = createTutorialExampleLayer(); // the tutorial's example (design view only)
+  example.object.visible = false;
   scene.add(
+    example.object,
     containers.object,
     movers.object,
     structures.object,
@@ -107,6 +122,13 @@ export function createRenderer(container: HTMLElement): Renderer {
   );
   // The camera keeps above the terrain (set once the controls exist, below).
   let setGround: (hm: Heightmap | null) => void = () => {};
+
+  // Middles of the built structures, by id (focusObject, the tutorial pointer).
+  let structureById = new Map<number, Structure>();
+  const setStructureIndex = (list: readonly Structure[]) => {
+    structureById = new Map(list.map((x) => [x.id, x]));
+  };
+  let heightAt: (x: number, z: number) => number = () => 0;
 
   // Warning signs: places no road reaches, and quays ships cannot reach.
   let pathPoints: Vec2[] = [];
@@ -131,6 +153,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     structures.setModels(full.structureModels);
     structures.setStructures(full.structures);
     surface.setStructures(full.structures);
+    setStructureIndex(full.structures);
     preview.setWorld(full.map, full.buildRules, full.structureModels, full.equipment);
     pathPoints = full.pathWarnings.map((w) => w.at);
     seaPoints = full.seaWarnings.map((w) => w.at);
@@ -147,6 +170,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (s.structures) {
       structures.setStructures(s.structures);
       surface.setStructures(s.structures);
+      setStructureIndex(s.structures);
     }
     if (s.terrain) {
       terrain.setTerrain(s.terrain);
@@ -167,8 +191,13 @@ export function createRenderer(container: HTMLElement): Renderer {
   });
 
   // Plan of the design mode (from ui/ through bridge/).
+  let shownExample: PlanPreview['example'] = null;
   const showPlan = (p: PlanPreview) => {
     preview.setPreview(p);
+    if (p.example !== shownExample) {
+      shownExample = p.example;
+      example.setExample(p.example);
+    }
     pathMarks.setPreview([...p.pathWarnings, ...seaPoints], p.snap, p.handles);
     const demolish = new Set<number>();
     const newUses = new Map<number, ContainerFlow>();
@@ -214,10 +243,30 @@ export function createRenderer(container: HTMLElement): Renderer {
     onSelect: (x, y) => setSelectedId(pickAt(x, y)), // empty spot: deselect
     onDeselect: () => setSelectedId(null),
   });
-  setGround = (hm) => controls.setGroundHeight(hm ? (x, z) => sampleHeight(hm, x, z) : () => 0);
-  // A notice click (a unit that just arrived): the camera slides to it.
+  setGround = (hm) => {
+    heightAt = hm ? (x, z) => sampleHeight(hm, x, z) : () => 0;
+    controls.setGroundHeight(heightAt);
+  };
+
+  /** Where an object is on the ground now: a unit or vehicle, a ship, or a structure's middle. */
+  const shipAt = new THREE.Vector3();
+  const positionOfObject = (id: number): Vec2 | null => {
+    const unit = movers.positionOf(id);
+    if (unit) return unit;
+    const ship = ships.cargoHost.frameOf(id);
+    if (ship) {
+      ship.getWorldPosition(shipAt);
+      return { x: shipAt.x, z: shipAt.z };
+    }
+    const structure = structureById.get(id);
+    return structure ? { ...structure.center } : null;
+  };
+  const positionOfTarget = (t: GuideTarget): Vec2 | null =>
+    t.kind === 'ground' ? t.at : positionOfObject(t.id);
+
+  // A notice click (a unit that just arrived, a ship, a structure): the camera slides to it.
   const stopFocus = onFocus((id) => {
-    const at = movers.positionOf(id);
+    const at = positionOfObject(id);
     if (at) controls.lookAtGround(at);
   });
   // FPS counter: on the dev server, and in a build with ?fps=1 (docs/perf-notes.md).
@@ -247,6 +296,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       controls.setEnabled(true);
     }
     preview.object.visible = on;
+    example.object.visible = on;
     setEdgeFogOn(fog, !on); // the masterplan stays sharp up to the map edge
     weather.setEnabled(!on); // and plain: no dark sky, no rain
     terrain.setDesignMode(on);
@@ -255,6 +305,64 @@ export function createRenderer(container: HTMLElement): Renderer {
   };
   setDesign(isDesignMode());
   const stopDesignMode = onDesignMode(setDesign);
+
+  // The tutorial (bridge/tutorialGuide.ts): slide to what the card points at.
+  const stopLook = onLookRequest((req) => {
+    if (req.kind === 'box') {
+      if (designOn) design.glideToBox(req.min, req.max, req.pads);
+      else controls.glideTo({ x: (req.min.x + req.max.x) / 2, z: (req.min.z + req.max.z) / 2 });
+      return;
+    }
+    const at = req.targets.map(positionOfTarget).find((p) => p !== null);
+    if (!at) return;
+    if (designOn) design.glideTo(at);
+    else controls.glideTo(at);
+  });
+
+  // The tutorial pointer: where its targets are on screen, each frame, sent only when moved.
+  // No targets: nothing is computed (no cost while the tutorial is off).
+  const guideV = new THREE.Vector3();
+  let guideSent = '';
+  let canvasLeft = 0;
+  let canvasTop = 0;
+  const projectGuide = (cam: THREE.Camera) => {
+    const targets = getGuideTargets();
+    if (targets.length === 0) {
+      if (guideSent !== '') {
+        guideSent = '';
+        setGuideScreen([]);
+      }
+      return;
+    }
+    const w = renderer.domElement.clientWidth;
+    const h = renderer.domElement.clientHeight;
+    const out: GuideScreenPoint[] = [];
+    for (const t of targets) {
+      const at = positionOfTarget(t);
+      if (!at) continue;
+      const ground = Math.max(0, heightAt(at.x, at.z));
+      const y = ground + (t.kind === 'object' ? GUIDE_OBJECT_Y_M : GUIDE_GROUND_Y_M);
+      guideV.set(at.x, y, at.z).project(cam);
+      let nx = guideV.x;
+      let ny = guideV.y;
+      const behind = guideV.z > 1;
+      if (behind) {
+        nx = -nx; // behind the camera: the way to turn is mirrored
+        ny = -ny;
+      }
+      const onScreen = !behind && Math.abs(nx) <= 1 && Math.abs(ny) <= 1;
+      out.push({
+        x: canvasLeft + ((nx + 1) / 2) * w,
+        y: canvasTop + ((1 - ny) / 2) * h,
+        onScreen,
+        label: t.label ?? null,
+      });
+    }
+    const key = out.map((p) => `${Math.round(p.x)},${Math.round(p.y)},${p.onScreen}`).join(';');
+    if (key === guideSent) return;
+    guideSent = key || 'none';
+    setGuideScreen(out);
+  };
 
   // A new world (GDD 7.2.4): a new game starts at its map's start view by
   // the coast, a loaded game at the player's terminal (startView.ts). The
@@ -271,6 +379,9 @@ export function createRenderer(container: HTMLElement): Renderer {
     const h = container.clientHeight;
     if (w === 0 || h === 0) return;
     renderer.setSize(w, h);
+    const rect = container.getBoundingClientRect();
+    canvasLeft = rect.left;
+    canvasTop = rect.top;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     // The design camera reads the canvas size itself, every frame.
@@ -297,6 +408,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     if (designOn) {
       design.update(dt);
       pathMarks.update(design.getMetersPerPixel());
+      example.update(design.getMetersPerPixel(), now);
     } else {
       controls.update(dt);
       weather.update(dt, camera);
@@ -315,6 +427,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       shadowMarkIn = SHADOW_MARK_EVERY;
     }
     renderer.render(scene, designOn ? design.camera : camera);
+    projectGuide(designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
   };
@@ -329,6 +442,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       stopSnapshot();
       stopSelection();
       stopFocus();
+      stopLook();
       stopPlan();
       stopDesignMode();
       stopStartView();
@@ -339,6 +453,7 @@ export function createRenderer(container: HTMLElement): Renderer {
       containers.dispose();
       preview.dispose();
       pathMarks.dispose();
+      example.dispose();
       ships.dispose();
       weather.dispose();
       terrain.dispose();

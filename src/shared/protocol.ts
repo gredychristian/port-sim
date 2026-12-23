@@ -22,6 +22,7 @@ import type {
   GameMode,
   GateTruckRules,
   StructureModelsData,
+  TutorialLayout,
   HatchState,
   GameOverReason,
   Incident,
@@ -492,6 +493,8 @@ export interface FullState {
   handlingSpeedFactor: number;
   gateTrucks: GateTruckRules; // rules.json: the cargo owners' trucks (their model)
   structureModels: StructureModelsData; // structure-models.json: details of the built structures
+  /** tutorial.json: the example terminal of this map (GDD 7.5.7.2); null when it has none. */
+  tutorialLayout: TutorialLayout | null;
   structures: Structure[];
   pathWarnings: PathWarning[];
   seaWarnings: SeaWarning[];

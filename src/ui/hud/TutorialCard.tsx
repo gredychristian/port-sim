@@ -8,9 +8,14 @@
 // The buttons to click now get a pulsing ring: one <style> element that
 // matches their data-tutorial attribute (still with prefers-reduced-motion).
 // The ? button in the top bar opens the card again once folded.
+// Session 2 (GDD 7.5.12, 7.5.13): "Lihat lokasi" slides the view to the
+// card's place again, "Gambarkan untuk saya" puts the active build step's
+// example on the plan. The card carries data-tutorial-card: the pointer's
+// line starts at its edge (TutorialPointer.tsx).
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { sendCommand } from '../../bridge/simClient';
+import { drawExampleForMe, exampleGuideOf, planPathProblemCountOf } from '../design';
 import { Icon } from '../icons';
 import { useGameStore, type GameState } from '../store';
 import {
@@ -24,6 +29,7 @@ import {
   type TutorialCardView,
   type TutorialInput,
 } from '../tutorial';
+import { hasPlace, lookAgain } from '../tutorialGuide';
 
 /** The store fields the tutorial reads. */
 function pickInput(s: GameState): TutorialInput {
@@ -50,6 +56,8 @@ function pickInput(s: GameState): TutorialInput {
     roadWidthM: s.roadWidthM,
     planMessage: s.planMessage,
     assignRejection: s.assignRejection,
+    tutorialLayout: s.tutorialLayout,
+    planPathProblems: s.tutorial.active ? planPathProblemCountOf(s) : 0,
   };
 }
 
@@ -208,6 +216,7 @@ export function TutorialCard({ side }: { side: 'left' | 'right' }) {
   // Steps read again with Kembali, counted back from the active card (reset when it changes).
   const [back, setBack] = useState({ from: '', steps: 0 });
   const [confirmSkip, setConfirmSkip] = useState(false);
+  const guide = useGameStore(exampleGuideOf);
   if (!state.active) return null;
   if ((side === 'right') !== (input.designMode || input.screen !== null)) return null;
 
@@ -257,7 +266,7 @@ export function TutorialCard({ side }: { side: 'left' | 'right' }) {
   };
 
   return (
-    <section className={`card tutorial-card ${sideClass}`} aria-label="Tutorial">
+    <section className={`card tutorial-card ${sideClass}`} aria-label="Tutorial" data-tutorial-card>
       <Highlight targets={active.targets} />
       <div className="tutorial-head">
         <span className="eyebrow">
@@ -320,6 +329,26 @@ export function TutorialCard({ side }: { side: 'left' | 'right' }) {
         <button type="button" className="tutorial-wide" onClick={() => void poolAllTrucks()}>
           Masukkan semua truk ke pool
         </button>
+      )}
+      {steps === 0 && (hasPlace(view) || (view.example && guide)) && (
+        <div className="tutorial-place">
+          {hasPlace(view) && (
+            <button type="button" onClick={() => lookAgain(view)}>
+              <Icon name="target" />
+              Lihat lokasi
+            </button>
+          )}
+          {input.designMode && view.example && guide && (
+            <button
+              type="button"
+              title="Objek contoh masuk ke rencana. Kamu tetap menekan Setujui sendiri."
+              onClick={drawExampleForMe}
+            >
+              <Icon name="pencil" />
+              Gambarkan untuk saya
+            </button>
+          )}
+        </div>
       )}
       {steps === 0 && view.checklist && !view.done && <WaitingTips input={input} />}
       {steps === 0 && view.speedUp !== null && (

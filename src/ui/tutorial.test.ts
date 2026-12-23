@@ -9,6 +9,7 @@ import type {
   ShipClass,
   Structure,
   StructureShape,
+  TutorialLayout,
   UnitPost,
 } from '../shared/types';
 import { yardShapeSize } from '../shared/yard';
@@ -165,6 +166,8 @@ function input(over: Partial<TutorialInput> = {}): TutorialInput {
     roadWidthM: 10,
     planMessage: null,
     assignRejection: null,
+    tutorialLayout: null,
+    planPathProblems: 0,
     ...over,
   };
 }
@@ -204,6 +207,14 @@ describe('tutorial steps', () => {
     expect(at({ designMode: true, plan: plan(QUAY, IMPORT, IMPORT, GATE) })).toBe('roads');
     // A two-way road alone is not enough: the yards need a one-way road.
     expect(at({ designMode: true, plan: plan(QUAY, IMPORT, IMPORT, GATE, ROAD) })).toBe('roads');
+    // A one-way road, but the quay, a yard, or the gate not reached by road yet.
+    expect(
+      at({
+        designMode: true,
+        plan: plan(QUAY, IMPORT, IMPORT, GATE, ROAD, LOOP),
+        planPathProblems: 1,
+      }),
+    ).toBe('roads');
     expect(at({ designMode: true, plan: plan(QUAY, IMPORT, IMPORT, GATE, ROAD, LOOP) })).toBe(
       'pool',
     );
@@ -336,6 +347,113 @@ describe('tutorial steps', () => {
     const s = input({ structures: TERMINAL, fleet: { units: POSTED, orders: [], incidents: [] } });
     expect(activeTutorialCard(s, readTo('accept'))!.speedUp).toBe(1200);
     expect(activeTutorialCard({ ...s, speed: 1200 }, readTo('accept'))!.speedUp).toBeNull();
+  });
+});
+
+describe('tutorial example and pointer (session 2)', () => {
+  const LAYOUT: TutorialLayout = {
+    yardSlots: 15,
+    yardRows: 6,
+    roadWidthM: 10,
+    quay: [
+      [6990, -5250],
+      [6990, -4910],
+      [6930, -4910],
+    ],
+    yards: [
+      { use: 'import', start: [7030, -5075], lengthDir: 'east', widthDir: 'south' },
+      { use: 'export', start: [7030, -5085], lengthDir: 'east', widthDir: 'north' },
+    ],
+    gate: { center: [7280, -5080], angleDeg: 0 },
+    roads: [
+      {
+        id: 'A',
+        oneWay: false,
+        points: [
+          [6990, -5080],
+          [7015, -5080],
+        ],
+      },
+      {
+        id: 'B',
+        oneWay: true,
+        points: [
+          [7245, -5080],
+          [7015, -5080],
+          [7015, -5020],
+          [7245, -5020],
+          [7245, -5080],
+        ],
+      },
+      {
+        id: 'C',
+        oneWay: false,
+        points: [
+          [7245, -5080],
+          [7265, -5080],
+        ],
+      },
+      {
+        id: 'D',
+        oneWay: false,
+        points: [
+          [7295, -5080],
+          [7647.1, -5080],
+        ],
+      },
+    ],
+    pool: [
+      [7100, -4995],
+      [7160, -4995],
+      [7160, -5015],
+    ],
+  };
+  const RULES_EX = { ...RULES, gate: { lengthM: 30, widthM: 36 } } as BuildRules;
+  const card = (over: Partial<TutorialInput>, state = readTo('design')) =>
+    activeTutorialCard(input({ buildRules: RULES_EX, tutorialLayout: LAYOUT, ...over }), state)!;
+
+  it('names the road stretch the road step guides', () => {
+    const c = card({ designMode: true, plan: plan(QUAY, IMPORT, IMPORT, GATE) });
+    expect(c.id).toBe('roads');
+    expect(c.title).toBe('Jalan dari dermaga ke persimpangan');
+    expect(c.lines[0]).toMatch(/^Ruas A dari 4/);
+    expect(c.example).toBe('roads');
+    // Without example data: the plain title.
+    const plain = activeTutorialCard(
+      input({ designMode: true, plan: plan(QUAY, IMPORT, IMPORT, GATE) }),
+      readTo('design'),
+    )!;
+    expect(plain.title).toBe('Gambar jalan');
+  });
+
+  it('build steps name their example; others do not', () => {
+    expect(card({ designMode: true }).example).toBe('quay');
+    expect(card({ designMode: true, plan: plan(QUAY) }).example).toBe('yards');
+    expect(card({}, readTo('welcome')).example).toBeNull();
+  });
+
+  it('points at the sea and the city road, then at the yards and the units', () => {
+    const flows = card({}, readTo('flows'));
+    expect(flows.id).toBe('flows');
+    expect(flows.pointers.map((p) => p.label)).toEqual(['Kapal dari laut', 'Truk dari jalan kota']);
+    expect(card({ structures: BUILT }).pointers.map((p) => p.kind === 'object' && p.id)).toEqual([
+      2, 3,
+    ]);
+    // Wait and post: the unit that came first, then where it goes once selected.
+    const unposted = (id: number) => POSTED.map((u) => (u.id === id ? { ...u, post: null } : u));
+    const assign = {
+      structures: TERMINAL,
+      fleet: { units: unposted(10), orders: [], incidents: [] },
+    };
+    expect(card(assign, ALL_READ).id).toBe('assign');
+    expect(card(assign, ALL_READ).pointers).toEqual([{ kind: 'object', id: 10, label: 'hmc 10' }]);
+    expect(card({ ...assign, selectedId: 10 }, ALL_READ).pointers).toEqual([
+      { kind: 'object', id: 1, label: 'Dermaga 1' },
+    ]);
+    const rtg = { structures: TERMINAL, fleet: { units: unposted(11), orders: [], incidents: [] } };
+    expect(card({ ...rtg, selectedId: 11 }, ALL_READ).pointers).toEqual([
+      { kind: 'object', id: 2, label: 'CY 1' },
+    ]);
   });
 });
 

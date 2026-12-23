@@ -318,6 +318,12 @@ export const MARK = {
   symbolOutline: 0x2b3035,
 } as const;
 
+/** The tutorial's example in the design view (layers/tutorialExample.ts): the UI accent color. */
+export const TUTORIAL = {
+  example: 0x2f6fde, // dashed outline, see-through fill, numbered points (theme.css --accent)
+  number: 0xffffff, // the number on a point
+} as const;
+
 /** The asset gallery (?gallery, render/gallery.ts). */
 export const GALLERY = {
   background: 0xdde3e7,

@@ -13,6 +13,11 @@
 // active one again (its condition is read live). The tutorial ends when a
 // contract closed with any other outcome: "Lanjut bermain" on the last card.
 //
+// Session 2 (GDD 7.5.12 and 7.5.13): the build steps show the map's
+// example terminal in the design mode (./tutorialLayout.ts, drawn there by
+// ./design.ts), the road step one stretch at a time, and each card names
+// what it points at in the view (pointers, shown by ui/hud/TutorialPointer.tsx).
+//
 // Pure: no React, no bridge, so it runs in the Node tests. The numbers in
 // the texts come from the store (sizes, wind limits, prices, lead times);
 // only the example counts (15 slots, 1 HMC, 2 yard machines, 4 trucks,
@@ -39,12 +44,22 @@ import type {
   ShipClass,
   Structure,
   StructureShape,
+  TutorialLayout,
+  Vec2,
   WeatherRules,
 } from '../shared/types';
 import { formatMoney, formatMoneyShort } from '../shared/units';
 import { isLegacyYard, yardSize } from '../shared/yard';
 import { pathProblemText } from './flowCheck';
 import type { IconName } from './icons';
+import {
+  ROAD_STRETCH_TEXT,
+  exampleCityPoint,
+  exampleObjectsFor,
+  exampleSeaPoint,
+  stepExamples,
+  type ExampleStep,
+} from './tutorialLayout';
 
 /** What is kept between renders and in the autosave: on or off, and the cards read or closed. */
 export interface TutorialState {
@@ -80,6 +95,9 @@ export interface TutorialInput {
   roadWidthM: number; // the design mode's road width (a UI default)
   planMessage: string | null; // why the sim refused the last Setujui
   assignRejection: string | null; // why the sim refused the last posting
+  tutorialLayout: TutorialLayout | null; // this map's example terminal (tutorial.json)
+  /** Quays, yards, and gates no road reaches after the plan, without the draft (design.ts). */
+  planPathProblems: number;
 }
 
 // ---- The example terminal (GDD 10.5.2) ----
@@ -270,10 +288,9 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
     chapter: 'build',
     kind: 'action',
     title: 'Gambar jalan',
-    done: (s) => {
-      const roads = builtOrPlanned(s).filter((x) => x.type === 'road');
-      return roads.length > 0 && roads.some((r) => r.type === 'road' && r.oneWay);
-    },
+    // A one-way road, and every quay, yard, and gate reached by road up to the city road.
+    done: (s) =>
+      builtOrPlanned(s).some((r) => r.type === 'road' && r.oneWay) && s.planPathProblems === 0,
   },
   {
     id: 'pool',
@@ -395,6 +412,10 @@ export function flowCardHidden(s: TutorialInput, state: TutorialState): boolean 
 
 // ---- What a card shows ----
 
+/** What a card points at: an object (unit, ship, structure) by id, or a ground point. */
+export type PointerTarget =
+  { kind: 'object'; id: number; label?: string } | { kind: 'ground'; at: Vec2; label?: string };
+
 /** One stage of the two flows (step "Dua arah barang"). */
 export interface FlowNode {
   icon: IconName;
@@ -435,6 +456,10 @@ export interface TutorialCardView {
   speedUp: Speed | null;
   /** Show the "Masukkan semua truk ke pool" button. */
   poolAll: boolean;
+  /** The build step whose example the design mode shows (and "Gambarkan untuk saya" draws). */
+  example: ExampleStep | null;
+  /** What the card points at in the view (GDD 7.5.13); the camera slides to the first. */
+  pointers: PointerTarget[];
   done: boolean;
   /** Info: "Lanjut" (next) or "Lanjut bermain" (finish). Action: none. */
   next: 'next' | 'finish' | null;
@@ -623,6 +648,74 @@ function workLines(s: TutorialInput): string[] {
 
 const OUTCOME_TEXT = { met: 'tepat SLA', late: 'terlambat' } as const;
 
+/** The road stretch the road step guides now (the first not drawn and not blocked), or null. */
+function activeStretch(s: TutorialInput): { id: string; oneWay: boolean; count: number } | null {
+  if (!s.tutorialLayout || !s.buildRules) return null;
+  const objects = exampleObjectsFor(s.tutorialLayout, s.buildRules);
+  const road = stepExamples('roads', objects, builtOrPlanned(s))[0]?.road;
+  if (!road) return null;
+  return { id: road.id, oneWay: road.oneWay, count: s.tutorialLayout.roads.length };
+}
+
+/**
+ * The wait-and-post step: a unit that arrived and has no post yet; once it
+ * is selected, where it goes (the quay, a yard with no yard machine, the pool).
+ */
+function assignPointers(s: TutorialInput): PointerTarget[] {
+  const waiting = s.fleet.units.filter(
+    (u) => u.kind !== 'tug' && u.state !== 'delivering' && u.post === null,
+  );
+  const selected = waiting.find((u) => u.id === s.selectedId);
+  if (!selected) {
+    const u = waiting[0];
+    return u ? [{ kind: 'object', id: u.id, label: u.name }] : [];
+  }
+  const built = (type: Structure['type']) => s.structures.filter((x) => x.type === type);
+  if (selected.kind === 'hmc') {
+    return built('quay').map((x) => ({ kind: 'object', id: x.id, label: x.name }));
+  }
+  if (selected.kind === 'terminalTruck') {
+    return built('truckPool').map((x) => ({ kind: 'object', id: x.id, label: x.name }));
+  }
+  if (YARD_KINDS.includes(selected.kind)) {
+    const free = s.structures
+      .filter(
+        (y) =>
+          y.type === 'yardBlock' &&
+          !s.fleet.units.some(
+            (u) => YARD_KINDS.includes(u.kind) && u.post?.at === 'yard' && u.post.blockId === y.id,
+          ),
+      )
+      .sort(
+        (a, b) =>
+          Number(a.type === 'yardBlock' && a.use === 'export') -
+          Number(b.type === 'yardBlock' && b.use === 'export'),
+      );
+    return free.slice(0, 1).map((x) => ({ kind: 'object', id: x.id, label: x.name }));
+  }
+  return [];
+}
+
+/** The ship coming: the ship (once on the map), and the tugboat going for it. */
+function shipPointers(s: TutorialInput): PointerTarget[] {
+  const { ship } = contractShip(s);
+  if (!ship) return [];
+  const out: PointerTarget[] = [{ kind: 'object', id: ship.id, label: ship.name }];
+  if (ship.tugComing) {
+    const tug = s.fleet.units.find((u) => u.kind === 'tug' && u.state !== 'delivering');
+    if (tug) out.push({ kind: 'object', id: tug.id, label: tug.name });
+  }
+  return out;
+}
+
+/** The work: the HMC working at the quay, then the ship pulled off. */
+function workPointers(s: TutorialInput): PointerTarget[] {
+  const { ship } = contractShip(s);
+  if (ship && ship.state !== 'berthed') return [{ kind: 'object', id: ship.id, label: ship.name }];
+  const hmc = s.fleet.units.find((u) => u.kind === 'hmc' && u.post?.at === 'quay');
+  return hmc ? [{ kind: 'object', id: hmc.id, label: hmc.name }] : [];
+}
+
 /** What one card shows (the active one, or one read again with "Kembali"). */
 export function tutorialCard(id: string, s: TutorialInput, state: TutorialState): TutorialCardView {
   if (id.startsWith('missed:')) return missedCard(Number(id.slice(7)), s);
@@ -642,6 +735,8 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
     targets: [],
     speedUp: null,
     poolAll: false,
+    example: null,
+    pointers: [],
     done: stepDone(step, s, state),
     next: step.kind === 'info' ? (stepId === 'finish' ? 'finish' : 'next') : null,
   };
@@ -682,6 +777,13 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
           ],
         },
       ];
+      if (s.tutorialLayout) {
+        const city = exampleCityPoint(s.tutorialLayout);
+        view.pointers = [
+          { kind: 'ground', at: exampleSeaPoint(s.tutorialLayout), label: 'Kapal dari laut' },
+          ...(city ? [{ kind: 'ground' as const, at: city, label: 'Truk dari jalan kota' }] : []),
+        ];
+      }
       break;
     case 'controls': {
       const running = SPEEDS.filter((x) => x !== 0);
@@ -707,6 +809,7 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
         'Kalau penuh, kapal berikutnya antre di laut.',
       ];
       view.targets = inDesign(s, ['tool-quay']);
+      view.example = 'quay';
       break;
     case 'yards': {
       const drawn = countType(builtOrPlanned(s), 'yardBlock');
@@ -718,6 +821,7 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
       view.lines = [`CY digambar: ${Math.min(drawn, 2)} dari 2.`];
       view.warning = yardSpanWarning(s);
       view.targets = inDesign(s, ['tool-yardBlock']);
+      view.example = 'yards';
       break;
     }
     case 'gate':
@@ -726,21 +830,41 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
         'Truk pemilik barang datang lewat jalan kota, lalu masuk dan keluar di sini.',
       ];
       view.targets = inDesign(s, ['tool-gate']);
+      view.example = 'gate';
+      if (s.tutorialLayout) {
+        const city = exampleCityPoint(s.tutorialLayout);
+        const [x, z] = s.tutorialLayout.gate.center;
+        view.pointers = [
+          { kind: 'ground', at: { x, z }, label: 'Gate' },
+          ...(city ? [{ kind: 'ground' as const, at: city, label: 'Jalan kota' }] : []),
+        ];
+      }
       break;
-    case 'roads':
+    case 'roads': {
       view.text = [
         `Sambungkan jalan kota, gate, container yard, dan dermaga dengan jalan (lebar ${s.roadWidthM} m cukup).`,
         'Container yard butuh jalan **satu arah** untuk masuk dan keluar, supaya truk tidak berpapasan.',
       ];
-      view.lines = ['Pilih "Satu arah" di panel kiri sebelum menggambar jalan CY.'];
+      const stretch = activeStretch(s);
+      if (stretch) {
+        view.title = ROAD_STRETCH_TEXT[stretch.id] ?? step.title;
+        view.lines = [
+          `Ruas ${stretch.id} dari ${stretch.count}: ${stretch.oneWay ? 'satu arah, klik titik sesuai urutan nomor' : 'dua arah'}.`,
+        ];
+      } else {
+        view.lines = ['Pilih "Satu arah" di panel kiri sebelum menggambar jalan CY.'];
+      }
       view.targets = inDesign(s, ['tool-road']);
+      view.example = 'roads';
       break;
+    }
     case 'pool':
       view.text = [
         '**Pool truk** adalah tempat parkir truk terminal saat menganggur.',
         'Gambar satu di dekat jalan, lalu sambungkan.',
       ];
       view.targets = inDesign(s, ['tool-truckPool']);
+      view.example = 'pool';
       break;
     case 'approve': {
       view.text = [
@@ -767,6 +891,9 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
         (x) => x.id === s.selectedId && x.type === 'yardBlock',
       );
       view.targets = in3D(s, yardSelected ? ['yard-export'] : []);
+      view.pointers = s.structures.flatMap((x): PointerTarget[] =>
+        x.type === 'yardBlock' ? [{ kind: 'object', id: x.id, label: x.name }] : [],
+      );
       break;
     }
     case 'kinds':
@@ -830,6 +957,7 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
         ? in3D(s, ['assign'])
         : onScreen(s, 'equipment', ['tab-fleet', 'fleet-row']);
       view.speedUp = offer(s, 1200);
+      view.pointers = assignPointers(s);
       break;
     }
     case 'contractIntro':
@@ -859,6 +987,7 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
       ];
       view.lines = shipLines(s);
       view.speedUp = offer(s, 1200);
+      view.pointers = shipPointers(s);
       break;
     case 'work':
       view.text = [
@@ -867,6 +996,7 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
       ];
       view.lines = workLines(s);
       view.speedUp = offer(s, 300);
+      view.pointers = workPointers(s);
       break;
     case 'finish': {
       const record = servedRecord(s);
@@ -880,6 +1010,8 @@ export function tutorialCard(id: string, s: TutorialInput, state: TutorialState)
       }
       const income = s.finance?.rows.find((r) => r.kind === 'stevedoring')?.period;
       if (income) view.lines.push(`Pemasukan bongkar muat: ${formatMoney(income)}.`);
+      const ship = record ? s.ships.find((x) => x.id === record.shipId) : undefined;
+      if (ship) view.pointers = [{ kind: 'object', id: ship.id, label: ship.name }];
       view.list = [
         'Ambil kontrak lain di layar Kontrak.',
         'Cek kondisi alat di layar Perawatan.',
@@ -911,6 +1043,8 @@ function missedCard(contractId: number, s: TutorialInput): TutorialCardView {
     targets: [],
     speedUp: null,
     poolAll: false,
+    example: null,
+    pointers: [],
     done: false,
     next: 'next',
   };

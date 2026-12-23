@@ -27,6 +27,11 @@
 // onto the line of a parallel side nearby, shown dashed (edgeSnap.ts).
 // Before the first click, the corner under the cursor snaps onto the line
 // of a side nearby (or where two such lines cross), shown the same way.
+//
+// Tutorial (GDD 7.5.12, ./tutorialLayout.ts): while the active build step
+// shows its example (store exampleStep), a click or the cursor within
+// EXAMPLE_SNAP_PX of a numbered point lands exactly on it, before every
+// other snap, and drawExampleForMe puts the example on the plan.
 import { useEffect } from 'react';
 import {
   isDesignMode,
@@ -97,6 +102,14 @@ import {
   type MoreSnapTargets,
 } from './drawRoad';
 import { segmentsOf, snapEdgeOffset, snapPointToEdges, type SnapSegment } from './edgeSnap';
+import {
+  exampleGuide,
+  exampleObjectsFor,
+  exampleShapesToAdd,
+  snapToExample,
+  type ExampleGuide,
+  type ExampleObject,
+} from './tutorialLayout';
 import {
   useGameStore,
   type AngleMode,
@@ -235,7 +248,12 @@ function edgeSnapFor(
  * lined up with the line (or the corner of two lines) of the sides
  * nearby, else whole meters.
  */
-function rectStartPoint(s: GameState, p: Vec2): { at: Vec2; guides: [Vec2, Vec2][] } {
+function rectStartPoint(
+  s: GameState,
+  p: Vec2,
+): { at: Vec2; guides: [Vec2, Vec2][]; example?: boolean } {
+  const example = exampleSnapOf(s, p);
+  if (example) return { at: example, guides: [], example: true };
   const snap = snapPointToEdges(p, edgeSegments(s), snapRadiusM(s.hoverMpp));
   return snap.guides.length > 0 ? snap : { at: snapPoint(p), guides: [] };
 }
@@ -245,6 +263,9 @@ function rectStartPoint(s: GameState, p: Vec2): { at: Vec2; guides: [Vec2, Vec2]
  * then its length snapped to line up with a side across it nearby.
  */
 function rectEndPoint(s: GameState, a: Vec2, p: Vec2): { at: Vec2; guide: [Vec2, Vec2] | null } {
+  const example = exampleSnapOf(s, p);
+  if (example && Math.hypot(example.x - a.x, example.z - a.z) >= MIN_SIDE_M)
+    return { at: example, guide: null };
   const b = snapEnd(a, p, angleSnapOf(s));
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   if (len < MIN_SIDE_M) return { at: b, guide: null };
@@ -264,7 +285,10 @@ function rectEndPoint(s: GameState, a: Vec2, p: Vec2): { at: Vec2; guide: [Vec2,
  * The rectangle on side A-B for a cursor at p: its width in whole meters,
  * or snapped to line up with a parallel side nearby.
  */
-function rectAt(s: GameState, a: Vec2, b: Vec2, p: Vec2) {
+function rectAt(s: GameState, a: Vec2, b: Vec2, cursor: Vec2) {
+  // On a numbered point of the tutorial's example: that point, and its width as it is.
+  const example = exampleSnapOf(s, cursor);
+  const p = example ?? cursor;
   const lengthM = Math.hypot(b.x - a.x, b.z - a.z);
   const raw = sideOf(a, b, p);
   const sign = raw < 0 ? -1 : 1;
@@ -273,6 +297,7 @@ function rectAt(s: GameState, a: Vec2, b: Vec2, p: Vec2) {
     const width = snapYardWidth(Math.abs(raw), s.buildRules.yard);
     return { rect: rectFromSide(a, b, lengthM, sign * width), guide: null };
   }
+  if (example) return { rect: rectFromPoints(a, b, example), guide: null };
   const left = leftOf(a, b);
   const normal = { x: left.x * sign, z: left.z * sign };
   const dir = { x: (b.x - a.x) / lengthM, z: (b.z - a.z) / lengthM };
@@ -287,6 +312,8 @@ function rectAt(s: GameState, a: Vec2, b: Vec2, p: Vec2) {
  * whole meters (and, for end B, the angle snap from A).
  */
 function roadPoint(s: GameState, at: Vec2, from?: Vec2): { at: Vec2; snapped: boolean } {
+  const example = exampleSnapOf(s, at);
+  if (example) return { at: example, snapped: true };
   const snap = snapRoadPoint(
     at,
     snapEnds(s),
@@ -310,6 +337,17 @@ function roadPoint(s: GameState, at: Vec2, from?: Vec2): { at: Vec2; snapped: bo
 function gateShapeAt(s: GameState, at: Vec2) {
   if (!s.buildRules) return null;
   const angle = (s.gateAngleDeg * Math.PI) / 180;
+  const example = exampleSnapOf(s, at);
+  if (example) {
+    const { lengthM, widthM } = s.buildRules.gate;
+    return {
+      type: 'gate' as const,
+      center: example,
+      rotation: normalizeAngle(angle),
+      lengthM,
+      widthM,
+    };
+  }
   return gateAt(at, angle, s.buildRules.gate, snapEnds(s), snapRadiusM(s.hoverMpp));
 }
 
@@ -512,6 +550,8 @@ export const draftOf = memo(
     s.structures,
     s.map,
     s.buildRules,
+    s.exampleStep,
+    s.tutorialLayout,
   ],
   (s): Draft => {
     const tool = s.planTool;
@@ -542,7 +582,9 @@ export const draftOf = memo(
     if (!a) {
       // Before the first click: where corner A would go, and what it lines up with.
       const start = rectStartPoint(s, s.hover);
-      return start.guides.length > 0 ? draft({ snap: start.at, guides: start.guides }) : NO_DRAFT;
+      return start.guides.length > 0 || start.example
+        ? draft({ snap: start.at, guides: start.guides })
+        : NO_DRAFT;
     }
     if (!b) {
       const end = rectEndPoint(s, a, s.hover);
@@ -608,28 +650,95 @@ export type PathTag = { kind: 'structure'; id: number } | { kind: 'item'; key: n
 /** What stands after the plan with the draft, named for the path warnings. */
 const previewTargetsOf = memo(
   (s) => [s.structures, previewPlanOf(s)],
-  (s): { tag: PathTag; shape: StructureShape }[] => {
-    const plan = previewPlanOf(s);
-    const demolished = new Set(
-      plan.items.flatMap((i) => (i.action === 'demolish' ? [i.structureId] : [])),
+  (s) => targetsAfter(s, previewPlanOf(s)),
+);
+
+/** What stands after a plan, named for the path warnings. */
+function targetsAfter(s: GameState, plan: Plan): { tag: PathTag; shape: StructureShape }[] {
+  const demolished = new Set(
+    plan.items.flatMap((i) => (i.action === 'demolish' ? [i.structureId] : [])),
+  );
+  const targets: { tag: PathTag; shape: StructureShape }[] = [];
+  for (const x of s.structures) {
+    if (demolished.has(x.id)) continue;
+    const item = plan.items.find((i) => i.action === 'resize' && i.structureId === x.id);
+    targets.push({
+      tag: { kind: 'structure', id: x.id },
+      shape: item?.action === 'resize' ? resizedShape(x, item.rect) : x,
+    });
+  }
+  for (const item of plan.items) {
+    if (item.action === 'build') {
+      targets.push({ tag: { kind: 'item', key: item.key }, shape: item.shape });
+    }
+  }
+  return targets;
+}
+
+/**
+ * Quays, container yards, and gates no road would reach after the plan
+ * (without the draft): the tutorial's road step is done once there are none
+ * (GDD 7.5.7.2). A truck pool is left out: it comes in the next step.
+ */
+export const planPathProblemCountOf = memo(
+  (s) => [s.structures, s.plan, s.map, s.buildRules],
+  (s): number => {
+    const rules = s.buildRules;
+    if (!rules) return 0;
+    const all = targetsAfter(s, s.plan);
+    const targets = all.filter(
+      (t) => t.shape.type === 'quay' || t.shape.type === 'yardBlock' || t.shape.type === 'gate',
     );
-    const targets: { tag: PathTag; shape: StructureShape }[] = [];
-    for (const x of s.structures) {
-      if (demolished.has(x.id)) continue;
-      const item = plan.items.find((i) => i.action === 'resize' && i.structureId === x.id);
-      targets.push({
-        tag: { kind: 'structure', id: x.id },
-        shape: item?.action === 'resize' ? resizedShape(x, item.rect) : x,
-      });
-    }
-    for (const item of plan.items) {
-      if (item.action === 'build') {
-        targets.push({ tag: { kind: 'item', key: item.key }, shape: item.shape });
-      }
-    }
-    return targets;
+    const graph = buildRoadNetwork(
+      all.map((t) => t.shape),
+      s.map,
+      rules.road,
+    );
+    return pathProblems(graph, targets, mapHasCityRoads(s.map), rules.road.joinToleranceM).length;
   },
 );
+
+// ---- The tutorial's example (GDD 7.5.12) ----
+
+/** The example terminal of this map, drawn with the design mode's functions (none without data). */
+export const exampleObjectsOf = memo(
+  (s) => [s.tutorialLayout, s.buildRules],
+  (s): ExampleObject[] =>
+    s.tutorialLayout && s.buildRules ? exampleObjectsFor(s.tutorialLayout, s.buildRules) : [],
+);
+
+/** What the active build step shows of the example, or null (tutorial off, another step, no data). */
+export const exampleGuideOf = memo(
+  (s) => [s.exampleStep, exampleObjectsOf(s), s.plan, s.structures, s.draftPoints],
+  (s): ExampleGuide | null =>
+    s.exampleStep
+      ? exampleGuide(s.exampleStep, exampleObjectsOf(s), standingShapes(s), s.draftPoints)
+      : null,
+);
+
+/** A numbered example point within reach of p on screen, or null. */
+function exampleSnapOf(s: GameState, p: Vec2): Vec2 | null {
+  return snapToExample(exampleGuideOf(s), p, s.hoverMpp);
+}
+
+/**
+ * "Gambarkan untuk saya": the example objects the active step shows go on
+ * the plan, as if drawn. The player still presses Setujui.
+ */
+export function drawExampleForMe(): void {
+  const s = get();
+  if (!s.exampleStep) return;
+  const shapes = exampleShapesToAdd(s.exampleStep, exampleObjectsOf(s), standingShapes(s));
+  if (shapes.length === 0) return;
+  const items: PlanItem[] = shapes.map((shape) => ({ key: nextKey++, action: 'build', shape }));
+  set((st) => ({
+    plan: { items: [...st.plan.items, ...items] },
+    planSelection: { kind: 'item', key: items[items.length - 1]!.key },
+    draftPoints: [],
+    resizing: null,
+    planMessage: null,
+  }));
+}
 
 /** The road graph after the plan with the draft (for the warnings and the junctions). */
 const previewGraphOf = memo(
@@ -1175,7 +1284,18 @@ useGameStore.subscribe((s) => {
   const paths = previewPathProblemsOf(s);
   const junctions = junctionsPreviewOf(s);
   const resizable = s.resizing ? null : selectedResizable(s);
-  const inputs = [plan, sel, draft, checked, paths, junctions, resizable?.shape, s.hoverMpp];
+  const example = exampleGuideOf(s);
+  const inputs = [
+    plan,
+    sel,
+    draft,
+    checked,
+    paths,
+    junctions,
+    resizable?.shape,
+    s.hoverMpp,
+    example,
+  ];
   if (inputs.every((v, i) => v === shown[i])) return;
   shown = inputs;
   const resizedIds: number[] = [];
@@ -1205,6 +1325,7 @@ useGameStore.subscribe((s) => {
     junctions,
     pathWarnings: paths.map((p) => p.at),
     yardDirs: yardDirsOf(s, items),
+    example, // the same object while it does not change (render rebuilds it only then)
   });
 });
 

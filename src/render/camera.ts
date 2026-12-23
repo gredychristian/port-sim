@@ -26,6 +26,7 @@ const MAX_TILT = THREE.MathUtils.degToRad(80); // 0 = looking straight down
 const MIN_CAMERA_Y_M = 5; // stay this far above the ground (and the sea)
 const PAN_SPEED = 0.8; // keyboard pan, in camera distances per real second
 const ROTATE_SPEED = Math.PI / 2; // keyboard rotate, radians per real second
+const GLIDE_S = 0.9; // glideTo: real seconds to slide to the point
 
 // Start view (GDD 7.2.4): looking north at a ground point (setView; where,
 // startView.ts), so the land in front and the sea beyond show. Tilt is
@@ -50,6 +51,11 @@ export interface CameraControls {
   getView(): { target: Vec2; distance: number };
   /** Slides the camera (same angle and distance) so it looks at this ground point. */
   lookAtGround(p: Vec2): void;
+  /**
+   * The same, but smoothly over a moment (the tutorial pointer). Any mouse
+   * or key input of the player stops it where it is.
+   */
+  glideTo(p: Vec2): void;
   /** Looks north at this ground point from this distance, at the start tilt (a new world). */
   setView(p: Vec2, distanceM: number): void;
   /** Height of the ground at a point (the terrain), so the camera never goes into a hill. */
@@ -108,6 +114,7 @@ export function createCameraControls(
   const onKeyDown = (e: KeyboardEvent) => {
     if (!enabled || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
     held.add(e.code);
+    if (e.code in PAN_KEYS || e.code === 'KeyQ' || e.code === 'KeyE') glide = null;
   };
   const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
   const onBlur = () => {
@@ -125,7 +132,11 @@ export function createCameraControls(
     const rect = dom.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
+  // A glide in progress (glideTo): from, to, and the real seconds gone.
+  let glide: { from: Vec2; to: Vec2; t: number } | null = null;
+
   const onPointerDown = (e: PointerEvent) => {
+    glide = null; // the player takes over
     if (!enabled || e.button !== 0 || !e.isPrimary) return;
     const p = local(e);
     clicks.down(e.pointerId, e.button, p.x, p.y);
@@ -152,6 +163,7 @@ export function createCameraControls(
   const hit = new THREE.Vector3();
   const onWheel = (e: WheelEvent) => {
     if (!enabled) return;
+    glide = null;
     e.preventDefault(); // no page scroll, no browser zoom on pinch
     zoom.add(wheelToZoom(e.deltaY, e.deltaMode, e.ctrlKey));
     const rect = dom.getBoundingClientRect();
@@ -258,9 +270,30 @@ export function createCameraControls(
     if (camera.position.y < floor) camera.position.y = floor;
   }
 
+  /** Moves the target (and the camera with it) to point p. */
+  const moveTargetTo = (p: Vec2) => {
+    const t = controls.target;
+    camera.position.x += p.x - t.x;
+    camera.position.z += p.z - t.z;
+    t.set(p.x, 0, p.z);
+  };
+
+  function applyGlide(dt: number) {
+    if (!glide) return;
+    glide.t += dt;
+    const k = Math.min(1, glide.t / GLIDE_S);
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in and out
+    moveTargetTo({
+      x: glide.from.x + (glide.to.x - glide.from.x) * e,
+      z: glide.from.z + (glide.to.z - glide.from.z) * e,
+    });
+    if (k >= 1) glide = null;
+  }
+
   return {
     update(dt) {
       if (!enabled) return;
+      applyGlide(dt);
       applyKeys(dt);
       applyZoom(dt);
       controls.update();
@@ -282,14 +315,17 @@ export function createCameraControls(
       keepInside();
     },
     lookAtGround(p) {
-      const t = controls.target;
-      camera.position.x += p.x - t.x;
-      camera.position.z += p.z - t.z;
-      t.set(p.x, 0, p.z);
+      glide = null;
+      moveTargetTo(p);
       keepInside();
       controls.update();
     },
+    glideTo(p) {
+      const t = controls.target;
+      glide = { from: { x: t.x, z: t.z }, to: { x: p.x, z: p.z }, t: 0 };
+    },
     setView(p, distanceM) {
+      glide = null;
       zoom.clear();
       placeView(p, distanceM);
       keepInside();

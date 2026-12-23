@@ -1161,6 +1161,117 @@ h3 {
   }
 }
 
+/* The card's buttons for the place it points at: "Lihat lokasi", "Gambarkan untuk saya". */
+.tutorial-place {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tutorial-place button {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+/* ---- Tutorial pointer in the view (TutorialPointer.tsx): under the HUD, never in the way of a click ---- */
+.tutorial-pointer {
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  pointer-events: none;
+}
+
+.tutorial-pointer[hidden] {
+  display: none;
+}
+
+.tutorial-pointer-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tutorial-pointer-line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0.8;
+}
+
+.tutorial-pointer-mark,
+.tutorial-pointer-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.tutorial-pointer-mark[hidden],
+.tutorial-pointer-edge[hidden],
+.tutorial-pointer-label[hidden] {
+  display: none;
+}
+
+.tutorial-pointer-ring {
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  background: rgba(255, 255, 255, 0.55);
+  box-sizing: border-box;
+  animation: tutorial-pointer-pulse 1.4s ease-out infinite;
+}
+
+.tutorial-pointer-label {
+  position: absolute;
+  left: 16px;
+  top: -10px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: #fff;
+  background: var(--accent);
+}
+
+/* A target off screen: a small arrow at the edge, turned toward it. */
+.tutorial-pointer-edge {
+  width: 0;
+  height: 0;
+  margin: -9px 0 0 -9px;
+  border-top: 9px solid transparent;
+  border-bottom: 9px solid transparent;
+  border-left: 16px solid var(--accent);
+  transform-origin: 9px 9px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+@keyframes tutorial-pointer-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(47, 111, 222, 0.6);
+  }
+  70% {
+    box-shadow: 0 0 0 14px rgba(47, 111, 222, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(47, 111, 222, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-pointer-ring {
+    animation: none;
+    box-shadow: 0 0 0 5px var(--accent-ring);
+  }
+}
+
 /* ---- Right column: dev tools, then the inspector (ship, unit, yard panels) ---- */
 .hud-right {
   position: fixed;

@@ -33,6 +33,8 @@ const GRID_COLOR = DESIGN.grid;
 const GRID_MAX_OPACITY = [0.12, 0.2, 0.3]; // per GRID_STEPS_M: coarser grids are darker
 const PAN_SPEED = 0.8; // keyboard pan, in screen heights per real second
 const SCALE_BAR_MAX_PX = 120;
+const GLIDE_S = 0.8; // glideToBox: real seconds to slide and zoom there
+const FIT_SHARE = 0.8; // glideToBox: the box fills this much of the free screen
 
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, -1], // [east, south]
@@ -59,6 +61,18 @@ export interface DesignView {
   getCenter(): Vec2;
   /** The zoom: meters per CSS pixel. */
   getMetersPerPixel(): number;
+  /**
+   * Slides and zooms smoothly until the box (ground meters) fills the
+   * screen left free by the pads (CSS pixels the HUD covers). Mouse or key
+   * input of the player stops it where it is.
+   */
+  glideToBox(
+    min: Vec2,
+    max: Vec2,
+    pads: { left: number; right: number; top: number; bottom: number },
+  ): void;
+  /** Slides smoothly to center this ground point, at the same zoom. */
+  glideTo(p: Vec2): void;
   update(dtSec: number): void; // call once per frame while active
   dispose(): void;
 }
@@ -108,6 +122,8 @@ export function createDesignView(
   const clicks = new ClickTracker();
   const zoom = new SmoothZoom();
   let zoomAnchor: { x: number; y: number } | null = null; // screen point to zoom toward
+  // A glide in progress (glideToBox): center and zoom from and to, real seconds gone.
+  let glide: { from: Vec2; to: Vec2; mppFrom: number; mppTo: number; t: number } | null = null;
   let lastDrag: { x: number; y: number } | null = null;
   let cursor: { x: number; y: number } | null = null; // over the canvas, for onMove
   let sentCursor = ''; // last ground point sent to onMove
@@ -126,6 +142,7 @@ export function createDesignView(
 
   const onPointerDown = (e: PointerEvent) => {
     if (!active || !e.isPrimary || (e.button !== 0 && e.button !== 1)) return;
+    glide = null;
     const p = local(e);
     clicks.down(e.pointerId, e.button, p.x, p.y);
     lastDrag = p;
@@ -156,6 +173,7 @@ export function createDesignView(
   const onWheel = (e: WheelEvent) => {
     if (!active) return;
     e.preventDefault();
+    glide = null;
     zoom.add(wheelToZoom(e.deltaY, e.deltaMode, e.ctrlKey));
     zoomAnchor = local(e);
   };
@@ -167,6 +185,7 @@ export function createDesignView(
   const onKeyDown = (e: KeyboardEvent) => {
     if (!active || e.ctrlKey || e.altKey || e.metaKey || isTyping(e.target)) return;
     held.add(e.code);
+    if (e.code in PAN_KEYS) glide = null;
   };
   const onKeyUp = (e: KeyboardEvent) => held.delete(e.code);
   const onBlur = () => {
@@ -205,6 +224,17 @@ export function createDesignView(
       center.z = a.z + (center.z - a.z) * f;
     }
     mpp = want;
+  };
+
+  const applyGlide = (dt: number) => {
+    if (!glide) return;
+    glide.t += dt;
+    const k = Math.min(1, glide.t / GLIDE_S);
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in and out
+    center.x = glide.from.x + (glide.to.x - glide.from.x) * e;
+    center.z = glide.from.z + (glide.to.z - glide.from.z) * e;
+    mpp = glide.mppFrom * Math.pow(glide.mppTo / glide.mppFrom, e); // even zoom steps
+    if (k >= 1) glide = null;
   };
 
   const applyKeys = (dt: number) => {
@@ -278,6 +308,7 @@ export function createDesignView(
     },
     exit() {
       active = false;
+      glide = null;
       held.clear();
       onPointerCancel();
       zoom.clear();
@@ -286,8 +317,29 @@ export function createDesignView(
     },
     getCenter: () => ({ x: center.x, z: center.z }),
     getMetersPerPixel: () => mpp,
+    glideToBox(min, max, pads) {
+      const { w, h } = size();
+      const freeW = Math.max(w - pads.left - pads.right, w * 0.3);
+      const freeH = Math.max(h - pads.top - pads.bottom, h * 0.3);
+      const want = THREE.MathUtils.clamp(
+        Math.max((max.x - min.x) / (freeW * FIT_SHARE), (max.z - min.z) / (freeH * FIT_SHARE)),
+        MIN_MPP,
+        MAX_MPP,
+      );
+      // The box's middle goes to the middle of the free screen.
+      const sx = pads.left + freeW / 2 - w / 2;
+      const sz = pads.top + freeH / 2 - h / 2;
+      const to = { x: (min.x + max.x) / 2 - sx * want, z: (min.z + max.z) / 2 - sz * want };
+      zoom.clear();
+      glide = { from: { x: center.x, z: center.z }, to, mppFrom: mpp, mppTo: want, t: 0 };
+    },
+    glideTo(p) {
+      zoom.clear();
+      glide = { from: { x: center.x, z: center.z }, to: { ...p }, mppFrom: mpp, mppTo: mpp, t: 0 };
+    },
     update(dt) {
       if (!active) return;
+      applyGlide(dt);
       applyKeys(dt);
       applyZoom(dt);
       keepInside();

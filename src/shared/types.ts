@@ -1753,3 +1753,51 @@ export interface GameMap {
   startView?: Vec2;
   attribution: string[];
 }
+
+// ---- Tutorial example terminal (src/data/tutorial.json, GDD 7.5.7.2) ----
+// The layout the tutorial's dashed example lines show in the design mode:
+// the clicks of each object, in meters [x, z]. Only the UI uses it (sent
+// in FullState.tutorialLayout); the sim never reads it.
+
+/** A compass direction a yard's first side or its width runs (x east, z south). */
+export type CompassDir = 'east' | 'west' | 'north' | 'south';
+
+/** One container yard: its first click, then which way its length and its width run. */
+export interface TutorialYard {
+  use: ContainerFlow; // which one this is meant to be (both are drawn as import)
+  start: MapPoint;
+  lengthDir: CompassDir;
+  widthDir: CompassDir;
+}
+
+/** One road stretch, clicked point after point (each two points one road). */
+export interface TutorialRoad {
+  id: string; // A, B, C, D: the tutorial names each stretch
+  oneWay: boolean;
+  points: MapPoint[];
+}
+
+/** The example terminal of one map. */
+export interface TutorialMapLayout {
+  quay: [MapPoint, MapPoint, MapPoint]; // three clicks; the sea is on the third click's side
+  yards: TutorialYard[];
+  gate: { center: MapPoint; angleDeg: number };
+  roads: TutorialRoad[];
+  pool: [MapPoint, MapPoint, MapPoint];
+}
+
+/** src/data/tutorial.json. */
+export interface TutorialData {
+  version: number;
+  yardSlots: number; // each example yard's slots (its size comes from shared/yard.ts yardShapeSize)
+  yardRows: number;
+  roadWidthM: number;
+  maps: Record<string, TutorialMapLayout>;
+}
+
+/** The example terminal of the map being played (FullState.tutorialLayout). */
+export interface TutorialLayout extends TutorialMapLayout {
+  yardSlots: number;
+  yardRows: number;
+  roadWidthM: number;
+}

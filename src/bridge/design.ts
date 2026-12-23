@@ -10,7 +10,7 @@
 //   ui/ decides what it means (place an object, select one).
 import type { PlanItem } from '../shared/plan';
 import type { Junction } from '../shared/roadGraph';
-import type { Vec2 } from '../shared/types';
+import type { StructureShape, Vec2 } from '../shared/types';
 
 type Listener<T> = (value: T) => void;
 
@@ -44,6 +44,17 @@ export const onDesignMode = mode.on;
 // ---- Plan preview (ui -> render) ----
 
 /**
+ * The tutorial's example for the active build step (GDD 7.5.12,
+ * ui/tutorialLayout.ts): shapes still to draw (dashed, accent fill),
+ * numbered click points (the next one pulses), one-way road arrows.
+ */
+export interface ExampleView {
+  shapes: readonly StructureShape[];
+  points: readonly { at: Vec2; n: number; next: boolean }[];
+  arrows: readonly (readonly [Vec2, Vec2])[];
+}
+
+/**
  * What render/ draws over the design view. A resize is sent as a build
  * item of the new shape (same key); the structure it changes is listed in
  * resizedIds, so the structures layer hides it in the design view.
@@ -65,6 +76,8 @@ export interface PlanPreview {
   pathWarnings: readonly Vec2[];
   /** Planned yard blocks (by item key): the way their trucks drive, after the plan (yardLane). */
   yardDirs: readonly (readonly [number, 1 | -1])[];
+  /** The tutorial's example (null: none). */
+  example: ExampleView | null;
 }
 
 const EMPTY_PREVIEW: PlanPreview = {
@@ -81,6 +94,7 @@ const EMPTY_PREVIEW: PlanPreview = {
   junctions: [],
   pathWarnings: [],
   yardDirs: [],
+  example: null,
 };
 
 const preview = watchable<PlanPreview>(EMPTY_PREVIEW);

@@ -36,6 +36,7 @@ export type IconName =
   | 'download'
   | 'upload'
   | 'flag'
+  | 'target'
   | 'chevronDown'
   | 'chevronUp'
   | 'chevronLeft'
@@ -95,6 +96,11 @@ const PATHS: Record<IconName, string[]> = {
   download: ['M12 4v11', 'M7 10l5 5 5-5', 'M4 19h16'],
   upload: ['M12 15V4', 'M7 9l5-5 5 5', 'M4 19h16'],
   flag: ['M5 21V4', 'M5 4h12l-2.5 4 2.5 4H5'],
+  target: [
+    'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18',
+    'M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+    'M12 11.5v1',
+  ],
   chevronDown: ['M6 9l6 6 6-6'],
   chevronUp: ['M6 15l6-6 6 6'],
   chevronLeft: ['M15 6l-6 6 6 6'],
