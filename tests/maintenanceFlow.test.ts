@@ -107,5 +107,5 @@ describe('maintenance at the terminal', () => {
     }
     expect(saveWorld(loaded, 'x')).toBe(saveWorld(w, 'x'));
     expect(loaded.units.find((u) => u.id === hmc.id)!.state).not.toBe('inService');
-  });
+  }, 30_000); // about 4 s alone: more room when all the test files run at once
 });

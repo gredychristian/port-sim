@@ -5,10 +5,20 @@ import rules from '../../data/rules.json';
 import { applyPlan } from '../build';
 import { alongOf, halfLengthM } from '../rail';
 import { stepWorld } from '../clock';
-import { YARD, addUnit, runUntil, terminal } from '../testing/terminal';
+import { loadWorld, saveWorld } from '../save/serialize';
+import {
+  YARD,
+  addUnit,
+  exportTerminal,
+  fetchShip,
+  incomingShip,
+  runUntil,
+  terminal,
+} from '../testing/terminal';
+import { yardPath } from '../yardTraffic';
 import { workSpot } from '../yardWork';
 import type { World } from '../world';
-import { laneSpot, stackIn, topTier } from './yard';
+import { laneSpot, stackIn, topTier, yardShapeOf } from './yard';
 
 /** A container standing in the yard. */
 function put(
@@ -191,6 +201,89 @@ describe('two yard machines too close (sim/rail.ts)', () => {
     });
     expect(job.stage).toBe('out');
     expect(closest).toBeGreaterThanOrEqual(rules.jobs.unitGapM - 1e-6);
+  });
+});
+
+describe('a load no yard machine can dig out (GDD 4.3)', () => {
+  it('goes back to the queue, so the truck behind it in the one-way lane is not held up', () => {
+    const { w, exportYardId: blockId, exportStacker } = exportTerminal(2);
+    const shape = yardShapeOf(w, blockId)!;
+    const block = w.yardBlocks.find((b) => b.id === blockId)!;
+    const dir = yardPath(w, shape).dir;
+    // The 20 ft bays from the lane's entry end to its exit end.
+    const along = (bay: number) => alongOf(shape, yardSlotCenter(block, bay, 0, 20));
+    const bays = [...Array(block.bays).keys()]
+      .filter((bay) => isYardPlacementValid(block, bay, 0, 20))
+      .sort((a, b) => dir * (along(a) - along(b)));
+    const entryBay = bays[0]!;
+    const exitBay = bays[bays.length - 1]!;
+    // Two reach stackers, one at each end: neither has room to make way for the other.
+    const other = addUnit(w, 'reach-stacker-45', shape.center, { at: 'yard', blockId });
+    for (const [u, bay] of [
+      [exportStacker, exitBay],
+      [other, entryBay],
+    ] as const) {
+      u.pos = workSpot(w, u, blockId, along(bay))!;
+      u.heading = shape.rotation;
+    }
+    // Every 20 ft stack full. T at the exit end under one more; U on top at the entry end.
+    const top = topTier(w, blockId);
+    const at = new Map<string, Container>();
+    for (const bay of bays) {
+      for (let row = 0; row < block.rows; row++) {
+        if (!isYardPlacementValid(block, bay, row, 20)) break;
+        for (let tier = 1; tier <= top; tier++) {
+          const c = put(w, blockId, 20, bay, row, tier);
+          c.flow = 'export';
+          at.set(`${bay}:${row}:${tier}`, c);
+        }
+      }
+    }
+    expect(stackIn(w, blockId, 20)).toBeNull();
+    const t = at.get(`${exitBay}:0:${top - 1}`)!;
+    const u = at.get(`${entryBay}:0:${top}`)!;
+    const ship = incomingShip(w, 0);
+    const load = (c: Container): Job => {
+      const job: Job = { id: w.nextId++, kind: 'load', containerId: c.id, stage: 'waiting' };
+      job.shipId = ship.id;
+      w.jobs.push(job);
+      return job;
+    };
+    const tJob = load(t);
+    fetchShip(w, ship);
+    // T's truck drives in deep, to the exit end; U's truck comes after it.
+    runUntil(
+      w,
+      () => tJob.truckId !== undefined && w.yardTrips.get(tJob.truckId)?.entered === true,
+    );
+    const firstTruck = tJob.truckId!;
+    load(u);
+    let gaveBack = false;
+    let saved = false;
+    runUntil(
+      w,
+      () => {
+        if (tJob.stage === 'waiting' && !gaveBack) {
+          gaveBack = true;
+          // Given back: no crane, no place on board, off its truck.
+          expect(tJob.craneId).toBeUndefined();
+          expect(tJob.toShip).toBeUndefined();
+          expect(tJob.truckId).toBeUndefined();
+          expect(w.units.find((x) => x.id === firstTruck)!.truckJobs).toBeUndefined();
+        }
+        if (gaveBack && !saved) {
+          saved = true;
+          const json = saveWorld(w, '2027-01-01T00:00:00.000Z');
+          expect(saveWorld(loadWorld(json), '2027-01-01T00:00:00.000Z')).toBe(json);
+        }
+        return u.loc.at === 'ship';
+      },
+      50_000,
+    );
+    expect(gaveBack).toBe(true);
+    expect(u.loc).toMatchObject({ at: 'ship', shipId: ship.id });
+    // T still waits in its stack: it is fetched again later.
+    expect(t.loc).toMatchObject({ at: 'yard', blockId });
   });
 });
 

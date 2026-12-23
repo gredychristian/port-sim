@@ -50,6 +50,11 @@
 // When a rehandle finds no stack with room (the block is full), the
 // machine lets go of the job (letGo) and does other work first, such as
 // containers that can leave right away; the job waits until room comes.
+// A load in a new yard that cannot be dug out at all now (digStuck: every
+// machine of the block idle, none with a stack it may take the one on top
+// to) goes back to the load queue (giveBackLoad, GDD 4.3): its truck goes
+// on with what it has, so the trucks behind it in the one-way lane are not
+// held up for good. The container is fetched again later.
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
 import {
@@ -580,6 +585,48 @@ function digBlocked(w: World, job: Job, c: Container, memo: Map<string, boolean>
   return blocked;
 }
 
+/**
+ * True for a load whose truck stands in a new yard's one-way lane and that
+ * no machine can dig out now: a container stands on top of its own, every
+ * machine of the block is idle and may work (none busy, broken, or being
+ * serviced: those may still free the way or come back), and none has a
+ * stack it may take the one on top to (the block is full, or the only room
+ * lies past another machine with no room to make way). Waiting would hold
+ * up every truck behind it for good (GDD 4.3).
+ */
+function digStuck(w: World, job: Job, c: Container): boolean {
+  if (job.kind !== 'load' || !job.truckParked || job.yardUnitId !== undefined) return false;
+  if (job.rehandleTo || c.loc.at !== 'yard') return false;
+  const shape = yardShapeOf(w, c.loc.blockId);
+  if (!shape || isLegacyYard(shape)) return false;
+  const here: YardStack = { blockId: c.loc.blockId, bay: c.loc.bay, row: c.loc.row };
+  const top = topOf(w, here);
+  if (!top || top === c) return false;
+  const machines = machinesIn(w, here.blockId);
+  if (machines.length === 0) return false;
+  if (machines.some((u) => !machineIdle(w, u) || !takesWork(u))) return false;
+  return machines.every(
+    (u) => stackIn(w, here.blockId, top.size, here, bayAllowed(w, u, job, here.blockId)) === null,
+  );
+}
+
+/**
+ * Gives a load that cannot be dug out back to the load queue (stage
+ * waiting): no crane, no place on board, off its truck, which goes on with
+ * the rest of its load, or, empty, drives out of the lane.
+ */
+function giveBackLoad(w: World, job: Job): void {
+  releaseTruck(
+    w.units.find((u) => u.id === job.truckId),
+    job,
+  );
+  delete job.craneId;
+  delete job.toShip;
+  delete job.yardUnitId;
+  delete job.rehandleTo;
+  job.stage = 'waiting';
+}
+
 /** A machine lets go of a job it cannot go on with now (nothing in its hands): another may come first. */
 function letGo(job: Job, u: Unit): void {
   delete job.yardUnitId;
@@ -898,6 +945,11 @@ export function yard(w: World, dt: number): void {
     const stack = jobStack(w, job); // null while the machine holds a container being taken out
     let u = job.yardUnitId !== undefined ? w.units.find((x) => x.id === job.yardUnitId) : undefined;
     if (!u) {
+      // One no machine can dig out while its truck holds up the lane: back to the queue.
+      if (digStuck(w, job, c)) {
+        giveBackLoad(w, job);
+        continue;
+      }
       // Not one that cannot go on now (no room to dig it out): the others first.
       if (digBlocked(w, job, c, blocked)) continue;
       u = stack ? freeMachine(w, job, stack, c.size) : undefined;
