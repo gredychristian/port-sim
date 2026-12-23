@@ -54,7 +54,11 @@ const yard: YardBlockShape = testYard({
   z: -1005 - yardShapeSize(15, 6, rules.yard).widthM / 2,
 });
 
-/** The yard's one-way loop off the access road: in west, along its far side, out east (GDD 4.3.3). */
+/**
+ * The yard's one-way loop off the access road: across its west end (in),
+ * past its far side, across its east end (out): a yard is served at its
+ * short sides (GDD 4.3.3).
+ */
 const oneWay = (ax: number, az: number, bx: number, bz: number): RoadShape => ({
   type: 'road',
   center: { x: (ax + bx) / 2, z: (az + bz) / 2 },
@@ -65,10 +69,13 @@ const oneWay = (ax: number, az: number, bx: number, bz: number): RoadShape => ({
 });
 /** The far side of the yard's one-way loop: a 10 m road touching it. */
 const FAR_Z = yard.center.z - yard.widthM / 2 - 5;
+/** The roads across its ends: 10 m wide, their edges on its short sides. */
+const WEST_X = yard.center.x - yard.lengthM / 2 - 5;
+const EAST_X = yard.center.x + yard.lengthM / 2 + 5;
 const loop: RoadShape[] = [
-  oneWay(210, -1000, 210, FAR_Z),
-  oneWay(210, FAR_Z, 450, FAR_Z),
-  oneWay(450, FAR_Z, 450, -1000),
+  oneWay(WEST_X, -1000, WEST_X, FAR_Z),
+  oneWay(WEST_X, FAR_Z, EAST_X, FAR_Z),
+  oneWay(EAST_X, FAR_Z, EAST_X, -1000),
 ];
 
 function world(): World {
@@ -132,21 +139,21 @@ describe('road graph in the world', () => {
 
   it('a yard block with a one-way road in and another out: units come by one, leave by the other', () => {
     const w = world();
-    const north = yard.center.z - yard.widthM / 2 - 5; // a road along the block's far side
-    const spurIn = oneWay(210, -1000, 210, north);
-    const inRoad = oneWay(210, north, 330, north); // ends at the block
-    const outRoad = oneWay(330, north, 450, north); // starts there
-    const spurOut = oneWay(450, north, 450, -1000);
-    // The two halves only touch end to end: make them two roads with their own nodes.
-    applyPlan(w, { items: build(gate, access, yard, spurIn, inRoad, outRoad, spurOut) });
+    // In across the west end, out across the east end: two roads, joined past the far side.
+    const spurIn = oneWay(WEST_X, -1000, WEST_X, FAR_Z);
+    const along = oneWay(WEST_X, FAR_Z, EAST_X, FAR_Z);
+    const spurOut = oneWay(EAST_X, FAR_Z, EAST_X, -1000);
+    applyPlan(w, { items: build(gate, access, yard, spurIn, along, spurOut) });
     expect(w.pathWarnings).toEqual([]);
     const s = serviceNodes(w.roadGraph, yard, rules.road.joinToleranceM);
     expect(s.arrive).not.toBeNull();
     expect(s.leave).not.toBeNull();
+    expect(w.roadGraph.nodes[s.arrive!]!.pos.x).toBeCloseTo(WEST_X, 6);
     // A unit standing in the block sets off from the exit, never back onto the two-way access road.
     expect(startNode(w, yard.center)).toBe(s.leave);
     const at = w.roadGraph.nodes[s.leave!]!.pos;
-    expect(at.z).toBeCloseTo(north, 6);
+    expect(at.x).toBeCloseTo(EAST_X, 6);
+    expect(at.z).toBeCloseTo(yard.center.z, 6);
   });
 
   it('rebuilds the graph only when road pieces change', () => {

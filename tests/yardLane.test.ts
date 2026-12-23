@@ -46,6 +46,9 @@ function trucksAt(w: World): { id: number; pos: Vec2 }[] {
   return [...units, ...owners];
 }
 
+/** Trucks seen in a yard's end buffers, over the rows' width (where they turn in and out). */
+let inBuffer = 0;
+
 /** Checks one step: no overlap in a lane, nobody over the rows. Returns the trips per block. */
 function look(w: World, blocks: Map<number, YardBlockShape>): Map<number, number> {
   const per = new Map<number, number>();
@@ -63,15 +66,20 @@ function look(w: World, blocks: Map<number, YardBlockShape>): Map<number, number
         );
       }
     }
-    // Never across the rows: a truck beside the rows stays on the lane side.
+    // Never across the rows: a truck beside the rows stays on the lane side. In the empty
+    // buffers at the ends (GDD 4.3.3) it may cross their width: it turns in and out there.
     const block = w.yardBlocks.find((b) => b.id === blockId)!;
     const r = rowsAcross(shape, block);
+    const rowsHalf = shape.lengthM / 2 - rules.yard.endBufferM;
     for (const t of trucksAt(w)) {
-      if (Math.abs(alongOf(shape, t.pos) - alongOf(shape, shape.center)) > shape.lengthM / 2) {
-        continue;
-      }
+      const a = Math.abs(alongOf(shape, t.pos) - alongOf(shape, shape.center));
       const c = acrossOf(shape, t.pos);
       const overRows = c + HALF_WIDTH_M > r.start + 1e-6 && c - HALF_WIDTH_M < r.end - 1e-6;
+      if (a > shape.lengthM / 2) continue;
+      if (a > rowsHalf) {
+        if (overRows) inBuffer++;
+        continue;
+      }
       expect(overRows, `truck ${t.id} over the rows of block ${blockId}`).toBe(false);
     }
   }
@@ -120,6 +128,7 @@ describe('the truck lane of a new container yard', () => {
     expect(saved).toBe(true);
     expect(most).toBeGreaterThanOrEqual(3);
     expect(pairs).toBeGreaterThan(0); // two 20 ft on one truck
+    expect(inBuffer).toBeGreaterThan(0); // in from the roads across the ends, through the buffers
     // All imports went to the import yard (or on out); all exports went on board.
     for (const c of imports) {
       const now = w.containers.get(c.id);

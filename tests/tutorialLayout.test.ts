@@ -8,9 +8,10 @@
 // It checks what the tutorial promises the player: the plan is accepted
 // with no path or sea warning, the HMC and both RTGs are put down on the
 // quay by the carrier, an RTG fits each container yard (its rows are the
-// RTG's span), the trucks drive through each yard's truck lane the way the
-// one-way road B runs between the yards, and the first contract ends with
-// the ship served (not missed).
+// RTG's span), the trucks drive through each yard's truck lane from its
+// start (the short side nearest the quay, where road B comes past it) to
+// its far end (GDD 4.3.3), and the first contract ends with the ship
+// served (not missed).
 import { describe, expect, it } from 'vitest';
 import type { Command, CommandResult } from '../src/shared/protocol';
 import type { PlanItem } from '../src/shared/plan';
@@ -89,17 +90,23 @@ function play(mapId: string): void {
   }
   send(w, { type: 'setYardUse', blockId: yardIds[1]!, use: 'export' });
 
-  // The way road B runs between the yards (its first piece).
-  const [b0, b1] = layout.roads.find((r) => r.id === 'B')!.points;
-  const bLen = Math.hypot(b1![0] - b0![0], b1![1] - b0![1]);
-  const roadB = { x: (b1![0] - b0![0]) / bLen, z: (b1![1] - b0![1]) / bLen };
+  // In at each yard's start (its first click, near the quay), out at its far end.
+  const compass: Record<string, Vec2> = {
+    east: { x: 1, z: 0 },
+    west: { x: -1, z: 0 },
+    south: { x: 0, z: 1 },
+    north: { x: 0, z: -1 },
+  };
   const paths = new Map<number, ReturnType<typeof yardPath>>();
-  for (const id of yardIds) {
+  const lengthOf = new Map<number, Vec2>(); // the way the trucks drive in each yard's lane
+  for (const [i, id] of yardIds.entries()) {
     const y = w.structures.find((x) => x.id === id) as Extract<Structure, { type: 'yardBlock' }>;
     const path = yardPath(w, y);
     paths.set(id, path);
     const d = angleToDir(y.rotation);
-    expect(d.x * path.dir * roadB.x + d.z * path.dir * roadB.z).toBeGreaterThan(0.99);
+    const length = compass[layout.yards[i]!.lengthDir]!;
+    lengthOf.set(id, length);
+    expect(d.x * path.dir * length.x + d.z * path.dir * length.z).toBeGreaterThan(0.99);
   }
 
   // 2. The tutorial's equipment.
@@ -166,7 +173,8 @@ function play(mapId: string): void {
         if (prev && trip.s > prev.s + 0.5) {
           const dx = now.at.x - prev.at.x;
           const dz = now.at.z - prev.at.z;
-          if (dx * roadB.x + dz * roadB.z <= 0) wrongWay++;
+          const way = lengthOf.get(trip.blockId)!;
+          if (dx * way.x + dz * way.z <= 0) wrongWay++;
           const list = seen.get(trip.blockId) ?? [];
           list.push(now);
           seen.set(trip.blockId, list);
@@ -185,7 +193,7 @@ function play(mapId: string): void {
 
 describe('the tutorial example terminal in the sim', () => {
   for (const mapId of Object.keys(tutorial.maps)) {
-    it(`${mapId}: accepted, equipment landed and posted, trucks along road B, first ship served`, () => {
+    it(`${mapId}: accepted, equipment landed and posted, trucks in at the quay end, first ship served`, () => {
       play(mapId);
     }, 180_000);
   }

@@ -102,7 +102,7 @@ function layout({ M, t, n, city }: Site): StructureShape[] {
   const loop = (b: YardBlockShape) => {
     const d = angleToDir(b.rotation);
     const across = (M.x - b.center.x) * d.z - (M.z - b.center.z) * d.x;
-    return oneWayLoop(b, across, 15);
+    return oneWayLoop(b, across);
   };
   return [
     { type: 'quay', center: at(M, n, -20), rotation: angle(t), lengthM: 300, widthM: 60 },

@@ -157,9 +157,12 @@ export function yardRowsFor(
   return Math.max(rules.minRows, Math.min(rules.maxRows, rows));
 }
 
-/** A container yard's length for a wanted length: whole slots (yardSlotsFor). */
-export function snapYardLength(rawM: number): number {
-  return yardLengthM(yardSlotsFor(rawM));
+/**
+ * A container yard's length for a wanted length: whole slots (yardSlotsFor)
+ * and the empty buffer at both ends (GDD 4.3.3).
+ */
+export function snapYardLength(rawM: number, rules: Pick<YardRules, 'endBufferM'>): number {
+  return yardLengthM(yardSlotsFor(rawM - 2 * rules.endBufferM), rules);
 }
 
 /** A container yard's width for a wanted width: whole rows and the truck lane (yardRowsFor). */

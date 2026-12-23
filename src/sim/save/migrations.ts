@@ -215,7 +215,24 @@ export const migrations: Record<number, Migration> = {
   // Every yard of an older save keeps its old layout (the 15 m drive lane)
   // until it is demolished, so no container moves: legacyLane.
   30: (s) => ({ ...legacyYards(s), version: 31 }),
+  // A yard sized in slots and rows from before the end buffers (GDD 4.3.3) keeps its size,
+  // so no container moves and it overlaps nothing: noEndBuffer.
+  31: (s) => ({ ...unbufferedYards(s), version: 32 }),
 };
+
+/** Version 31 -> 32: every yard sized in slots and rows has no end buffers (noEndBuffer). */
+function unbufferedYards(s: RawSave): RawSave {
+  const structures = rawList(s.structures);
+  if (!structures) return s;
+  return {
+    ...s,
+    structures: structures.map((x) =>
+      isRawObject(x) && x.type === 'yardBlock' && x.legacyLane !== true
+        ? { ...x, noEndBuffer: true }
+        : x,
+    ),
+  };
+}
 
 /** Version 30 -> 31: every yard block is an old yard (legacyLane). */
 function legacyYards(s: RawSave): RawSave {

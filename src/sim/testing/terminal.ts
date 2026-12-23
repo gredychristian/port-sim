@@ -70,34 +70,56 @@ export function oneWayRoad(ax: number, az: number, bx: number, bz: number): Road
 /**
  * The one-way loop that serves a yard block (any rotation) beside a road
  * whose middle line lies `roadAcrossM` from the block's middle, across it
- * (+ = to the left of its length direction): off that road endGapM past
- * one end of the block, along the block's far side (touching it), and back
- * onto the road past the other end.
+ * (+ = to the left of its length direction). Trucks come in at the block's
+ * start (-1 end) and go out at the other (GDD 4.3.3).
+ *
+ * Without reachM: off the road across the start (touching that short
+ * side), along the block's far side, and back across the other end onto
+ * the road. Trucks waiting to come in stand on the road beside the block.
+ *
+ * With reachM (at least lengthM / 2 + 15): off the road reachM past the
+ * start, to the far side, along it to the start, across that end toward
+ * the road; out across the other end (from the road toward the far side),
+ * along the far side, and back onto the road reachM past that end. Trucks
+ * waiting to come in stand on the loop, so a busy terminal does not lock
+ * the road where the trucks that come out join it.
  */
-export function oneWayLoop(block: YardBlockShape, roadAcrossM: number, endGapM = 40): RoadShape[] {
+export function oneWayLoop(
+  block: YardBlockShape,
+  roadAcrossM: number,
+  reachM?: number,
+): RoadShape[] {
   const d = angleToDir(block.rotation);
   const n = { x: d.z, z: -d.x }; // across, to the left of d seen from above
   const far = -Math.sign(roadAcrossM) * (block.widthM / 2 + 5); // a 10 m road along the far side
-  const half = block.lengthM / 2 + endGapM;
+  const half = block.lengthM / 2 + 5; // 10 m roads whose edges touch the block's ends
   const p = (along: number, across: number) => ({
     x: block.center.x + d.x * along + n.x * across,
     z: block.center.z + d.z * along + n.z * across,
   });
-  const a0 = p(-half, roadAcrossM);
-  const a1 = p(-half, far);
-  const b1 = p(half, far);
-  const b0 = p(half, roadAcrossM);
+  const leg = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+    oneWayRoad(a.x, a.z, b.x, b.z);
+  if (reachM === undefined) {
+    return [
+      leg(p(-half, roadAcrossM), p(-half, far)), // in, across the start
+      leg(p(-half, far), p(half, far)),
+      leg(p(half, far), p(half, roadAcrossM)), // out, across the end
+    ];
+  }
   return [
-    oneWayRoad(a0.x, a0.z, a1.x, a1.z),
-    oneWayRoad(a1.x, a1.z, b1.x, b1.z),
-    oneWayRoad(b1.x, b1.z, b0.x, b0.z),
+    leg(p(-reachM, roadAcrossM), p(-reachM, far)),
+    leg(p(-reachM, far), p(-half, far)),
+    leg(p(-half, far), p(-half, roadAcrossM)), // in, across the start
+    leg(p(half, roadAcrossM), p(half, far)), // out, across the end
+    leg(p(half, far), p(reachM, far)),
+    leg(p(reachM, far), p(reachM, roadAcrossM)),
   ];
 }
 
 /** The one-way loop of a yard block (rotation 0 or pi) beside the main road at z = mainZ (oneWayLoop). */
-export function yardLoop(block: YardBlockShape, mainZ: number, endGapM = 40): RoadShape[] {
+export function yardLoop(block: YardBlockShape, mainZ: number, reachM?: number): RoadShape[] {
   const n = { x: 0, z: -angleToDir(block.rotation).x };
-  return oneWayLoop(block, (mainZ - block.center.z) * n.z, endGapM);
+  return oneWayLoop(block, (mainZ - block.center.z) * n.z, reachM);
 }
 
 /** The main road's middle line (z). */

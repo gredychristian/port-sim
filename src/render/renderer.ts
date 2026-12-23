@@ -16,6 +16,7 @@ import {
   type PlanPreview,
 } from '../bridge/design';
 import { getSelectedId, onFocus, onSelection, setSelectedId } from '../bridge/selection';
+import { setSelectionScreen } from '../bridge/selectionMark';
 import { onFullState, onSnapshot } from '../bridge/simClient';
 import {
   getGuideTargets,
@@ -319,12 +320,33 @@ export function createRenderer(container: HTMLElement): Renderer {
     else controls.glideTo(at);
   });
 
-  // The tutorial pointer: where its targets are on screen, each frame, sent only when moved.
-  // No targets: nothing is computed (no cost while the tutorial is off).
+  // A point on the ground, `upM` above it, on screen (CSS pixels from the window's top left);
+  // off screen or behind the camera: toward it (the edge arrows).
   const guideV = new THREE.Vector3();
-  let guideSent = '';
   let canvasLeft = 0;
   let canvasTop = 0;
+  const toScreen = (cam: THREE.Camera, at: Vec2, upM: number) => {
+    const w = renderer.domElement.clientWidth;
+    const h = renderer.domElement.clientHeight;
+    const ground = Math.max(0, heightAt(at.x, at.z));
+    guideV.set(at.x, ground + upM, at.z).project(cam);
+    let nx = guideV.x;
+    let ny = guideV.y;
+    const behind = guideV.z > 1;
+    if (behind) {
+      nx = -nx; // behind the camera: the way to turn is mirrored
+      ny = -ny;
+    }
+    return {
+      x: canvasLeft + ((nx + 1) / 2) * w,
+      y: canvasTop + ((1 - ny) / 2) * h,
+      onScreen: !behind && Math.abs(nx) <= 1 && Math.abs(ny) <= 1,
+    };
+  };
+
+  // The tutorial pointer: where its targets are on screen, each frame, sent only when moved.
+  // No targets: nothing is computed (no cost while the tutorial is off).
+  let guideSent = '';
   const projectGuide = (cam: THREE.Camera) => {
     const targets = getGuideTargets();
     if (targets.length === 0) {
@@ -334,34 +356,37 @@ export function createRenderer(container: HTMLElement): Renderer {
       }
       return;
     }
-    const w = renderer.domElement.clientWidth;
-    const h = renderer.domElement.clientHeight;
     const out: GuideScreenPoint[] = [];
     for (const t of targets) {
       const at = positionOfTarget(t);
       if (!at) continue;
-      const ground = Math.max(0, heightAt(at.x, at.z));
-      const y = ground + (t.kind === 'object' ? GUIDE_OBJECT_Y_M : GUIDE_GROUND_Y_M);
-      guideV.set(at.x, y, at.z).project(cam);
-      let nx = guideV.x;
-      let ny = guideV.y;
-      const behind = guideV.z > 1;
-      if (behind) {
-        nx = -nx; // behind the camera: the way to turn is mirrored
-        ny = -ny;
-      }
-      const onScreen = !behind && Math.abs(nx) <= 1 && Math.abs(ny) <= 1;
-      out.push({
-        x: canvasLeft + ((nx + 1) / 2) * w,
-        y: canvasTop + ((1 - ny) / 2) * h,
-        onScreen,
-        label: t.label ?? null,
-      });
+      const up = t.kind === 'object' ? GUIDE_OBJECT_Y_M : GUIDE_GROUND_Y_M;
+      out.push({ ...toScreen(cam, at, up), label: t.label ?? null });
     }
     const key = out.map((p) => `${Math.round(p.x)},${Math.round(p.y)},${p.onScreen}`).join(';');
     if (key === guideSent) return;
     guideSent = key || 'none';
     setGuideScreen(out);
+  };
+
+  // The mark over the selected object (bridge/selectionMark.ts, GDD 7.3.11): where it is on
+  // screen, each frame, sent only when moved. Nothing selected: nothing is computed.
+  let markSent = '';
+  const projectSelection = (cam: THREE.Camera) => {
+    const id = getSelectedId();
+    const at = id === null ? null : positionOfObject(id);
+    if (!at) {
+      if (markSent !== '') {
+        markSent = '';
+        setSelectionScreen(null);
+      }
+      return;
+    }
+    const p = toScreen(cam, at, GUIDE_OBJECT_Y_M);
+    const key = `${id}:${Math.round(p.x)},${Math.round(p.y)},${p.onScreen}`;
+    if (key === markSent) return;
+    markSent = key;
+    setSelectionScreen(p);
   };
 
   // A new world (GDD 7.2.4): a new game starts at its map's start view by
@@ -428,6 +453,7 @@ export function createRenderer(container: HTMLElement): Renderer {
     }
     renderer.render(scene, designOn ? design.camera : camera);
     projectGuide(designOn ? design.camera : camera);
+    projectSelection(designOn ? design.camera : camera);
     fps?.frame(now);
     frameId = requestAnimationFrame(frame);
   };

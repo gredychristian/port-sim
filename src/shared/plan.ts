@@ -18,10 +18,11 @@
 // - quay: touches land, or a trestle; its front (shared/berth.ts) faces
 //   water. A plan may not leave a quay cut off from land;
 // - yard block: wholly on land, sized in whole slots (at least one) and
-//   rules.json yard.minRows..maxRows rows plus the truck lane
-//   (shared/yard.ts yardSizeProblem). Its use (import or export) can be
-//   changed later by a setYardUse item, for free. An old yard
-//   (legacyLane) stays as it is: it cannot be built new nor resized;
+//   rules.json yard.minRows..maxRows rows plus the truck lane, with the
+//   empty buffer at both ends (shared/yard.ts yardSizeProblem). Its use
+//   (import or export) can be changed later by a setYardUse item, for
+//   free. An old yard (legacyLane) or one without end buffers
+//   (noEndBuffer) stays as it is: it cannot be built new nor resized;
 // - road: wholly on land, width within rules road.minWidthM..maxWidthM,
 //   at least road.minLengthM long along its center line (only new roads:
 //   shorter ones from older saves stay, and vehicles drive them too).
@@ -116,6 +117,10 @@ export interface PlanContext {
 /** Why an old yard (YardBlockShape.legacyLane) cannot be resized. */
 export const LEGACY_YARD_RESIZE =
   'Container yard lama (jalur alat 15 m) tidak bisa diubah ukurannya. Bongkar lalu bangun ulang.';
+
+/** Why a yard without the end buffers (YardBlockShape.noEndBuffer) cannot be resized. */
+export const NO_BUFFER_YARD_RESIZE =
+  'Container yard tanpa zona buffer tidak bisa diubah ukurannya. Bongkar lalu bangun ulang.';
 
 /** A quay and a trestle closer than this count as joined. */
 export const JOIN_TOLERANCE_M = 0.5;
@@ -343,6 +348,7 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
     else if (Math.abs(item.rect.rotation - target.rotation) > 1e-9)
       reason = 'Mengubah ukuran tidak boleh memutar bangunan.';
     else if (target.type === 'yardBlock' && isLegacyYard(target)) reason = LEGACY_YARD_RESIZE;
+    else if (target.type === 'yardBlock' && target.noEndBuffer) reason = NO_BUFFER_YARD_RESIZE;
     if (reason) {
       issues.push({ key: item.key, reason });
     } else {
@@ -482,7 +488,7 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       return null;
     case 'yardBlock': {
       if (!YARD_USES.includes(shape.use)) return 'Peruntukan container yard tidak dikenal.';
-      if (shape.legacyLane !== undefined)
+      if (shape.legacyLane !== undefined || shape.noEndBuffer !== undefined)
         return 'Rencana rusak: container yard baru tidak boleh bertata letak lama.';
       const size = yardSizeProblem(shape, ctx.rules.yard);
       if (size) return size;

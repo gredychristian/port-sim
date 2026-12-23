@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react';
 import { getGuideScreen, onGuideScreen, type GuideScreenPoint } from '../../bridge/tutorialGuide';
 import { useGameStore } from '../store';
 import { useTutorialGuide } from '../tutorialGuide';
+import { edgeSpot, nearestOnRect } from '../screenMarks';
 import { useTutorialInput } from './TutorialCard';
 
 const EDGE_PX = 28; // an arrow for a target off screen stands this far in from the edge
@@ -37,25 +38,6 @@ function newMark(layer: HTMLDivElement, svg: SVGSVGElement): Mark {
   layer.append(mark, edge);
   svg.append(line);
   return { mark, label, edge, line };
-}
-
-/** The point of a rectangle nearest to (x, y); null when (x, y) is inside it. */
-function nearestOnRect(r: DOMRect, x: number, y: number): { x: number; y: number } | null {
-  if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return null;
-  return { x: Math.min(Math.max(x, r.left), r.right), y: Math.min(Math.max(y, r.top), r.bottom) };
-}
-
-/** Where the edge arrow of a target off screen goes: from the screen middle toward it. */
-function edgeSpot(p: GuideScreenPoint, w: number, h: number) {
-  const cx = w / 2;
-  const cy = h / 2;
-  const dx = p.x - cx;
-  const dy = p.y - cy;
-  const k = Math.min(
-    dx === 0 ? Infinity : (cx - EDGE_PX) / Math.abs(dx),
-    dy === 0 ? Infinity : (cy - EDGE_PX) / Math.abs(dy),
-  );
-  return { x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) };
 }
 
 export function TutorialPointer() {
@@ -98,7 +80,7 @@ export function TutorialPointer() {
             m.line.style.display = '';
           }
         } else {
-          const e = edgeSpot(p, w, h);
+          const e = edgeSpot(p, w, h, EDGE_PX);
           m.edge.style.transform = `translate(${e.x}px, ${e.y}px) rotate(${e.angle}rad)`;
           m.edge.title = p.label ?? '';
         }

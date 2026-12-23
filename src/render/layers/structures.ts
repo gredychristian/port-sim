@@ -795,6 +795,7 @@ export interface YardMaterials {
   lane: THREE.Material;
   plus: THREE.Material;
   wheelTrack: THREE.Material;
+  buffer: THREE.Material;
   arrow: THREE.Material;
   letter: THREE.Material;
 }
@@ -814,6 +815,7 @@ export function createYardMaterials(opts: { seeThrough?: boolean } = {}): YardMa
     lane: flat(YARD_LANE_COLOR),
     plus: flat(YARD_MARK.plus),
     wheelTrack: flat(YARD_MARK.wheelTrack),
+    buffer: flat(YARD_MARK.buffer),
     arrow: flat(YARD_MARK.arrow),
     letter: flat(YARD_MARK.letter),
   };
@@ -840,7 +842,7 @@ export function showYardUse(parts: YardParts, use: ContainerFlow): void {
 /**
  * The marks of a yard block (models/yardMarkings.ts) lying flat just above
  * height y: its truck lane (an old yard: its drive lane), plus marks,
- * wheel tracks, arrows, and IMP or EXP. Without structure-models.json
+ * wheel tracks, end buffers, arrows, and IMP or EXP. Without structure-models.json
  * data (spec), only the lane.
  */
 export function yardParts(
@@ -882,6 +884,7 @@ export function yardParts(
     mesh(marks.laneLine, 0.04, mats.letter);
     mesh(marks.plus, 0.06, mats.plus);
     mesh(marks.wheelTrack, 0.06, mats.wheelTrack);
+    mesh(marks.buffer, 0.06, mats.buffer);
     mesh(marks.arrow, 0.06, mats.arrow);
   }
   const imp = mesh(marks?.imp ?? [], 0.06, mats.letter);

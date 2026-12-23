@@ -250,6 +250,7 @@ function toStructure(id: number, name: string, shape: StructureShape): Structure
         use: shape.use,
       };
       if (shape.legacyLane) yard.legacyLane = true;
+      if (shape.noEndBuffer) yard.noEndBuffer = true;
       return yard;
     }
     case 'road': {

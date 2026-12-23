@@ -282,8 +282,13 @@ describe('a load no yard machine can dig out (GDD 4.3)', () => {
     );
     expect(gaveBack).toBe(true);
     expect(u.loc).toMatchObject({ at: 'ship', shipId: ship.id });
-    // T still waits in its stack: it is fetched again later.
-    expect(t.loc).toMatchObject({ at: 'yard', blockId });
+    // T is fetched again later: still in its block, or already in a yard machine's hands.
+    if (t.loc.at === 'unit') {
+      const holder = w.units.find((x) => x.id === (t.loc as { unitId: number }).unitId)!;
+      expect(holder.post).toMatchObject({ at: 'yard', blockId });
+    } else {
+      expect(t.loc).toMatchObject({ at: 'yard', blockId });
+    }
   });
 });
 

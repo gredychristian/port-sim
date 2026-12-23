@@ -336,7 +336,9 @@ function toYardStop(
   spot: Vec2,
   drive: YardDrive,
 ): boolean {
-  if (!onYardPath(w, d, block)) {
+  // One on the road (its vehicle) goes by road, even standing at the yard's end
+  // (where the road touches its end buffer, GDD 4.3.3).
+  if (vehicles.has(d.id) || !onYardPath(w, d, block)) {
     if (!driveTo(w, vehicles, d, node, true)) return false;
     if (!yardEntryFree(w, block.id, d.id, drive.lengthM)) return false;
     const v = vehicles.get(d.id);

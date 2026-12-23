@@ -7,8 +7,10 @@
 // Each yard has one path (yardPath), worked out from the road graph
 // (shared/roadGraph.ts yardLane): from the road node where trucks come
 // (arrive) round the yard outside its rows if need be (aroundRows), onto
-// the truck line RUN_IN_M before the entry end, straight along the truck
-// lane the way of its arrows (dir), out RUN_IN_M past the other end, and
+// the truck line at the entry end (a yard with end buffers: at its edge,
+// the trucks turning in within the buffer, never over the rows; without:
+// RUN_IN_M before it), straight along the truck lane the way of its
+// arrows (dir), out at the other end (the same way), and
 // round to the road node where trucks leave (leave). So a truck never
 // crosses the container rows.
 //
@@ -30,7 +32,7 @@
 // stand (findTrips). No random numbers here.
 import { yardLane } from '../shared/roadGraph';
 import type { RulesData, Structure, Vec2, YardBlockShape } from '../shared/types';
-import { isLegacyYard, yardLayout } from '../shared/yard';
+import { hasEndBuffer, isLegacyYard, yardEndBufferM, yardLayout } from '../shared/yard';
 import { acrossOf, areaPoint, rowsAcross, truckAcross } from '../shared/yardMachines';
 import rulesJson from '../data/rules.json';
 import { alongOf } from './rail';
@@ -40,8 +42,22 @@ const rules: RulesData = rulesJson;
 
 export type YardShape = Structure & YardBlockShape;
 
-/** Meters of straight truck line before the entry end and after the exit end. */
+/** Meters of straight truck line before the entry end and after the exit end (no end buffers). */
 export const RUN_IN_M = 8;
+
+/**
+ * Half the straight truck line's length, from the yard's middle: to its
+ * edge with end buffers (the trucks turn in within the buffer, GDD
+ * 4.3.3), else RUN_IN_M past it.
+ */
+export function laneEndM(shape: YardShape): number {
+  return shape.lengthM / 2 + (hasEndBuffer(shape) ? 0 : RUN_IN_M);
+}
+
+/** Half the length of a yard's stacks, from its middle: up to the end buffers. */
+function rowsHalfM(shape: YardShape): number {
+  return shape.lengthM / 2 - yardEndBufferM(shape, rules.yard);
+}
 /** Meters the path keeps from the rows at the ends and on the far side (truck half width and more). */
 export const PATH_CLEAR_M = 2.5;
 /** Meters the path keeps from the first row on the truck lane side (the truck line is 2.2 m away). */
@@ -71,7 +87,7 @@ export interface YardPath {
   pts: Vec2[];
   cum: number[]; // cum[i]: meters from pts[0] to pts[i]
   total: number;
-  laneFrom: number; // s where the straight truck line starts (RUN_IN_M before the entry end)
+  laneFrom: number; // s where the straight truck line starts (laneEndM before the middle)
   laneTo: number; // s where it ends
   dir: 1 | -1; // along the yard's rotation (1) or against it
   arrive: number | null; // road nodes
@@ -94,8 +110,8 @@ function rowsBox(shape: YardShape): { a0: number; a1: number; c0: number; c1: nu
   const layout = yardLayout(shape, rules.yard);
   const rows = rowsAcross(shape, layout);
   return {
-    a0: -shape.lengthM / 2 - PATH_CLEAR_M,
-    a1: shape.lengthM / 2 + PATH_CLEAR_M,
+    a0: -rowsHalfM(shape) - PATH_CLEAR_M,
+    a1: rowsHalfM(shape) + PATH_CLEAR_M,
     c0: rows.start - NEAR_CLEAR_M,
     c1: shape.widthM / 2 + PATH_CLEAR_M,
   };
@@ -203,7 +219,7 @@ function buildPath(w: World, shape: YardShape): YardPath {
   const layout = yardLayout(shape, rules.yard);
   const line = truckAcross(shape, layout, rules.yard).line;
   const box = rowsBox(shape);
-  const end = shape.lengthM / 2 + RUN_IN_M;
+  const end = laneEndM(shape);
   const runIn: Local = { a: -lane.dir * end, c: line };
   const runOut: Local = { a: lane.dir * end, c: line };
   const pts: Local[] = [];
@@ -299,7 +315,7 @@ function nearestS(path: YardPath, p: Vec2): number {
 
 /** s on the truck line level with a point of the yard (its place along the yard). */
 function laneS(shape: YardShape, path: YardPath, p: Vec2): number {
-  const s = path.laneFrom + (alongOf(shape, p) * path.dir + shape.lengthM / 2 + RUN_IN_M);
+  const s = path.laneFrom + (alongOf(shape, p) * path.dir + laneEndM(shape));
   return Math.max(path.laneFrom, Math.min(path.laneTo, s));
 }
 
@@ -478,7 +494,7 @@ export function driveToYardStop(
     t.entered &&
     t.s - before < EPS &&
     t.stop - t.s <= EARLY_STOP_M &&
-    t.s >= path.laneFrom + RUN_IN_M - EPS &&
+    t.s >= path.laneFrom + laneEndM(shape) - rowsHalfM(shape) - EPS &&
     othersOn(w, shape.id, d.id).some(([, o]) => o.parked && o.s > t!.s);
   if (held) t.stop = t.s;
   if (t.entered && Math.abs(t.s - t.stop) < EPS) {

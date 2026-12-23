@@ -1228,6 +1228,13 @@ export interface SeaRules {
 /** How a drawn yard block is split into slots (GDD 4.3, rules.json yard). */
 export interface YardRules {
   /**
+   * An empty buffer this long (meters, one 40 ft container) at both ends
+   * (short sides) of a yard with buffers (YardBlockShape.noEndBuffer
+   * missing): never stacked on, where the trucks come in from the road and
+   * go out to it (GDD 4.3.3).
+   */
+  endBufferM: number;
+  /**
    * Old yards only (YardBlockShape.legacyLane): width of the drive lane
    * for trucks and yard equipment along one long side of a block.
    */
@@ -1659,6 +1666,13 @@ export interface YardBlockShape extends RectShape {
    * it is demolished. Missing: a yard sized in slots and rows (GDD 4.3.3).
    */
   legacyLane?: true;
+  /**
+   * true: a yard sized in slots and rows from a save before version 32,
+   * with no empty buffer at its ends (rules.json yard.endBufferM). Kept as
+   * it is until it is demolished: served by one-way roads touching any of
+   * its edges, and it cannot be resized (GDD 4.3.3).
+   */
+  noEndBuffer?: true;
 }
 
 /**

@@ -204,11 +204,15 @@ describe('path problems', () => {
     use: 'import',
   };
 
-  /** One-way loop serving a block beside the road at z = -1000: in west, along its far side, out east. */
+  /**
+   * One-way loop serving a block beside the road at z = -1000: across its
+   * west end (touching that short side), along past its far side, and back
+   * across its east end (GDD 4.3.3: a yard is served at its short sides).
+   */
   function loop(block: YardBlockShape): RoadShape[] {
     const far = block.center.z - block.widthM / 2 - 5;
-    const ax = block.center.x - block.lengthM / 2 - 20;
-    const bx = block.center.x + block.lengthM / 2 + 20;
+    const ax = block.center.x - block.lengthM / 2 - 5;
+    const bx = block.center.x + block.lengthM / 2 + 5;
     return [
       road(ax, -1000, ax, far, 10, true),
       road(ax, far, bx, far, 10, true),
@@ -231,15 +235,40 @@ describe('path problems', () => {
 
   it('a yard block needs a one-way road in and one out: a two-way road does not serve it', () => {
     expect(problems([gate, access, yard])).toEqual([[2, 'noYardIn']]);
-    // A one-way spur into the block's west end only: trucks get in, but not out.
+    // A one-way spur across the block's west end only: trucks get in, but not out.
     const north = yard.center.z - yard.widthM / 2; // its far edge
-    const spurIn = road(200, -1000, 200, north - 5, 10, true);
-    const along = road(200, north - 5, 330, north - 5, 10, true); // ends at the block
+    const west = yard.center.x - yard.lengthM / 2 - 5;
+    const east = yard.center.x + yard.lengthM / 2 + 5;
+    const spurIn = road(west, -1000, west, north - 5, 10, true);
+    const along = road(west, north - 5, east, north - 5, 10, true); // past its far side
     expect(problems([gate, access, yard, spurIn, along])).toEqual([[2, 'noYardOut']]);
-    // And a one-way road out from there back to the access road: fine.
-    const out = road(330, north - 5, 460, north - 5, 10, true);
-    const spurOut = road(460, north - 5, 460, -1000, 10, true);
-    expect(problems([gate, access, yard, spurIn, along, out, spurOut])).toEqual([]);
+    // And a one-way road out across the east end back to the access road: fine.
+    const spurOut = road(east, north - 5, east, -1000, 10, true);
+    expect(problems([gate, access, yard, spurIn, along, spurOut])).toEqual([]);
+  });
+
+  it('a yard with end buffers is served only at its short sides, not by a road along a long side', () => {
+    // One-way roads along its far side only (in from the west, out to the east), off its ends.
+    const north = yard.center.z - yard.widthM / 2;
+    const west = yard.center.x - yard.lengthM / 2 - 30;
+    const east = yard.center.x + yard.lengthM / 2 + 30;
+    const side = [
+      road(west, -1000, west, north - 5, 10, true),
+      road(west, north - 5, east, north - 5, 10, true),
+      road(east, north - 5, east, -1000, 10, true),
+    ];
+    expect(problems([gate, access, yard, ...side])).toEqual([[2, 'noYardIn']]);
+    // The same roads serve a yard without end buffers (an older save), and an old one.
+    expect(problems([gate, access, { ...yard, noEndBuffer: true as const }, ...side])).toEqual([]);
+    expect(problems([gate, access, { ...yard, legacyLane: true as const }, ...side])).toEqual([]);
+    // A long side road whose end runs past a corner does not touch the short side either.
+    const corner = road(yard.center.x, north - 5, yard.center.x + yard.lengthM / 2 + 5, north - 5);
+    const graph = buildRoadNetwork(
+      [gate, access, yard, { ...corner, oneWay: true }],
+      map,
+      ROAD_RULES,
+    );
+    expect(yardLane(graph, yard, TOL).arrive).toBeNull();
   });
 
   it('serviceNodes: a yard block comes in and goes out by its one-way roads, a gate both by its node', () => {
@@ -248,14 +277,14 @@ describe('path problems', () => {
     const s = serviceNodes(graph, yard, TOL);
     expect(s.arrive).not.toBeNull();
     expect(s.leave).not.toBeNull();
-    // A new yard (GDD 4.3.3): in at the node nearest one end, out at the node nearest the other.
+    // A new yard (GDD 4.3.3): in at the node nearest one end, out at the node nearest the other,
+    // on the roads across its ends.
     const p = graph.nodes[s.arrive!]!.pos;
     const q = graph.nodes[s.leave!]!.pos;
-    const far = yard.center.z - yard.widthM / 2 - 5; // on the loop, not the access road
-    expect(p.z).toBeCloseTo(far, 6);
-    expect(q.z).toBeCloseTo(far, 6);
-    expect(p.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
-    expect(q.x).toBeCloseTo(yard.center.x + yard.lengthM / 2, 6);
+    expect(p.z).toBeCloseTo(yard.center.z, 6);
+    expect(q.z).toBeCloseTo(yard.center.z, 6);
+    expect(p.x).toBeCloseTo(yard.center.x - yard.lengthM / 2 - 5, 6);
+    expect(q.x).toBeCloseTo(yard.center.x + yard.lengthM / 2 + 5, 6);
     // An old yard (legacyLane): in and out at the node nearest its middle.
     const old = { ...yard, legacyLane: true as const };
     const oldGraph = buildRoadNetwork([gate, access, old, ...loop(old)], map, ROAD_RULES);
@@ -267,23 +296,28 @@ describe('path problems', () => {
     expect(g.leave).toBe(g.arrive);
   });
 
-  it('yardLane: trucks drive in at the end nearest the entry road, the way that road runs', () => {
-    // The loop runs west to east along the far side: in at the west end, along the yard (dir 1).
+  it('yardLane: trucks drive in at the end nearest the entry road; on a tie, at its start', () => {
+    // Roads across both ends, as near: in at the start of its length (the west end, dir 1).
     const graph = buildRoadNetwork([gate, access, yard, ...loop(yard)], map, ROAD_RULES);
     expect(yardLane(graph, yard, TOL).dir).toBe(1);
-    // Turned round (rotation pi): the same roads, so trucks drive against its rotation.
+    // Turned round (rotation pi): its start is the east end now, so in there, along it (dir 1).
     const turned = { ...yard, rotation: Math.PI };
     const g2 = buildRoadNetwork([gate, access, turned, ...loop(turned)], map, ROAD_RULES);
     const lane = yardLane(g2, turned, TOL);
-    expect(lane.dir).toBe(-1);
-    expect(g2.nodes[lane.arrive!]!.pos.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
-    // The loop the other way round (east to west): in at the east end.
-    const back = loop(yard).map((r) => ({ ...r, rotation: r.rotation + Math.PI }));
-    const g3 = buildRoadNetwork([gate, access, yard, ...back], map, ROAD_RULES);
+    expect(lane.dir).toBe(1);
+    expect(g2.nodes[lane.arrive!]!.pos.x).toBeCloseTo(yard.center.x + yard.lengthM / 2 + 5, 6);
+    expect(g2.nodes[lane.leave!]!.pos.x).toBeCloseTo(yard.center.x - yard.lengthM / 2 - 5, 6);
+    // An entry road head on into the east end, an exit road head on out of the west end:
+    // in at the east end, against its rotation (dir -1).
+    const east = yard.center.x + yard.lengthM / 2;
+    const west = yard.center.x - yard.lengthM / 2;
+    const into = road(east + 60, yard.center.z, east, yard.center.z, 10, true);
+    const outOf = road(west, yard.center.z, west - 60, yard.center.z, 10, true);
+    const g3 = buildRoadNetwork([yard, into, outOf], map, ROAD_RULES);
     const l3 = yardLane(g3, yard, TOL);
     expect(l3.dir).toBe(-1);
-    expect(g3.nodes[l3.arrive!]!.pos.x).toBeCloseTo(yard.center.x + yard.lengthM / 2, 6);
-    expect(g3.nodes[l3.leave!]!.pos.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
+    expect(g3.nodes[l3.arrive!]!.pos.x).toBeCloseTo(east, 6);
+    expect(g3.nodes[l3.leave!]!.pos.x).toBeCloseTo(west, 6);
   });
 
   it('a block no road touches', () => {
@@ -298,7 +332,7 @@ describe('path problems', () => {
 
   it('a one-way road toward the gate: trucks can leave the block but never reach it', () => {
     const back = road(530, -1000, 130, -1000, 10, true);
-    expect(problems([gate, back, yard])).toEqual([[2, 'noGate']]);
+    expect(problems([gate, back, yard, ...loop(yard)])).toEqual([[2, 'noGate']]);
   });
 
   it('a gate away from the city roads is no good, and nor is what hangs on it', () => {

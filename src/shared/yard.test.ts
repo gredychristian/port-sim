@@ -7,6 +7,7 @@ import {
   yardBlockOf,
   yardLayout,
   yardShapeSize,
+  yardEndBufferM,
   yardSize,
   yardSizeProblem,
   yardSizeText,
@@ -14,6 +15,7 @@ import {
 } from './yard';
 /** rules.json yard (shared/ does not read data/). */
 const RULES: YardRules = {
+  endBufferM: 12.192,
   equipmentLaneM: 15,
   capacityTiers: 5,
   truckLineM: 2.2,
@@ -51,9 +53,9 @@ const legacy = (lengthM: number, widthM: number): YardBlockShape => ({
 });
 
 describe('container yard size in boxes (GDD 4.3.3)', () => {
-  it('is rows x 2.84 m + 8.4 m wide and whole slots long, with no land left over', () => {
+  it('is rows x 2.84 m + 8.4 m wide and whole slots + 2 end buffers long, with no land left over', () => {
     const s = yardShapeSize(15, 6, RULES);
-    expect(s.lengthM).toBeCloseTo(15 * YARD_SLOT_LENGTH_M, 9);
+    expect(s.lengthM).toBeCloseTo(15 * YARD_SLOT_LENGTH_M + 2 * RULES.endBufferM, 9);
     expect(s.widthM).toBeCloseTo(6 * YARD_ROW_WIDTH_M + 8.4, 9);
     expect(yardWidthM(10, RULES)).toBeCloseTo(10 * YARD_ROW_WIDTH_M + 8.4, 9);
     expect(yardSize(sized(15, 6), RULES)).toEqual({ slots: 15, rows: 6 });
@@ -79,10 +81,32 @@ describe('container yard size in boxes (GDD 4.3.3)', () => {
     expect(l.rows).toBe(6);
     expect(l.slots).toBe(90);
     expect(l.capacityTeu).toBe(90 * TEU_PER_SLOT_TIER * RULES.capacityTiers);
-    expect(l.origin.x).toBeCloseTo(1000 - s.lengthM / 2, 9);
+    // The slots start after the end buffer (GDD 4.3.3) and end one buffer before the far end.
+    expect(l.origin.x).toBeCloseTo(1000 - s.lengthM / 2 + RULES.endBufferM, 9);
+    expect(l.origin.x + 15 * YARD_SLOT_LENGTH_M).toBeCloseTo(
+      1000 + s.lengthM / 2 - RULES.endBufferM,
+      9,
+    );
     expect(l.origin.z).toBeCloseTo(-1000 + s.widthM / 2 - RULES.nearEdgeM, 9);
     const farRowEdge = l.origin.z - 6 * YARD_ROW_WIDTH_M;
     expect(farRowEdge - (-1000 - s.widthM / 2)).toBeCloseTo(RULES.farEdgeM, 9);
+  });
+
+  it('a yard without end buffers (noEndBuffer, an older save) keeps its slots over its whole length', () => {
+    const s = {
+      ...block(15 * YARD_SLOT_LENGTH_M, yardWidthM(6, RULES)),
+      noEndBuffer: true as const,
+    };
+    expect(yardEndBufferM(s, RULES)).toBe(0);
+    expect(yardSize(s, RULES)).toEqual({ slots: 15, rows: 6 });
+    expect(yardSizeProblem(s, RULES)).toBeNull();
+    const l = yardLayout(s, RULES);
+    expect(l.lanes).toBe(15);
+    expect(l.origin.x).toBeCloseTo(1000 - s.lengthM / 2, 9);
+    // A new yard of the same length has 13 slots (the buffers take 24.4 m) and is refused.
+    expect(yardSizeProblem(block(15 * YARD_SLOT_LENGTH_M, yardWidthM(6, RULES)), RULES)).toMatch(
+      /zona buffer/,
+    );
   });
 });
 

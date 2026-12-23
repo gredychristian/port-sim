@@ -20,6 +20,7 @@
   --accent: #2f6fde; /* the one accent color */
   --accent-hover: #2560c8;
   --accent-soft: rgba(47, 111, 222, 0.1);
+  --select-mark: #d6337f; /* the mark over the selected object: not the tutorial's blue */
   --accent-ring: rgba(47, 111, 222, 0.35);
   --ok: #23866a;
   --ok-soft: #e9f6f1;
@@ -45,6 +46,10 @@
     'Roboto Variable', Roboto, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', sans-serif;
   --top: 64px; /* below the top bar: TopBar.tsx sets it to the bar's measured bottom */
   --inspector-w: 296px;
+  /* Fixed panel heights (GDD 7.3.12): a panel keeps its size whatever it shows, its body scrolls. */
+  --inspector-h: min(540px, calc(100vh - var(--top) - 24px));
+  --left-card-h: min(560px, calc(100vh - var(--top) - 40px));
+  --flow-list-h: min(168px, 30vh);
   --gap: 10px; /* from the screen edges */
 }
 
@@ -691,10 +696,11 @@ h3 {
 }
 
 .flow-list {
+  box-sizing: border-box;
   margin: 0;
   padding: 0 12px 10px 48px;
   list-style: disc;
-  max-height: 40vh;
+  height: var(--flow-list-h);
   overflow-y: auto;
   font-size: var(--text-sm);
 }
@@ -767,8 +773,9 @@ h3 {
   position: fixed;
   top: var(--top);
   left: var(--gap);
+  box-sizing: border-box;
   width: 300px;
-  max-height: calc(100vh - var(--top) - 40px);
+  height: var(--left-card-h);
   overflow-y: auto;
 }
 
@@ -861,13 +868,18 @@ h3 {
 }
 
 .tutorial-card.tutorial-left {
-  max-height: calc(100vh - var(--top) - 40px);
+  height: var(--left-card-h);
   overflow-y: auto;
 }
 
 .tutorial-right {
   flex: none;
   width: 100%;
+}
+
+.tutorial-card.tutorial-right {
+  height: min(380px, 45vh);
+  overflow-y: auto;
 }
 
 .tutorial-card {
@@ -1253,6 +1265,89 @@ h3 {
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
 }
 
+/* ---- Mark over the selected object (SelectionMarker.tsx, GDD 7.3.11): a pin, never in the way ---- */
+.selection-mark {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+
+.selection-mark[hidden],
+.selection-mark-pin[hidden],
+.selection-mark-edge[hidden] {
+  display: none;
+}
+
+.selection-mark-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.selection-mark-line {
+  stroke: var(--select-mark);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+  opacity: 0.85;
+}
+
+.selection-mark-pin,
+.selection-mark-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+/* The pin's tip on the point: it stands above the object. */
+.selection-mark-pin svg {
+  position: absolute;
+  left: -12px;
+  top: -32px;
+  fill: var(--select-mark);
+  stroke: #fff;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  animation: selection-mark-bob 1.6s ease-in-out infinite;
+}
+
+.selection-mark-pin circle {
+  fill: #fff;
+  stroke: none;
+}
+
+/* The object off screen: a small arrow at the edge, turned toward it. */
+.selection-mark-edge {
+  width: 0;
+  height: 0;
+  margin: -8px 0 0 -8px;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-left: 14px solid var(--select-mark);
+  transform-origin: 8px 8px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+
+@keyframes selection-mark-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .selection-mark-pin svg {
+    animation: none;
+  }
+}
+
 @keyframes tutorial-pointer-pulse {
   0% {
     box-shadow: 0 0 0 0 rgba(47, 111, 222, 0.6);
@@ -1288,6 +1383,10 @@ h3 {
 }
 
 .inspector {
+  flex: none;
+  box-sizing: border-box;
+  height: var(--inspector-h);
+  overflow-y: auto;
   animation: rise-in 180ms var(--ease);
 }
 
@@ -1865,7 +1964,10 @@ h3 {
   top: var(--top);
   left: var(--gap);
   width: 304px;
-  max-height: calc(100vh - var(--top) - 150px); /* keep the tool bar and scale bar visible */
+  height: min(
+    640px,
+    calc(100vh - var(--top) - 150px)
+  ); /* keep the tool bar and scale bar visible */
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2687,4 +2789,46 @@ kbd {
   color: rgba(255, 255, 255, 0.35);
   font-size: var(--text-xs);
   letter-spacing: 0.04em;
+}
+
+/* ---- Small screens (a phone, GDD 7.3.12): panels full width at fixed parts of the screen ---- */
+@media (max-width: 760px) {
+  :root {
+    --inspector-w: calc(100vw - 2 * var(--gap));
+    --inspector-h: 42vh;
+    --left-card-h: 40vh;
+    --flow-list-h: 22vh;
+  }
+
+  /* The inspector at the bottom, the cards on the left at the top: they do not cover each other. */
+  .hud-right {
+    top: auto;
+    bottom: var(--gap);
+    max-height: 50vh;
+  }
+
+  .guide,
+  .tutorial-left,
+  .design-panel {
+    width: calc(100vw - 2 * var(--gap));
+  }
+
+  .design-panel {
+    height: 40vh;
+  }
+
+  .tutorial-card.tutorial-right {
+    height: 30vh;
+  }
+
+  .screen,
+  .screen.screen-wide {
+    left: var(--gap);
+    right: var(--gap);
+    width: auto;
+  }
+
+  .notices {
+    width: calc(100vw - 2 * var(--gap));
+  }
 }

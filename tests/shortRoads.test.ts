@@ -197,7 +197,7 @@ describe('short roads', () => {
       center: { x, z },
     });
     // Each block with its one-way loop off the main road (GDD 4.3.3).
-    const served = (b: YardBlockShape) => [b, ...yardLoop(b, -1000, 15)];
+    const served = (b: YardBlockShape) => [b, ...yardLoop(b, -1000)];
     const shapes: StructureShape[] = [
       { ...GATE, center: { x: 115, z: -1000 } },
       road(130, -1000, 200, -1000),

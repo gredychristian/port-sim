@@ -295,8 +295,21 @@ export function yardBusy(w: World, u: Unit): boolean {
 }
 
 /**
+ * The yaw a spreader turns to for a target at `target` yaw, from `from`: a
+ * container is the same either way round, so the target plus the multiple
+ * of pi nearest `from` (on a tie, 90 degrees either way, the one nearer the
+ * target itself). It never turns more than 90 degrees (GDD 3.6.10).
+ */
+export function nearestYaw(target: number, from: number): number {
+  const k = (from - target) / Math.PI;
+  const tie = Math.abs(Math.abs(k - Math.trunc(k)) - 0.5) < 1e-9;
+  return target + Math.PI * (tie ? Math.trunc(k) : Math.round(k));
+}
+
+/**
  * Starts a half cycle toward a target: traverse over it at travel height,
- * lower, latch, hoist. `c` is the container the half moves.
+ * lower, latch, hoist. `c` is the container the half moves. The spreader
+ * turns the least way to the target's yaw (nearestYaw).
  */
 export function startYardHalf(
   w: World,
@@ -348,7 +361,7 @@ export function startYardHalf(
     x: local.x,
     z: local.z,
     y: high,
-    yaw: target.yaw,
+    yaw: nearestYaw(target.yaw, hold.yaw),
   };
   const down: YardKey = { ...over, t: over.t + ph.lower, y: target.y };
   const locked: YardKey = { ...down, t: down.t + ph.latch };

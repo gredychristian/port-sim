@@ -10,6 +10,7 @@ import { apronRect, noYardFitText, yardFitText, yardMachineProblem } from './yar
 
 // As rules.json yard (shared/ does not read data/).
 const RULES: YardRules = {
+  endBufferM: 12.192,
   equipmentLaneM: 15,
   capacityTiers: 5,
   truckLineM: 2.2,

@@ -270,9 +270,9 @@ function rectEndPoint(s: GameState, a: Vec2, p: Vec2): { at: Vec2; guide: [Vec2,
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   if (len < MIN_SIDE_M) return { at: b, guide: null };
   const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
-  if (s.planTool === 'yardBlock') {
-    // Whole slots, at least one (GDD 4.3.3): no lining up with other sides.
-    const slotted = snapYardLength(len);
+  if (s.planTool === 'yardBlock' && s.buildRules) {
+    // Whole slots, at least one, and the end buffers (GDD 4.3.3): no lining up with other sides.
+    const slotted = snapYardLength(len, s.buildRules.yard);
     return { at: { x: a.x + dir.x * slotted, z: a.z + dir.z * slotted }, guide: null };
   }
   const across = leftOf(a, b);
@@ -403,8 +403,9 @@ function resizableShape(s: GameState, target: Resizing['target']): StructureShap
     return item?.action === 'build' && RESIZABLE.includes(item.shape.type) ? item.shape : undefined;
   }
   const built = keptStructures(s).find((x) => x.id === target.id);
-  // An old container yard keeps its size (shared/plan.ts LEGACY_YARD_RESIZE).
-  if (built?.type === 'yardBlock' && isLegacyYard(built)) return undefined;
+  // An old container yard, or one without end buffers, keeps its size (shared/plan.ts
+  // LEGACY_YARD_RESIZE, NO_BUFFER_YARD_RESIZE).
+  if (built?.type === 'yardBlock' && (isLegacyYard(built) || built.noEndBuffer)) return undefined;
   return built && RESIZABLE.includes(built.type) ? built : undefined;
 }
 
@@ -439,7 +440,8 @@ function resizeAt(
   const raw = (cursor.x - origin.x) * f.out.x + (cursor.z - origin.z) * f.out.z;
   if (shape.type === 'yardBlock' && s.buildRules) {
     // A container yard: whole slots along, whole rows across (GDD 4.5.5).
-    const size = r.edge < 2 ? snapYardLength(raw) : snapYardWidth(raw, s.buildRules.yard);
+    const size =
+      r.edge < 2 ? snapYardLength(raw, s.buildRules.yard) : snapYardWidth(raw, s.buildRules.yard);
     return {
       rect: {
         center: { x: origin.x + (f.out.x * size) / 2, z: origin.z + (f.out.z * size) / 2 },

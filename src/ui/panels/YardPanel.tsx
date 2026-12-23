@@ -55,6 +55,9 @@ export function YardPanel() {
         <dd>
           {yardSizeText(layout.lanes, layout.rows)}
           {isLegacyYard(yard) && <div className="text-muted">Tata letak lama: jalur alat 15 m</div>}
+          {yard.noEndBuffer && (
+            <div className="text-muted">Tanpa zona buffer. Bongkar lalu bangun ulang.</div>
+          )}
         </dd>
         <dt>Kapasitas</dt>
         <dd>

@@ -17,7 +17,10 @@
 //   are made; the layer shows the one of the yard's use). Letters are a
 //   few strokes each: no font, no texture;
 // - lane (an old yard only): its 15 m drive lane, darker, with the faded
-//   yellow line along the slots.
+//   yellow line along the slots;
+// - buffer (a yard with end buffers, GDD 4.3.3): a yellow hatched box over
+//   the rows' width in the empty buffer at each end, never stacked on (the
+//   wheel track's line and hatch sizes).
 // A mark is a flat convex polygon (3 or 4 points, counterclockwise or
 // not: the layer lays it face up).
 import * as THREE from 'three';
@@ -28,7 +31,7 @@ import type {
   YardBlockShape,
   YardRules,
 } from '../../shared/types';
-import { isLegacyYard, yardLayout } from '../../shared/yard';
+import { isLegacyYard, yardEndBufferM, yardLayout } from '../../shared/yard';
 import { wheelTracks } from '../../shared/yardMachines';
 import { painted } from './build';
 
@@ -40,6 +43,7 @@ export interface YardMarkings {
   laneLine: MarkPoly[]; // and its yellow line
   plus: MarkPoly[];
   wheelTrack: MarkPoly[];
+  buffer: MarkPoly[]; // the end buffers
   arrow: MarkPoly[];
   imp: MarkPoly[];
   exp: MarkPoly[];
@@ -198,7 +202,7 @@ function wheelTrack(
  * way the trucks drive along the truck lane (1 along +x).
  */
 export function yardMarkings(
-  shape: Pick<YardBlockShape, 'lengthM' | 'widthM' | 'legacyLane'>,
+  shape: Pick<YardBlockShape, 'lengthM' | 'widthM' | 'legacyLane' | 'noEndBuffer'>,
   rules: YardRules,
   spec: MarkSpec,
   rtg: Pick<RtgModelSpec, 'legClearM' | 'leg'> | null,
@@ -209,6 +213,7 @@ export function yardMarkings(
     laneLine: [],
     plus: [],
     wheelTrack: [],
+    buffer: [],
     arrow: [],
     imp: [],
     exp: [],
@@ -251,6 +256,15 @@ export function yardMarkings(
       out.wheelTrack.push(
         ...wheelTrack(-hl, hl, rowsZ + tracks.near.from, rowsZ + tracks.near.to, spec.wheelTrack),
         ...wheelTrack(-hl, hl, farZ - tracks.far.to, farZ - tracks.far.from, spec.wheelTrack),
+      );
+    }
+    // The end buffers: over the rows' width, from the slots to the block's ends.
+    const buffer = yardEndBufferM(shape, rules);
+    if (buffer > 0 && layout.rows > 0) {
+      const farZ = rowsZ - layout.rows * YARD_ROW_WIDTH_M;
+      out.buffer.push(
+        ...wheelTrack(-hl, -hl + buffer, farZ, rowsZ, spec.wheelTrack),
+        ...wheelTrack(hl - buffer, hl, farZ, rowsZ, spec.wheelTrack),
       );
     }
   }

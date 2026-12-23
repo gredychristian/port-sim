@@ -3,8 +3,8 @@
 // the tutorial card (GDD 7.5), on the left (3D view), or the design panel
 // there and its tool bar at the bottom (design mode; the tutorial card then
 // moves to the top of the right column, as with a full screen open); the full screens in
-// the middle; the inspector (selected ship, unit, yard, or other structure) on the right;
-// notifications in the bottom right corner.
+// the middle; the inspector (selected ship, unit, yard, or other structure) on the right,
+// with a mark over the selected object in the view; notifications in the bottom right corner.
 import { useDesignKeys } from './design';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Attribution } from './hud/Attribution';
@@ -13,6 +13,7 @@ import { GuidePanel } from './hud/GuidePanel';
 import { Notifications } from './hud/Notifications';
 import { PerfPanel } from './hud/PerfPanel';
 import { ReputationAlert } from './hud/ReputationAlert';
+import { SelectionMarker } from './hud/SelectionMarker';
 import { TopBar } from './hud/TopBar';
 import { TutorialCard } from './hud/TutorialCard';
 import { TutorialPointer } from './hud/TutorialPointer';
@@ -60,6 +61,9 @@ export function App() {
       </ErrorBoundary>
       <ErrorBoundary name="Langkah awal" resetKey={gameId}>
         <GuidePanel />
+      </ErrorBoundary>
+      <ErrorBoundary name="Penanda objek terpilih" resetKey={gameId}>
+        <SelectionMarker />
       </ErrorBoundary>
       <ErrorBoundary name="Tutorial" resetKey={gameId}>
         <TutorialPointer />

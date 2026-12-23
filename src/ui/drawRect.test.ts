@@ -108,13 +108,18 @@ describe('drawing a rectangle', () => {
 
 describe('drawing a container yard in boxes (GDD 4.3.3, 4.5.5)', () => {
   // As rules.json yard (ui/ does not read data/).
-  const RULES = { minRows: 6, maxRows: 10, nearEdgeM: 6, farEdgeM: 2.4 };
+  const RULES = { minRows: 6, maxRows: 10, nearEdgeM: 6, farEdgeM: 2.4, endBufferM: 12.192 };
+  const BUFFERS = 2 * RULES.endBufferM;
 
-  it('the length snaps to whole slots, at least 1', () => {
+  it('the length snaps to whole slots, at least 1, with the end buffers', () => {
     expect(yardSlotsFor(0)).toBe(1);
     expect(yardSlotsFor(3)).toBe(1);
     expect(yardSlotsFor(15.5 * YARD_SLOT_LENGTH_M - 0.1)).toBe(15);
-    expect(snapYardLength(200)).toBeCloseTo(15 * YARD_SLOT_LENGTH_M, 9);
+    expect(snapYardLength(15 * YARD_SLOT_LENGTH_M + BUFFERS + 4, RULES)).toBeCloseTo(
+      15 * YARD_SLOT_LENGTH_M + BUFFERS,
+      9,
+    );
+    expect(snapYardLength(0, RULES)).toBeCloseTo(YARD_SLOT_LENGTH_M + BUFFERS, 9);
   });
 
   it('the width snaps to whole rows + the truck lane, held to 6..10 rows', () => {
@@ -127,9 +132,9 @@ describe('drawing a container yard in boxes (GDD 4.3.3, 4.5.5)', () => {
 
   it('any drag gives a size of whole boxes: slots and 6 to 10 rows', () => {
     for (let raw = 0; raw <= 400; raw += 7.3) {
-      const shape = { lengthM: snapYardLength(raw), widthM: snapYardWidth(raw / 4, RULES) };
+      const shape = { lengthM: snapYardLength(raw, RULES), widthM: snapYardWidth(raw / 4, RULES) };
       const { slots, rows } = yardSize(shape, RULES);
-      expect(shape.lengthM).toBeCloseTo(slots * YARD_SLOT_LENGTH_M, 9);
+      expect(shape.lengthM).toBeCloseTo(slots * YARD_SLOT_LENGTH_M + BUFFERS, 9);
       expect(shape.widthM).toBeCloseTo(rows * YARD_ROW_WIDTH_M + 8.4, 9);
       expect(slots).toBeGreaterThanOrEqual(1);
       expect(rows).toBeGreaterThanOrEqual(6);

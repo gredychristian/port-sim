@@ -33,7 +33,7 @@ import { markGeometry, yardMarkings } from './yardMarkings';
  * lane (1 along +x).
  */
 export function buildYardBlockModel(
-  shape: Pick<YardBlockShape, 'lengthM' | 'widthM' | 'legacyLane' | 'use'>,
+  shape: Pick<YardBlockShape, 'lengthM' | 'widthM' | 'legacyLane' | 'noEndBuffer' | 'use'>,
   rules: YardRules,
   spec: StructureModelsData,
   levels: StructureLevels,
@@ -65,6 +65,7 @@ export function buildYardBlockModel(
     if (marks.wheelTrack.length > 0) {
       parts.push(markGeometry(marks.wheelTrack, on, YARD_MARK.wheelTrack));
     }
+    if (marks.buffer.length > 0) parts.push(markGeometry(marks.buffer, on, YARD_MARK.buffer));
     if (marks.arrow.length > 0) parts.push(markGeometry(marks.arrow, on, YARD_MARK.arrow));
     const letters = shape.use === 'export' ? marks.exp : marks.imp;
     if (letters.length > 0) parts.push(markGeometry(letters, on, YARD_MARK.letter));

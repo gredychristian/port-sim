@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { gameMapOf } from '../../shared/map';
 import type { Container, Unit } from '../../shared/types';
-import { yardSlotCenter } from '../../shared/geometry';
+import { YARD_SLOT_LENGTH_M, yardSlotCenter } from '../../shared/geometry';
+import { yardEndBufferM, yardSize } from '../../shared/yard';
+import rules from '../../data/rules.json';
 import { stepWorld } from '../clock';
 import { applyPlan, yardBlocksOf } from '../build';
 import { applyCommand } from '../commands';
@@ -1529,5 +1531,46 @@ describe('version 31: container yards sized in slots and rows', () => {
     const data = JSON.parse(json);
     data.structures.find((x: { type: string }) => x.type === 'yardBlock').legacyLane = 'ya';
     expect(() => loadWorld(JSON.stringify(data))).toThrow('legacyLane');
+  });
+});
+
+describe('version 32: container yards with an empty buffer at each end', () => {
+  it('loads a version 31 save: its new yards keep their size, with no buffer (rebuild to get one)', () => {
+    const data = JSON.parse(saveWorld(playedWorld(), SAVED_AT));
+    data.version = 31;
+    // A yard of version 31: whole slots end to end, no buffers.
+    const yard = data.structures.find((x: { type: string }) => x.type === 'yardBlock');
+    yard.lengthM = 15 * YARD_SLOT_LENGTH_M;
+    const loaded = loadWorld(JSON.stringify(data));
+    const shape = loaded.structures.find((x) => x.type === 'yardBlock')!;
+    expect(shape).toMatchObject({ noEndBuffer: true });
+    expect(shape).not.toHaveProperty('legacyLane');
+    if (shape.type !== 'yardBlock') throw new Error('not a yard');
+    expect(yardEndBufferM(shape, rules.yard)).toBe(0);
+    expect(yardSize(shape, rules.yard).slots).toBe(15);
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+  });
+
+  it('keeps a yard built now buffered, and refuses a bad noEndBuffer', () => {
+    const json = saveWorld(playedWorld(), SAVED_AT);
+    const shape = loadWorld(json).structures.find((x) => x.type === 'yardBlock')!;
+    expect(shape).not.toHaveProperty('noEndBuffer');
+    if (shape.type !== 'yardBlock') throw new Error('not a yard');
+    expect(yardEndBufferM(shape, rules.yard)).toBe(rules.yard.endBufferM);
+    const bad = (change: (yard: Record<string, unknown>) => void) => {
+      const data = JSON.parse(json);
+      change(data.structures.find((x: { type: string }) => x.type === 'yardBlock'));
+      return () => loadWorld(JSON.stringify(data));
+    };
+    expect(bad((y) => (y.noEndBuffer = 'ya'))).toThrow('noEndBuffer');
+    // An old yard (the 15 m lane) has no buffer anyway: both flags are a broken save.
+    expect(
+      bad((y) => {
+        y.legacyLane = true;
+        y.noEndBuffer = true;
+      }),
+    ).toThrow('noEndBuffer');
   });
 });

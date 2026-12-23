@@ -29,8 +29,8 @@ const PATH_TEXT: Record<PathProblemReason, string> = {
   noRoad: 'Belum ada jalan yang menyentuhnya.',
   noGate: 'Belum tersambung jalan ke gate (pergi dan kembali).',
   noCity: 'Belum tersambung jalan ke jalan kota (masuk dan keluar).',
-  noYardIn: 'Belum ada jalan satu arah yang masuk ke CY ini.',
-  noYardOut: 'Belum ada jalan satu arah yang keluar dari CY ini.',
+  noYardIn: 'Belum ada jalan satu arah yang masuk di salah satu ujung (sisi lebar) CY ini.',
+  noYardOut: 'Belum ada jalan satu arah yang keluar di ujung seberang (sisi lebar) CY ini.',
 };
 
 /** Why trucks cannot use a place, for the player. */

@@ -54,16 +54,22 @@ describe('yard block rules', () => {
     expect(reasons([build(yard(1000, -1000, 15, 11))])).toEqual([
       'Container yard terlalu lebar: paling banyak 10 baris container + 1 jalur truk.',
     ]);
-    const odd = { ...yard(1000, -1000), lengthM: 15 * YARD_SLOT_LENGTH_M + 4 };
+    const odd = { ...yard(1000, -1000), lengthM: yard(0, 0).lengthM + 4 };
     expect(reasons([build(odd)])).toEqual([
-      'Panjang container yard harus kelipatan slot (12,92 m).',
+      'Panjang container yard harus kelipatan slot (12,92 m) ditambah zona buffer 12,19 m di kedua ujung.',
     ]);
+    // Whole slots with no end buffers: refused too (GDD 4.3.3).
+    const noBuffers = { ...yard(1000, -1000), lengthM: 15 * YARD_SLOT_LENGTH_M };
+    expect(reasons([build(noBuffers)])).toHaveLength(1);
     const between = { ...yard(1000, -1000), widthM: yard(0, 0).widthM + 1.4 };
     expect(reasons([build(between)])).toHaveLength(1);
   });
 
   it('refuses the old layout in a new build', () => {
     expect(reasons([build({ ...yard(1000, -1000), legacyLane: true })])).toEqual([
+      'Rencana rusak: container yard baru tidak boleh bertata letak lama.',
+    ]);
+    expect(reasons([build({ ...yard(1000, -1000), noEndBuffer: true })])).toEqual([
       'Rencana rusak: container yard baru tidak boleh bertata letak lama.',
     ]);
   });

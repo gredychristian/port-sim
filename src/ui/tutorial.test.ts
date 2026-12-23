@@ -67,7 +67,14 @@ const ITEMS = [
   },
 ] as unknown as EquipmentItem[];
 
-const YARD_RULES = { nearEdgeM: 6, farEdgeM: 2.4, minRows: 6, maxRows: 10, reachStackerApronM: 10 };
+const YARD_RULES = {
+  nearEdgeM: 6,
+  farEdgeM: 2.4,
+  minRows: 6,
+  maxRows: 10,
+  reachStackerApronM: 10,
+  endBufferM: 12.192,
+};
 const RULES = {
   berth: { safetyLengthM: 30 },
   quayMinWidthM: 60,

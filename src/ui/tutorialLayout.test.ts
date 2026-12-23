@@ -28,7 +28,7 @@ import {
 
 // The rules the example needs (the same numbers as rules.json).
 const RULES = {
-  yard: { nearEdgeM: 6, farEdgeM: 2.4, minRows: 6, maxRows: 10 },
+  yard: { nearEdgeM: 6, farEdgeM: 2.4, minRows: 6, maxRows: 10, endBufferM: 12.192 },
   gate: { lengthM: 30, widthM: 36 },
 } as unknown as BuildRules;
 
@@ -43,8 +43,8 @@ const LAYOUT: TutorialLayout = {
     [6930, -4910],
   ],
   yards: [
-    { use: 'import', start: [7030, -5075], lengthDir: 'east', widthDir: 'south' },
-    { use: 'export', start: [7030, -5085], lengthDir: 'east', widthDir: 'north' },
+    { use: 'import', start: [7020, -5040], lengthDir: 'east', widthDir: 'north' },
+    { use: 'export', start: [7020, -5075], lengthDir: 'east', widthDir: 'north' },
   ],
   gate: { center: [7280, -5080], angleDeg: 0 },
   roads: [
@@ -60,18 +60,19 @@ const LAYOUT: TutorialLayout = {
       id: 'B',
       oneWay: true,
       points: [
-        [7245, -5080],
-        [7015, -5080],
+        [7243.124, -5080],
+        [7243.124, -5120],
+        [7015, -5120],
         [7015, -5020],
-        [7245, -5020],
-        [7245, -5080],
+        [7243.124, -5020],
+        [7243.124, -5080],
       ],
     },
     {
       id: 'C',
       oneWay: false,
       points: [
-        [7245, -5080],
+        [7243.124, -5080],
         [7265, -5080],
       ],
     },
@@ -121,7 +122,7 @@ describe('example shapes are what the drawing tools make of the clicks', () => {
       'road:D',
       'pool',
     ]);
-    expect(obj('road:B').shapes).toHaveLength(4);
+    expect(obj('road:B').shapes).toHaveLength(5);
     expect(obj('road:B').road).toEqual({ id: 'B', oneWay: true, widthM: 10 });
   });
 
@@ -143,7 +144,7 @@ describe('example shapes are what the drawing tools make of the clicks', () => {
       const [a, p, c] = obj(key).clicks as [Vec2, Vec2, Vec2];
       // As ui/design.ts: click 2 snapped to whole slots, click 3 to whole rows.
       const raw = snapEnd(a, p, STEP);
-      const len = snapYardLength(Math.hypot(raw.x - a.x, raw.z - a.z));
+      const len = snapYardLength(Math.hypot(raw.x - a.x, raw.z - a.z), RULES.yard);
       const dir = {
         x: (raw.x - a.x) / Math.hypot(raw.x - a.x, raw.z - a.z),
         z: (raw.z - a.z) / Math.hypot(raw.x - a.x, raw.z - a.z),
@@ -157,12 +158,15 @@ describe('example shapes are what the drawing tools make of the clicks', () => {
         Math.sign(side) * snapYardWidth(Math.abs(side), RULES.yard),
       )!;
       expectSameRect({ type: 'yardBlock', ...r, use: 'import' }, obj(key).shapes[0]!);
-      expect(obj(key).shapes[0]!.lengthM).toBeCloseTo(193.7, 1);
+      expect(obj(key).shapes[0]!.lengthM).toBeCloseTo(218.1, 1); // 15 slots + 2 end buffers
       expect(obj(key).shapes[0]!.widthM).toBeCloseTo(25.4, 1);
     }
-    // The truck lanes face road B between them: side A-B on z = -5075 and -5085.
-    expect(obj('yard:0').clicks[0]).toEqual({ x: 7030, z: -5075 });
-    expect(obj('yard:1').clicks[0]).toEqual({ x: 7030, z: -5085 });
+    // Side A-B (the truck lane) on z = -5040 and -5075, the width to its left: both yards
+    // run east from the quay, so trucks come in at the end nearest it (GDD 4.3.3). Their
+    // short sides touch road B's legs at x = 7015 and 7243.124.
+    expect(obj('yard:0').clicks[0]).toEqual({ x: 7020, z: -5040 });
+    expect(obj('yard:1').clicks[0]).toEqual({ x: 7020, z: -5075 });
+    for (const key of ['yard:0', 'yard:1']) expect(obj(key).shapes[0]!.rotation).toBeCloseTo(0, 9);
   });
 
   it('gate: one click, as gateAt places it away from any road end', () => {
@@ -179,11 +183,11 @@ describe('example shapes are what the drawing tools make of the clicks', () => {
     expect(a.x).toBeCloseTo(6990.1, 6); // pulled just off the quay's edge
     const roadA = roadFromPoints(a, b, 10, false)!;
     expectSameRect(roadA, obj('road:A').shapes[0]!);
-    // Road B is one-way, its four roads click after click, back to its start.
+    // Road B is one-way, its five roads click after click, back to its start.
     const ends = obj('road:B').shapes.map((s) => centerLine(s));
-    expect(ends[0]![0]).toEqual({ x: 7245, z: -5080 });
-    expect(ends[3]![1].x).toBeCloseTo(7245, 6);
-    expect(ends[3]![1].z).toBeCloseTo(-5080, 6);
+    expect(ends[0]![0]).toEqual({ x: 7243.124, z: -5080 });
+    expect(ends[4]![1].x).toBeCloseTo(7243.124, 6);
+    expect(ends[4]![1].z).toBeCloseTo(-5080, 6);
     expect(obj('road:B').shapes.every((s) => s.type === 'road' && s.oneWay)).toBe(true);
   });
 });
@@ -234,7 +238,7 @@ describe('matching, blocking, and the road stretch', () => {
     const half = allBut('road:B', 'road:C', 'road:D').concat(obj('road:B').shapes.slice(0, 2));
     expect(stepExamples('roads', OBJECTS, half).map((o) => o.key)).toEqual(['road:B']);
     expect(nextClick(obj('road:B'), [], half)).toBe(2);
-    expect(nextClick(obj('road:B'), [{ x: 7015, z: -5020 }], half)).toBe(3);
+    expect(nextClick(obj('road:B'), [{ x: 7015, z: -5120 }], half)).toBe(3);
   });
 
   it('a step with no example data, or all of it drawn, shows nothing', () => {
@@ -270,8 +274,8 @@ describe('the guide and its numbered points', () => {
     const standing = allBut('road:A', 'road:B', 'road:C', 'road:D');
     expect(exampleGuide('roads', OBJECTS, standing, [])!.arrows).toEqual([]);
     const b = exampleGuide('roads', OBJECTS, standing.concat(obj('road:A').shapes), [])!;
-    expect(b.arrows).toHaveLength(4);
-    expect(b.points).toHaveLength(5);
+    expect(b.arrows).toHaveLength(5);
+    expect(b.points).toHaveLength(6);
   });
 
   it('a click within 20 px of a numbered point lands on it exactly', () => {
@@ -293,7 +297,7 @@ describe('Gambarkan untuk saya', () => {
     expect(exampleShapesToAdd('yards', OBJECTS, obj('yard:0').shapes)).toEqual(
       obj('yard:1').shapes,
     );
-    // The road step adds its active stretch: B's four roads once A stands.
+    // The road step adds its active stretch: B's five roads once A stands.
     const standing = allBut('road:B', 'road:C', 'road:D');
     expect(exampleShapesToAdd('roads', OBJECTS, standing)).toEqual(obj('road:B').shapes);
     expect(exampleShapesToAdd('gate', OBJECTS, [])).toEqual(obj('gate').shapes);

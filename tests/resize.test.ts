@@ -6,7 +6,7 @@ import { checkPlan, resizeCost, type Plan } from '../src/shared/plan';
 import type { Container, RectShape, Structure } from '../src/shared/types';
 import { yardLayout } from '../src/shared/yard';
 import { YARD_ROW_WIDTH_M, YARD_SLOT_LENGTH_M } from '../src/shared/geometry';
-import { LEGACY_YARD_RESIZE } from '../src/shared/plan';
+import { LEGACY_YARD_RESIZE, NO_BUFFER_YARD_RESIZE } from '../src/shared/plan';
 import { BUILD_RULES, applyPlan } from '../src/sim/build';
 import { PRICES } from '../src/sim/prices';
 import {
@@ -14,10 +14,13 @@ import {
   YARD,
   addUnit,
   berthedShip,
+  build,
   makeLegacyYard,
   staffQuays,
   terminal,
 } from '../src/sim/testing/terminal';
+import { testYard } from '../src/sim/testing/yards';
+import type { World } from '../src/sim/world';
 import { segmentsOf, snapEdgeOffset } from '../src/ui/edgeSnap';
 import { built } from '../src/shared/testing/built';
 
@@ -37,6 +40,15 @@ function longer(s: RectShape, more: number): RectShape {
 
 /** Two slots: a container yard grows and shrinks in whole slots (GDD 4.5.5). */
 const TWO_SLOTS = 2 * YARD_SLOT_LENGTH_M;
+
+/**
+ * A container yard on free land with no road at its ends: the terminal's
+ * yards have roads across both ends (GDD 4.3.3), so they cannot grow there.
+ */
+function looseYard(w: World): Structure {
+  const [id] = build(w, testYard({ x: 1000, z: -1500 }));
+  return w.structures.find((s) => s.id === id)!;
+}
 
 const resize = (structureId: number, rect: RectShape, key = 1): Plan => ({
   items: [{ key, action: 'resize', structureId, rect }],
@@ -65,7 +77,11 @@ describe('resize: plan rules', () => {
     const { w, yardId } = terminal();
     const ctx = { money: 1e12, structures: w.structures, map: w.map, rules: BUILD_RULES };
     const yard = w.structures.find((s) => s.id === yardId)!;
-    expect(checkPlan(resize(yardId, longer(yard, TWO_SLOTS)), ctx).issues).toEqual([]);
+    expect(checkPlan(resize(yardId, longer(yard, -TWO_SLOTS)), ctx).issues).toEqual([]);
+    // 2 slots longer: over the road across its end (GDD 4.3.3: it touches the end).
+    expect(
+      checkPlan(resize(yardId, longer(yard, TWO_SLOTS)), ctx).issues.map((i) => i.reason),
+    ).toEqual(['Tumpang tindih dengan bangunan yang sudah ada.']);
     // 4 rows (11.4 m) wider toward the main road, 10 m away: reaches over it.
     const wider: RectShape = {
       ...yard,
@@ -86,14 +102,14 @@ describe('resize: plan rules', () => {
     expect(why(resize(gateId, longer(gate, 10)))).toEqual([
       'Ukuran bangunan ini tidak bisa diubah.',
     ]);
-    expect(why(resize(yardId, { ...longer(yard, TWO_SLOTS), rotation: 0.1 }))).toEqual([
+    expect(why(resize(yardId, { ...longer(yard, -TWO_SLOTS), rotation: 0.1 }))).toEqual([
       'Mengubah ukuran tidak boleh memutar bangunan.',
     ]);
     expect(
       why({
         items: [
-          { key: 1, action: 'resize', structureId: yardId, rect: longer(yard, TWO_SLOTS) },
-          { key: 2, action: 'resize', structureId: yardId, rect: longer(yard, 2 * TWO_SLOTS) },
+          { key: 1, action: 'resize', structureId: yardId, rect: longer(yard, -TWO_SLOTS) },
+          { key: 2, action: 'resize', structureId: yardId, rect: longer(yard, -2 * TWO_SLOTS) },
         ],
       }),
     ).toEqual(['Ukuran bangunan ini sudah diubah di rencana ini.']);
@@ -105,8 +121,8 @@ describe('resize: plan rules', () => {
     const yard = w.structures.find((s) => s.id === yardId)!;
     const why = (rect: RectShape) =>
       checkPlan(resize(yardId, rect), ctx).issues.map((i) => i.reason);
-    expect(why(longer(yard, 10))).toEqual([
-      'Panjang container yard harus kelipatan slot (12,92 m).',
+    expect(why(longer(yard, -10))).toEqual([
+      'Panjang container yard harus kelipatan slot (12,92 m) ditambah zona buffer 12,19 m di kedua ujung.',
     ]);
     // Narrower by one row, from its far side (north): 5 rows.
     const narrow = {
@@ -144,19 +160,30 @@ describe('resize: plan rules', () => {
       checkPlan(resize(yardId, longer(yard, TWO_SLOTS)), ctx).issues.map((i) => i.reason),
     ).toEqual([LEGACY_YARD_RESIZE]);
   });
+
+  it('a container yard without end buffers (an older save) cannot be resized', () => {
+    const { w, yardId } = terminal();
+    const yard = w.structures.find((s) => s.id === yardId)!;
+    if (yard.type === 'yardBlock') yard.noEndBuffer = true;
+    const ctx = { money: 1e12, structures: w.structures, map: w.map, rules: BUILD_RULES };
+    expect(
+      checkPlan(resize(yardId, longer(yard, -TWO_SLOTS)), ctx).issues.map((i) => i.reason),
+    ).toEqual([NO_BUFFER_YARD_RESIZE]);
+  });
 });
 
 describe('resize: applied by the sim', () => {
   it('a bigger yard: pays, keeps its id, and gets the slot grid of its new size', () => {
-    const { w, yardId } = terminal();
-    const yard = w.structures.find((s) => s.id === yardId)!;
+    const { w } = terminal();
+    const yard = looseYard(w);
+    const yardId = yard.id;
     const money = w.money;
     const rect = longer(yard, TWO_SLOTS);
     expect(applyPlan(w, resize(yardId, rect))).toEqual({ ok: true });
     expect(w.money).toBe(money - resizeCost(yard, rect, COSTS));
     const after = w.structures.find((s) => s.id === yardId)!;
     expect(after).toMatchObject({ type: 'yardBlock', use: 'import' });
-    expect(after.lengthM).toBeCloseTo(17 * YARD_SLOT_LENGTH_M, 9);
+    expect(after.lengthM).toBeCloseTo(17 * YARD_SLOT_LENGTH_M + 2 * BUILD_RULES.yard.endBufferM, 9);
     const block = w.yardBlocks.find((b) => b.id === yardId)!;
     expect(block.slotSizes).toHaveLength(yardLayout(after, BUILD_RULES.yard).lanes);
     expect(block.slotSizes.length).toBeGreaterThan(yardLayout(yard, BUILD_RULES.yard).lanes);
@@ -177,7 +204,7 @@ describe('resize: applied by the sim', () => {
       id: 9999,
       loc: { at: 'yard', blockId: t.yardId, bay: 0, row: 0, tier: 1 },
     } as unknown as Container);
-    expect(applyPlan(t.w, resize(t.yardId, longer(yard, TWO_SLOTS)))).toMatchObject({
+    expect(applyPlan(t.w, resize(t.yardId, longer(yard, -TWO_SLOTS)))).toMatchObject({
       ok: false,
       reason: 'Container yard ini masih berisi container. Tunggu sampai semuanya diambil.',
     });
@@ -185,7 +212,7 @@ describe('resize: applied by the sim', () => {
     const u = terminal();
     addUnit(u.w, 'reach-stacker-45', YARD.center, { at: 'yard', blockId: u.yardId });
     const uYard = u.w.structures.find((s) => s.id === u.yardId)!;
-    expect(applyPlan(u.w, resize(u.yardId, longer(uYard, TWO_SLOTS)))).toMatchObject({
+    expect(applyPlan(u.w, resize(u.yardId, longer(uYard, -TWO_SLOTS)))).toMatchObject({
       ok: false,
       reason: 'Ada alat yang ditugaskan di sini. Tugaskan alat itu ke tempat lain dulu.',
     });

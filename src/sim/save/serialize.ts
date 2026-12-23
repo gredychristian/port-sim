@@ -63,6 +63,7 @@ import type {
   WeatherNow,
   WeatherSpell,
   WeatherState,
+  YardBlockShape,
   YardKey,
   YardMotion,
   YardStack,
@@ -85,7 +86,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 31;
+export const SAVE_VERSION = 32;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -801,10 +802,18 @@ function checkStructure(v: unknown, field: string): Structure {
       const use = YARD_USES.includes(v.use as ContainerFlow)
         ? (v.use as ContainerFlow)
         : bad('.use');
-      // Since version 31: an old yard with the 15 m drive lane.
-      if (v.legacyLane === undefined) return { id, type, kind, name, ...rect, use };
-      if (v.legacyLane !== true) return bad('.legacyLane');
-      return { id, type, kind, name, ...rect, use, legacyLane: true };
+      // Since version 31: an old yard with the 15 m drive lane. Since version 32: a yard
+      // sized in slots and rows with no end buffers. Never both.
+      const yard: Structure & YardBlockShape = { id, type, kind, name, ...rect, use };
+      if (v.legacyLane !== undefined) {
+        if (v.legacyLane !== true) return bad('.legacyLane');
+        yard.legacyLane = true;
+      }
+      if (v.noEndBuffer !== undefined) {
+        if (v.noEndBuffer !== true || yard.legacyLane) return bad('.noEndBuffer');
+        yard.noEndBuffer = true;
+      }
+      return yard;
     }
     case 'road': {
       const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');

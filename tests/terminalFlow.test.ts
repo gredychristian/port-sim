@@ -28,6 +28,7 @@ import {
 } from '../src/sim/testing/terminal';
 import { roomIn } from '../src/sim/systems/yard';
 import { yardLengthM } from '../src/shared/yard';
+import rules from '../src/data/rules.json';
 import { workSpot } from '../src/sim/yardWork';
 import type { World } from '../src/sim/world';
 
@@ -70,8 +71,10 @@ function busyTerminal(
     LONG_QUAY,
     YARD,
     exportYard,
-    ...yardLoop(YARD, MAIN_ROAD_Z),
-    ...yardLoop(exportYard, MAIN_ROAD_Z),
+    // Loops with room to queue on (oneWayLoop reachM): the trucks waiting to come in
+    // do not stand on the main road where those coming out join it.
+    ...yardLoop(YARD, MAIN_ROAD_Z, YARD.lengthM / 2 + 40),
+    ...yardLoop(exportYard, MAIN_ROAD_Z, exportYard.lengthM / 2 + 40),
   );
   expect(w.pathWarnings).toEqual([]);
   const quay = quayOf(w, quayId)!;
@@ -188,7 +191,7 @@ describe('a busy terminal', () => {
   }, 240_000);
 
   it('a small export yard keeps its room for the first ship: that ship is still served', () => {
-    const small: YardBlockShape = { ...EXPORT_YARD, lengthM: yardLengthM(5) };
+    const small: YardBlockShape = { ...EXPORT_YARD, lengthM: yardLengthM(5, rules.yard) };
     const { w, exportId } = busyTerminal(2, 2, 12, small);
     addTugs(w);
     const room = roomIn(w, exportId, 20) + 2 * roomIn(w, exportId, 40);

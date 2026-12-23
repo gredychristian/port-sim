@@ -10,7 +10,13 @@ import { stackIn, laneSpot } from './systems/yard';
 import { YARD, addUnit, terminal } from './testing/terminal';
 import type { World } from './world';
 import { YARD_TOP_Y } from '../shared/levels';
-import { jobTruckTarget, stackTarget, yardTierBaseY, type YardTarget } from './yardWork';
+import {
+  jobTruckTarget,
+  nearestYaw,
+  stackTarget,
+  yardTierBaseY,
+  type YardTarget,
+} from './yardWork';
 import { containerHeightM } from './craneWork';
 
 /** A container standing in the yard. */
@@ -187,6 +193,36 @@ describe('yard machines move containers in half cycles (GDD 7.1.5)', () => {
       expect(machine.state).toBe('idle');
     });
   }
+
+  it('rtg-6-1: a truck facing against the block, the spreader never turns (GDD 3.6.10)', () => {
+    const { w, yardId, block, machine } = yardWith('rtg-6-1');
+    const bay = laneBay(block.slotSizes, 40);
+    const c = put(w, yardId, 40, bay, 2, 1);
+    const job = pickupJob(w, yardId, c);
+    job.truckHeading = YARD.rotation + Math.PI; // in the lane the other way round
+    const { motions } = watch(w, machine, [c], () => c.loc.at === 'gateTruck');
+    expect(motions.map((m) => m.half)).toEqual(['pick', 'place']);
+    const yaws = motions.flatMap((m) => m.keys.map((k) => k.yaw - k.heading));
+    // Stack and truck both lie along the block: the spreader keeps its yaw throughout.
+    for (const y of yaws) expect(Math.abs(Math.sin(y - yaws[0]!))).toBeLessThan(1e-9);
+    for (const y of yaws) expect(Math.cos(y - yaws[0]!)).toBeCloseTo(1, 9);
+  });
+
+  it('nearestYaw: the target or it turned by pi, whichever is nearer (at most 90 degrees)', () => {
+    expect(nearestYaw(0, 0.1)).toBeCloseTo(0, 12);
+    expect(nearestYaw(Math.PI, 0)).toBeCloseTo(0, 12);
+    expect(nearestYaw(Math.PI / 2, 0)).toBeCloseTo(Math.PI / 2, 12);
+    expect(nearestYaw(-Math.PI / 2, 3)).toBeCloseTo(Math.PI / 2, 12);
+    for (const [target, from] of [
+      [0.3, 5],
+      [-2, 1],
+      [4, -4],
+    ] as const) {
+      const y = nearestYaw(target, from);
+      expect(Math.abs(y - from)).toBeLessThanOrEqual(Math.PI / 2 + 1e-12);
+      expect(Math.abs(Math.sin(y - target))).toBeLessThan(1e-12);
+    }
+  });
 
   it('stacks on the real heights of the containers under it (a high cube is taller)', () => {
     const { w, yardId, block } = yardWith('rtg-6-1');

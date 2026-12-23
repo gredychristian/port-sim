@@ -114,6 +114,7 @@ export const YARD_MARK = {
   arrow: 0xe6e5df,
   letter: 0xe6e5df,
   wheelTrack: 0xd27a26,
+  buffer: 0xd9bf4a, // the empty buffers at a yard's ends (GDD 4.3.3)
 } as const;
 
 /** Moving equipment and vehicles (layers/movers.ts). */

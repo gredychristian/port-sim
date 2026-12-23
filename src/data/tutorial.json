@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "yardSlots": 15,
   "yardRows": 6,
   "roadWidthM": 10,
@@ -11,10 +11,23 @@
         [6930, -4910]
       ],
       "yards": [
-        { "use": "import", "start": [7030, -5075], "lengthDir": "east", "widthDir": "south" },
-        { "use": "export", "start": [7030, -5085], "lengthDir": "east", "widthDir": "north" }
+        {
+          "use": "import",
+          "start": [7020, -5040],
+          "lengthDir": "east",
+          "widthDir": "north"
+        },
+        {
+          "use": "export",
+          "start": [7020, -5075],
+          "lengthDir": "east",
+          "widthDir": "north"
+        }
       ],
-      "gate": { "center": [7280, -5080], "angleDeg": 0 },
+      "gate": {
+        "center": [7280, -5080],
+        "angleDeg": 0
+      },
       "roads": [
         {
           "id": "A",
@@ -28,18 +41,19 @@
           "id": "B",
           "oneWay": true,
           "points": [
-            [7245, -5080],
-            [7015, -5080],
+            [7243.124, -5080],
+            [7243.124, -5120],
+            [7015, -5120],
             [7015, -5020],
-            [7245, -5020],
-            [7245, -5080]
+            [7243.124, -5020],
+            [7243.124, -5080]
           ]
         },
         {
           "id": "C",
           "oneWay": false,
           "points": [
-            [7245, -5080],
+            [7243.124, -5080],
             [7265, -5080]
           ]
         },
@@ -65,10 +79,23 @@
         [8150, -9450]
       ],
       "yards": [
-        { "use": "import", "start": [7985, -9350], "lengthDir": "south", "widthDir": "east" },
-        { "use": "export", "start": [7975, -9350], "lengthDir": "south", "widthDir": "west" }
+        {
+          "use": "import",
+          "start": [7995, -9360],
+          "lengthDir": "south",
+          "widthDir": "east"
+        },
+        {
+          "use": "export",
+          "start": [7960, -9360],
+          "lengthDir": "south",
+          "widthDir": "east"
+        }
       ],
-      "gate": { "center": [7980, -9100], "angleDeg": 90 },
+      "gate": {
+        "center": [7980, -9100],
+        "angleDeg": 90
+      },
       "roads": [
         {
           "id": "A",
@@ -82,18 +109,19 @@
           "id": "B",
           "oneWay": true,
           "points": [
-            [7980, -9135],
-            [7980, -9365],
-            [8040, -9365],
-            [8040, -9135],
-            [7980, -9135]
+            [7980, -9136.876],
+            [7955, -9136.876],
+            [7955, -9365],
+            [8035, -9365],
+            [8035, -9136.876],
+            [7980, -9136.876]
           ]
         },
         {
           "id": "C",
           "oneWay": false,
           "points": [
-            [7980, -9135],
+            [7980, -9136.876],
             [7980, -9115]
           ]
         },
@@ -108,9 +136,9 @@
         }
       ],
       "pool": [
-        [8045, -9280],
-        [8045, -9220],
-        [8065, -9220]
+        [8040, -9280],
+        [8040, -9220],
+        [8060, -9220]
       ]
     }
   }

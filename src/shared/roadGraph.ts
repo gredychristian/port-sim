@@ -47,6 +47,11 @@
 // that end is where its trucks drive into the truck lane; when two are as
 // near, the one whose road runs the way the trucks would. The exit is the
 // service node nearest the other end.
+// A yard with the empty buffers at its ends (save version 32, GDD 4.3.3)
+// is served only at its short sides: a one-way road counts for an end
+// only when it touches that end (yardEndStrip, away from the corners), so
+// a road along a long side serves it at neither end. On a tie the road's
+// way decides, then the start of its length (e = -1, its first click).
 import { angleToDir, convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
 import { closestOnPath, cumulative, pathCrossings, pathPieces, rectEnds, roadPath } from './road';
 import type { GameMap, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
@@ -482,6 +487,28 @@ function isNewYard(shape: StructureShape): boolean {
   return shape.type === 'yardBlock' && shape.legacyLane !== true;
 }
 
+/** True for a container yard with the empty buffers at its ends (served at its short sides only). */
+function isBufferedYard(shape: StructureShape): boolean {
+  return isNewYard(shape) && shape.type === 'yardBlock' && shape.noEndBuffer !== true;
+}
+
+/** Meters of a yard's short side next to each corner that a road touching only there does not count for. */
+export const END_CORNER_M = 2;
+/** Thickness (meters, inward) of the strip along a yard's short side that a serving road touches. */
+const END_STRIP_M = 0.5;
+
+/**
+ * The strip just inside one end (short side) of a yard, e = -1 at the start
+ * of its length, +1 at its end: a road touching it touches that end, not
+ * only a corner (END_CORNER_M kept clear of each).
+ */
+export function yardEndStrip(shape: RectShape, e: -1 | 1): Vec2[] {
+  const d = angleToDir(shape.rotation);
+  const half = shape.lengthM / 2 - END_STRIP_M / 2;
+  const center = { x: shape.center.x + d.x * e * half, z: shape.center.z + d.z * e * half };
+  return rectCorners(center, shape.rotation, END_STRIP_M, shape.widthM - 2 * END_CORNER_M);
+}
+
 /**
  * The two ends of a new container yard (the middles of its short sides):
  * -1 at the start of its length, +1 at the end (along its rotation).
@@ -516,11 +543,15 @@ const YARD_END_TIE_M = 0.5;
 export function yardLane(graph: RoadGraph, shape: StructureShape, tolM: number): YardLane {
   const poly = rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
   const anchors = isNewYard(shape) ? yardEnds(shape) : [{ e: 1 as const, at: shape.center }];
-  // Of each one-way road touching it, the node nearest each anchor.
+  const buffered = isBufferedYard(shape);
+  const strips = buffered ? anchors.map((a) => yardEndStrip(shape, a.e)) : [];
+  // Of each one-way road touching it, the node nearest each anchor; with end buffers, only
+  // for the ends it touches.
   const near: { node: number; e: -1 | 1; d: number }[] = [];
   for (const { link, nodes } of graph.links) {
     if (!link.oneWay || !linkTouches(link, poly, tolM)) continue;
-    for (const a of anchors) {
+    for (const [i, a] of anchors.entries()) {
+      if (buffered && !linkTouches(link, strips[i]!, tolM)) continue;
       let best: { node: number; d: number } | null = null;
       for (const n of nodes) {
         const p = graph.nodes[n]!.pos;
@@ -544,24 +575,25 @@ export function yardLane(graph: RoadGraph, shape: StructureShape, tolM: number):
   };
   // An old yard: the nearest, the first found on a tie (as before version 31).
   const tie = isNewYard(shape) ? YARD_END_TIE_M : 0;
-  const pick = (list: typeof near, fits: (c: (typeof near)[number]) => boolean) => {
+  const pick = (list: typeof near, prefer: (c: (typeof near)[number]) => number) => {
     let best: (typeof near)[number] | null = null;
     for (const c of list) {
       if (!best || c.d < best.d - tie) best = c;
-      else if (Math.abs(c.d - best.d) <= tie && fits(c) && !fits(best)) best = c;
+      else if (Math.abs(c.d - best.d) <= tie && prefer(c) > prefer(best)) best = c;
     }
     return best;
   };
-  // In at an end, the trucks drive toward the other: dir = -e. A road running that way wins a tie.
+  // In at an end, the trucks drive toward the other: dir = -e. A road running that way wins a
+  // tie; then, with end buffers, the start of the yard's length.
   const arrive = pick(
     near.filter((c) => graph.in[c.node]!.length > 0),
-    (c) => tie > 0 && -c.e * flow(c.node) > 0,
+    (c) => (tie > 0 && -c.e * flow(c.node) > 0 ? 2 : 0) + (buffered && c.e === -1 ? 1 : 0),
   );
   const dir: 1 | -1 = arrive && arrive.e === 1 ? -1 : 1;
   const exitEnd = isNewYard(shape) ? dir : 1;
   const leave = pick(
     near.filter((c) => graph.out[c.node]!.length > 0 && c.e === exitEnd),
-    () => false,
+    () => 0,
   );
   return { arrive: arrive?.node ?? null, leave: leave?.node ?? null, dir };
 }

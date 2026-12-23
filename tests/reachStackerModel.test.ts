@@ -177,10 +177,11 @@ describe('movers layer: a reach stacker at work (motion from the sim)', () => {
     expect(p.x).toBeCloseTo(slot.x, 4);
     expect(p.z).toBeCloseTo(slot.z, 4);
     expect(p.y).toBeCloseTo(yardTierBaseY([], 1) + CONTAINER_HEIGHT_M, 4);
-    // At work it faces the rows, the spreader across it (along the block).
+    // At work it faces the rows, the spreader across it (along the block, either way round:
+    // it turns the least way, GDD 3.6.10).
     const key = m.keys[m.keys.length - 2]!;
     expect(Math.cos(key.heading - (YARD.rotation + Math.PI / 2))).toBeCloseTo(1, 6);
-    expect(Math.cos(key.yaw - YARD.rotation)).toBeCloseTo(1, 6);
+    expect(Math.abs(Math.sin(key.yaw - YARD.rotation))).toBeLessThan(1e-6);
     // Its front clear of the truck: it reaches over it.
     expect(key.x).toBeGreaterThan(spec.frontM + spec.truckClearM);
   });
