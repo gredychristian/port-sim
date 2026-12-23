@@ -19,6 +19,7 @@ import type { Command, CommandResult, SimEvent } from '../src/shared/protocol';
 import type { PlanItem } from '../src/shared/plan';
 import type { StructureShape, Unit, UnitPost, Vec2, YardBlockShape } from '../src/shared/types';
 import { angleToDir } from '../src/shared/geometry';
+import { yardShapeSize } from '../src/shared/yard';
 import rules from '../src/data/rules.json';
 import { stepWorld } from '../src/sim/clock';
 import { applyCommand } from '../src/sim/commands';
@@ -81,14 +82,22 @@ function layout({ M, t, n, city }: Site): StructureShape[] {
   const roadEnd = 300; // meters inland
   const gateLen = rules.gate.lengthM;
   const beyondGate = at(M, n, roadEnd + gateLen + 20);
-  const yards = [25, -25].map((side, i): YardBlockShape => ({
-    type: 'yardBlock',
-    center: at(at(M, n, 160), t, side),
-    rotation: angle(n),
-    lengthM: 200,
-    widthM: 40,
-    use: i === 0 ? 'import' : 'export',
-  }));
+  // 15 slots x 6 rows + 1 truck lane (GDD 4.3.3), the truck lane toward the
+  // road, with the reach stackers' 10 m strip between (road half 5 m).
+  const size = yardShapeSize(15, 6, rules.yard);
+  const off = 5 + rules.yard.reachStackerApronM + size.widthM / 2;
+  const yards = [1, -1].map((side, i): YardBlockShape => {
+    // The block's left (its rows) away from the road, so its right (the truck lane) toward it.
+    const left = { x: n.z, z: -n.x };
+    const away = (left.x * t.x + left.z * t.z) * side > 0;
+    return {
+      type: 'yardBlock',
+      center: at(at(M, n, 160), t, side * off),
+      rotation: angle(n) + (away ? 0 : Math.PI),
+      ...size,
+      use: i === 0 ? 'import' : 'export',
+    };
+  });
   // Each yard's one-way loop off the road (GDD 4.3.3): the road's middle across the block.
   const loop = (b: YardBlockShape) => {
     const d = angleToDir(b.rotation);

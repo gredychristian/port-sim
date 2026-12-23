@@ -45,7 +45,7 @@ export function specRows(item: EquipmentItem, handlingFactor = 1): [string, stri
   if (s.outreachM) rows.push(['Jangkauan', `${num(s.outreachM)} m`]);
   if (s.maxLiftT) rows.push(['Daya angkat', `${num(s.maxLiftT)} t`]);
   if (s.stackTiers) rows.push(['Tumpukan', `${num(s.stackTiers)} tier`]);
-  if (s.spanRows) rows.push(['Bentang', `${num(s.spanRows)} row`]);
+  if (s.spanRows) rows.push(['Bentang', `${num(s.spanRows)} baris + 1 jalur truk`]);
   if (s.teuCapacity) rows.push(['Kapasitas', `${num(s.teuCapacity)} TEU`]);
   if (s.maxSpeedKmh) rows.push(['Kecepatan jalan', `${num(s.maxSpeedKmh)} km/jam`]);
   if (s.speedKn) rows.push(['Kecepatan layar', `${num(s.speedKn)} knot`]);

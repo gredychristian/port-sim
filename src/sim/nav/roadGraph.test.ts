@@ -16,6 +16,8 @@ import { createWorld, type World } from '../world';
 import { serviceNodes } from '../../shared/roadGraph';
 import { startNode } from '../systems/units';
 import { built } from '../../shared/testing/built';
+import { testYard } from '../testing/yards';
+import { yardShapeSize } from '../../shared/yard';
 
 // Land is x 0..2000, z -2000..0; a city road runs north-south at x = 100.
 const MAP: GameMap = {
@@ -46,14 +48,11 @@ const access: RoadShape = {
   widthM: 10,
   oneWay: false,
 };
-const yard: YardBlockShape = {
-  type: 'yardBlock',
-  center: { x: 330, z: -1025 }, // touches the road's south edge
-  rotation: 0,
-  lengthM: 200,
-  widthM: 40,
-  use: 'import',
-};
+/** 15 slots x 6 rows + 1 truck lane, touching the road's edge. */
+const yard: YardBlockShape = testYard({
+  x: 330,
+  z: -1005 - yardShapeSize(15, 6, rules.yard).widthM / 2,
+});
 
 /** The yard's one-way loop off the access road: in west, along its far side, out east (GDD 4.3.3). */
 const oneWay = (ax: number, az: number, bx: number, bz: number): RoadShape => ({
@@ -64,10 +63,12 @@ const oneWay = (ax: number, az: number, bx: number, bz: number): RoadShape => ({
   widthM: 10,
   oneWay: true,
 });
+/** The far side of the yard's one-way loop: a 10 m road touching it. */
+const FAR_Z = yard.center.z - yard.widthM / 2 - 5;
 const loop: RoadShape[] = [
-  oneWay(210, -1000, 210, -1050),
-  oneWay(210, -1050, 450, -1050),
-  oneWay(450, -1050, 450, -1000),
+  oneWay(210, -1000, 210, FAR_Z),
+  oneWay(210, FAR_Z, 450, FAR_Z),
+  oneWay(450, FAR_Z, 450, -1000),
 ];
 
 function world(): World {
@@ -156,7 +157,7 @@ describe('road graph in the world', () => {
     applyPlan(w, { items: build(access) });
     const withRoad = w.roadGraph;
     expect(withRoad).not.toBe(empty);
-    expect(withRoad.nodes).toHaveLength(3); // both ends and the yard block's service point
+    expect(withRoad.nodes).toHaveLength(4); // both ends and the yard's service points (one per end)
     applyPlan(w, {
       items: [{ key: ++key, action: 'setYardUse', structureId: 100, use: 'export' }],
     });
@@ -196,9 +197,9 @@ describe('road graph in the world', () => {
     expect(JSON.parse(json).roadGraph).toBeUndefined();
     expect(JSON.parse(json).pathWarnings).toBeUndefined();
     const loaded = loadWorld(json);
-    // The access road (ends and the yard's service point) and the one-way road.
-    expect(loaded.roadGraph.nodes).toHaveLength(5);
-    expect(loaded.roadGraph.edges).toHaveLength(5);
+    // The access road (ends and the yard's service points, one per end) and the one-way road.
+    expect(loaded.roadGraph.nodes).toHaveLength(6);
+    expect(loaded.roadGraph.edges).toHaveLength(7);
     expect(loaded.pathWarnings.map((x) => [x.targetId, x.reason])).toEqual([[1, 'noYardIn']]);
     expect(loaded.events).toEqual([]); // nothing is new after a load
   });

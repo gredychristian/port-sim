@@ -119,6 +119,17 @@ import { goodGates } from '../nav/roadGraph';
 import { moveToward, unitSpeedMs } from '../offRoad';
 import { driveToQuayStop, leaveQuay } from '../quayTraffic';
 import { TRUCK_LENGTH_M } from '../quays';
+import {
+  driveToYardStop,
+  exitNode as yardExitNode,
+  findTrips,
+  leaveYard,
+  onYardPath,
+  pruneYardTrips,
+  yardEntryFree,
+  type YardDrive,
+} from '../yardTraffic';
+import { isLegacyYard } from '../../shared/yard';
 import { poolAt, poolSpotOf, slotsOf, usablePools } from '../truckPools';
 import {
   alongOf,
@@ -164,6 +175,8 @@ import {
   machinesIn,
   stackIn,
   yardShapeOf,
+  yardStackAlong,
+  type YardShape,
 } from './yard';
 
 const rules: RulesData = rulesJson;
@@ -235,7 +248,8 @@ function driveTo(
 ): boolean {
   const v = vehicles.get(d.id);
   if (!v) {
-    const start = startNode(w, d.pos);
+    // From the end of a yard's truck lane: by its leave node (sim/yardTraffic.ts).
+    const start = yardExitNode(w, d.id) ?? startNode(w, d.pos);
     if (start === null) return false;
     if (start === goal) return true;
     const nv = spawnVehicle(w, d.equipmentId, start, goal, {
@@ -292,6 +306,61 @@ function laneArrive(
   delete truck.parkAt;
   truck.heading = heading;
   return true;
+}
+
+/** A terminal truck's size and speed in a yard's truck lane. */
+function unitDrive(truck: Unit): YardDrive {
+  return { lengthM: vehicleSpec(truck.equipmentId).lengthM, speedMs: unitSpeedMs(truck) };
+}
+
+/** A cargo owner's truck's size and speed in a yard's truck lane. */
+const ownerDrive: YardDrive = {
+  lengthM: ownerTruckSpec.lengthM,
+  speedMs: ownerTruckSpec.topSpeedMs,
+};
+
+/**
+ * A truck on its way to a new container yard (sim/yardTraffic.ts): by
+ * road to its arrive node, where it waits on the road (in the queue)
+ * until the start of the truck lane is free, then along the lane to its
+ * stop level with `spot`. True while it stands there.
+ */
+function toYardStop(
+  w: World,
+  vehicles: Map<number, Vehicle>,
+  d: Driver,
+  block: YardShape,
+  node: number,
+  spot: Vec2,
+  drive: YardDrive,
+): boolean {
+  if (!onYardPath(w, d, block)) {
+    if (!driveTo(w, vehicles, d, node, true)) return false;
+    if (!yardEntryFree(w, block.id, d.id, drive.lengthM)) return false;
+    const v = vehicles.get(d.id);
+    if (v) {
+      removeVehicle(w, v.id);
+      vehicles.delete(v.id);
+    }
+  }
+  return driveToYardStop(w, d, block, spot, drive, SIM_DT);
+}
+
+/**
+ * A truck about to go somewhere: out of the new yard it stands in first,
+ * along its truck lane to the end (sim/yardTraffic.ts), unless it goes to
+ * that yard again (stayIn). True when it may go.
+ */
+function offYard(
+  w: World,
+  vehicles: Map<number, Vehicle>,
+  d: Driver,
+  drive: YardDrive,
+  stayIn?: YardShape,
+): boolean {
+  if (vehicles.has(d.id)) return true;
+  if (stayIn && !isLegacyYard(stayIn) && onYardPath(w, d, stayIn)) return true;
+  return leaveYard(w, d, drive, SIM_DT);
 }
 
 /** Where vehicles come to a place (a yard block: its one-way entry, shared/roadGraph.ts). */
@@ -598,7 +667,8 @@ function dischargePartner(
   for (const p of candidates) {
     const s = stretchOf(crane, Math.min(first.to, p.to), Math.max(first.to, p.to));
     if (!way.mayTake(s, !p.mine)) continue;
-    const stack = stackIn(w, blockId, 20); // the first's stack is kept already
+    // The first's stack is kept already; in a new yard the second goes beside it.
+    const stack = stackIn(w, blockId, 20, undefined, undefined, first.j.to);
     return stack ? { ...p, stack } : null;
   }
   return null;
@@ -770,6 +840,16 @@ function startLoad(
       if (first && (c.size !== 20 || c.loc.blockId !== first.blockId)) return [];
       const block = yardShapeOf(w, c.loc.blockId);
       if (!block) return [];
+      // In a new yard the second 20 ft stands near the first (its truck stops at the first's
+      // stack in the one-way lane, sim/yardTraffic.ts): the yard machine carries it only so far.
+      if (first && !isLegacyYard(block)) {
+        const a = w.containers.get(first.job.containerId);
+        const along = (x: Container) =>
+          x.loc.at === 'yard' ? yardStackAlong(w, block, x.loc.bay, x.size) : null;
+        const pa = a ? along(a) : null;
+        const pc = along(c);
+        if (pa === null || pc === null || Math.abs(pa - pc) > rules.jobs.pairAlongM) return [];
+      }
       const k = `${c.loc.blockId}:${c.loc.bay}:${c.loc.row}`;
       const above = (heights.get(k) ?? c.loc.tier) - c.loc.tier;
       return [{ j, c, block, above, d: dist(block.center, quay.center) }];
@@ -868,6 +948,11 @@ export function jobs(w: World): void {
   const plans: QuayPlans = new Map(); // the crane zones, worked out when first needed
   if (!stopped) startHatchMoves(w, plans); // a cover may need closing with no container left
   freeTrucksOffQuays(w);
+  if (w.traffic.graph === w.roadGraph) {
+    const vehicles = new Map(w.vehicles.map((v) => [v.id, v]));
+    keepYardTrips(w, vehicles);
+    freeTrucksOffYards(w, vehicles);
+  }
   sendTrucksHome(w);
   if (w.jobs.length === 0) return;
   dropExports(w);
@@ -911,9 +996,13 @@ function driveLoadTruck(w: World, vehicles: Map<number, Vehicle>, truck: Unit, l
     const block = yardShapeOf(w, c.loc.blockId);
     const node = nodeOf(w, block);
     if (!block || node === null || !offQuay(w, vehicles, truck)) return;
+    if (!offYard(w, vehicles, truck, unitDrive(truck), block)) return;
     const stack: YardStack = { blockId: block.id, bay: c.loc.bay, row: c.loc.row };
     const spot = laneSpot(w, stack, c.size) ?? truck.parkAt ?? truck.pos;
-    if (laneArrive(w, vehicles, truck, node, spot, block.rotation)) {
+    const there = isLegacyYard(block)
+      ? laneArrive(w, vehicles, truck, node, spot, block.rotation)
+      : toYardStop(w, vehicles, truck, block, node, spot, unitDrive(truck));
+    if (there) {
       for (const j of toBlock) {
         j.truckParked = true;
         j.stage = 'yard';
@@ -949,6 +1038,7 @@ function toQuay(w: World, vehicles: Map<number, Vehicle>, truck: Unit, quay: Qua
   const trip = w.quayTrips.get(truck.id);
   if (trip?.quayId === quay.id) return true;
   if (trip && !leaveQuay(w, truck, SIM_DT)) return false;
+  if (!offYard(w, vehicles, truck, unitDrive(truck))) return false;
   const node = nodeOf(w, quay);
   return node !== null && driveTo(w, vehicles, truck, node);
 }
@@ -982,10 +1072,15 @@ function driveDischargeTruck(
   const lead = going[0]!;
   const c = w.containers.get(lead.containerId);
   const to = lead.to;
-  const node = to ? nodeOf(w, yardShapeOf(w, to.blockId)) : null;
-  if (!c || !to || node === null || !offQuay(w, vehicles, truck)) return;
+  const block = to ? yardShapeOf(w, to.blockId) : undefined;
+  const node = nodeOf(w, block);
+  if (!c || !to || !block || node === null || !offQuay(w, vehicles, truck)) return;
+  if (!offYard(w, vehicles, truck, unitDrive(truck), block)) return;
   const spot = laneSpot(w, to, c.size) ?? truck.parkAt ?? truck.pos;
-  if (laneArrive(w, vehicles, truck, node, spot, yardShapeOf(w, to.blockId)!.rotation)) {
+  const there = isLegacyYard(block)
+    ? laneArrive(w, vehicles, truck, node, spot, block.rotation)
+    : toYardStop(w, vehicles, truck, block, node, spot, unitDrive(truck));
+  if (there) {
     for (const j of going) {
       j.truckParked = true;
       j.stage = 'yard';
@@ -1021,6 +1116,11 @@ function driveOwnerTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): bo
     save();
     return false;
   }
+  // Out of the yard's truck lane first (sim/yardTraffic.ts).
+  if (job.stage === 'out' && !offYard(w, vehicles, d, ownerDrive)) {
+    save();
+    return false;
+  }
   if (!job.passedGate) {
     const gate = gateNode(w, d.pos);
     if (gate === null) return false;
@@ -1052,7 +1152,17 @@ function driveOwnerTruck(w: World, vehicles: Map<number, Vehicle>, job: Job): bo
     const block = yardShapeOf(w, stack.blockId);
     const node = nodeOf(w, block);
     if (!block || node === null) return false;
-    // By road to the block, then off the road straight to its spot in the drive lane.
+    if (!isLegacyYard(block)) {
+      // By road to the yard, then along its truck lane to its stop.
+      const spot = laneSpot(w, stack, c.size) ?? d.pos;
+      const at = toYardStop(w, vehicles, d, block, node, spot, ownerDrive);
+      save();
+      if (!at) return false;
+      job.truckParked = true;
+      job.stage = 'yard';
+      return false;
+    }
+    // An old yard: by road to the block, then off the road straight to its spot in the drive lane.
     if (job.truckTo === undefined || vehicles.has(d.id)) {
       const at = driveTo(w, vehicles, d, node);
       save();
@@ -1093,6 +1203,61 @@ function freeTrucksOffQuays(w: World): void {
 }
 
 /**
+ * Free terminal trucks in a new yard's truck lane drive on out of it to
+ * its leave node, where they wait for their next job (sim/yardTraffic.ts),
+ * so they hold up no truck behind them.
+ */
+function freeTrucksOffYards(w: World, vehicles: Map<number, Vehicle>): void {
+  for (const u of w.units) {
+    if (u.truckJobs !== undefined || u.state !== 'idle' || !isTerminalTruck(u)) continue;
+    if (u.post?.at !== 'pool' || vehicles.has(u.id) || w.quayTrips.has(u.id)) continue;
+    const trip = w.yardTrips.get(u.id);
+    if (trip?.done) {
+      w.yardTrips.delete(u.id); // its job went: it waits at the leave node
+      continue;
+    }
+    leaveYard(w, u, unitDrive(u), SIM_DT, true);
+  }
+}
+
+/**
+ * The trips of the yards' truck lanes, once a step (sim/yardTraffic.ts):
+ * after load, the trucks in a yard find theirs again; trips of trucks that
+ * drove off or are gone end.
+ */
+function keepYardTrips(w: World, vehicles: Map<number, Vehicle>): void {
+  if (!w.yardTripsFound) {
+    w.yardTripsFound = true;
+    const parkedIn = (ids: readonly number[] | undefined) =>
+      (ids ?? []).some((id) => {
+        const j = w.jobs.find((x) => x.id === id);
+        return j?.stage === 'yard' && j.truckParked === true;
+      });
+    const trucks = [
+      ...w.units
+        .filter((u) => isTerminalTruck(u) && !vehicles.has(u.id))
+        .map((u) => ({ d: u, drive: unitDrive(u), parked: parkedIn(u.truckJobs) })),
+      ...w.jobs
+        .filter((j) => j.truckId !== undefined && j.truckPos && !vehicles.has(j.truckId))
+        .map((j) => ({
+          d: { id: j.truckId!, pos: j.truckPos!, heading: j.truckHeading ?? 0 },
+          drive: ownerDrive,
+          parked: j.stage === 'yard' && j.truckParked === true,
+        })),
+    ];
+    findTrips(w, trucks);
+  }
+  if (w.yardTrips.size === 0) return;
+  pruneYardTrips(w, (id) => {
+    const v = vehicles.get(id);
+    if (v) return v.pos;
+    const u = w.units.find((x) => x.id === id);
+    if (u) return u.pos;
+    return w.jobs.find((j) => j.truckId === id)?.truckPos ?? null;
+  });
+}
+
+/**
  * Idle terminal trucks drive home (GDD 3.5.1): to a free slot of the
  * nearest truck pool, by road to its node and then off the road to the
  * slot, where they stand facing the way out until a job calls them. A truck
@@ -1110,7 +1275,8 @@ function sendTrucksHome(w: World): void {
       u.post?.at === 'pool' &&
       u.state === 'idle' &&
       u.truckJobs === undefined &&
-      !w.quayTrips.has(u.id), // still driving off a quay (freeTrucksOffQuays)
+      !w.quayTrips.has(u.id) && // still driving off a quay (freeTrucksOffQuays)
+      !w.yardTrips.has(u.id), // still driving out of a yard (freeTrucksOffYards)
   );
   if (trucks.length === 0) return;
   // The spots taken in the pools: trucks parked there or on their way to one.

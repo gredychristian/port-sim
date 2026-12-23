@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { gameMapOf } from '../../shared/map';
-import type { Unit } from '../../shared/types';
+import type { Container, Unit } from '../../shared/types';
+import { yardSlotCenter } from '../../shared/geometry';
 import { stepWorld } from '../clock';
 import { applyPlan, yardBlocksOf } from '../build';
 import { applyCommand } from '../commands';
@@ -16,9 +17,11 @@ import {
   addUnit,
   berthedShip,
   equippedTerminal,
+  makeLegacyYard,
   runUntil,
   terminal,
 } from '../testing/terminal';
+import { testYard } from '../testing/yards';
 import { createWorld, type World } from '../world';
 import {
   SAVE_FORMAT,
@@ -992,14 +995,7 @@ describe('terrain in the save (version 18)', () => {
         {
           key: 1,
           action: 'build',
-          shape: {
-            type: 'yardBlock',
-            center: { x: 11_000, z: -3000 },
-            rotation: 0,
-            lengthM: 200,
-            widthM: 40,
-            use: 'import',
-          },
+          shape: testYard({ x: 11_000, z: -3000 }, 15, 8),
         },
       ],
     });
@@ -1026,7 +1022,10 @@ describe('terrain in the save (version 18)', () => {
     const loaded = loadPlayableWorld(JSON.stringify(v17));
     // The same heights as the game that built the yard: preset plus flattening.
     expect(loaded.map!.terrain.heights).toEqual(w.map!.terrain.heights);
-    expect(loaded.structures).toEqual(w.structures);
+    // Every yard of a save before version 31 is an old one (legacyLane).
+    expect(loaded.structures).toEqual(
+      w.structures.map((x) => (x.type === 'yardBlock' ? { ...x, legacyLane: true } : x)),
+    );
     expect(loaded.seaWarnings).toEqual([]);
     // And it saves as version 18 from then on.
     expect(JSON.parse(saveWorld(loaded, SAVED_AT)).version).toBe(SAVE_VERSION);
@@ -1377,8 +1376,15 @@ describe('version 23: the spreader of a yard machine', () => {
 });
 
 describe('version 24: driving off the road to a spot', () => {
+  /** The terminal with its yard an old one (save version 30 and before): trucks drive off the road to a spot. */
+  function oldYardTerminal() {
+    const t = equippedTerminal(1);
+    makeLegacyYard(t.w, t.yardId);
+    return t;
+  }
+
   it('save -> load -> save gives the same JSON with trucks driving off the road', () => {
-    const { w, trucks } = equippedTerminal(1);
+    const { w, trucks } = oldYardTerminal();
     berthedShip(w, 1);
     const [c] = [...w.containers.values()];
     // The terminal truck drives off the road into the block's drive lane.
@@ -1400,7 +1406,7 @@ describe('version 24: driving off the road to a spot', () => {
   });
 
   it('loads a version 23 save: a unit with no spot drives on from where it stands', () => {
-    const { w, trucks } = equippedTerminal(1);
+    const { w, trucks } = oldYardTerminal();
     berthedShip(w, 1);
     const [c] = [...w.containers.values()];
     runUntil(w, () => trucks[0]!.parkAt !== undefined, 200_000);
@@ -1419,7 +1425,7 @@ describe('version 24: driving off the road to a spot', () => {
   });
 
   it('refuses a bad spot', () => {
-    const { w, trucks } = equippedTerminal(1);
+    const { w, trucks } = oldYardTerminal();
     berthedShip(w, 1);
     runUntil(w, () => trucks[0]!.parkAt !== undefined, 200_000);
     const data = JSON.parse(saveWorld(w, SAVED_AT));
@@ -1455,5 +1461,73 @@ describe('version 30: 1200x instead of 600x', () => {
       const v29 = { ...JSON.parse(json), version: 29, speed: old };
       expect(loadWorld(JSON.stringify(v29)).speed).toBe(now);
     }
+  });
+});
+
+describe('version 31: container yards sized in slots and rows', () => {
+  /** playedWorld with its yard an old one (the 15 m drive lane) and containers on its stacks. */
+  function oldYardWorld(): World {
+    const w = playedWorld();
+    const yard = w.structures.find((x) => x.type === 'yardBlock')!;
+    if (yard.type === 'yardBlock') yard.legacyLane = true;
+    w.yardBlocks = yardBlocksOf(w.structures);
+    const block = w.yardBlocks[0]!;
+    const spots: [number, number][] = [
+      [0, 0],
+      [2, block.rows - 1],
+      [block.bays - 2, 1],
+    ];
+    for (const [bay, row] of spots) {
+      const c: Container = {
+        id: w.nextId++,
+        code: `OLDY ${w.nextId}`,
+        size: 40,
+        highCube: false,
+        weightT: 12,
+        flow: 'export',
+        lineId: 'lembayung',
+        contractId: 0,
+        loc: { at: 'yard', blockId: block.id, bay, row, tier: 1 },
+      };
+      w.containers.set(c.id, c);
+    }
+    return w;
+  }
+
+  /** Where each container in a yard stands on the ground. */
+  const where = (x: World) =>
+    [...x.containers.values()].flatMap((c) => {
+      if (c.loc.at !== 'yard') return [];
+      const loc = c.loc;
+      const b = x.yardBlocks.find((y) => y.id === loc.blockId)!;
+      return [[c.id, yardSlotCenter(b, loc.bay, loc.row, c.size)] as const];
+    });
+
+  it('loads a version 30 save: its yards keep the old layout, so no container moves', () => {
+    const w = oldYardWorld();
+    const before = where(w);
+    expect(before).toHaveLength(3);
+    const v30 = JSON.parse(saveWorld(w, SAVED_AT));
+    v30.version = 30;
+    for (const x of v30.structures) delete x.legacyLane;
+    const loaded = loadWorld(JSON.stringify(v30));
+    expect(loaded.structures.find((x) => x.type === 'yardBlock')).toMatchObject({
+      legacyLane: true,
+    });
+    expect(where(loaded)).toEqual(before);
+    const json = saveWorld(loaded, SAVED_AT);
+    expect(JSON.parse(json).version).toBe(SAVE_VERSION);
+    expect(saveWorld(loadWorld(json), SAVED_AT)).toBe(json);
+  });
+
+  it('keeps a new yard new, and refuses a bad legacyLane', () => {
+    const w = playedWorld();
+    const json = saveWorld(w, SAVED_AT);
+    expect(loadWorld(json).structures.find((x) => x.type === 'yardBlock')).not.toHaveProperty(
+      'legacyLane',
+    );
+    const data = JSON.parse(json);
+    data.structures.find((x: { type: string }) => x.type === 'yardBlock').legacyLane = 'ya';
+    expect(() => loadWorld(JSON.stringify(data))).toThrow('legacyLane');
   });
 });

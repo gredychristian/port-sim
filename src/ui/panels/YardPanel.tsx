@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import { KIND_LABEL } from '../../shared/naming';
 import type { ContainerFlow } from '../../shared/types';
-import { yardLayout } from '../../shared/yard';
+import { isLegacyYard, yardLayout, yardSizeText } from '../../shared/yard';
 import { flowLabel } from '../design';
 import { useGameStore } from '../store';
 import { EntityHeader } from './EntityHeader';
@@ -53,11 +53,8 @@ export function YardPanel() {
         <dd>{KIND_LABEL[yard.kind]}</dd>
         <dt>Ukuran</dt>
         <dd>
-          {Math.round(yard.lengthM)} × {Math.round(yard.widthM)} m
-        </dd>
-        <dt>Row × lajur</dt>
-        <dd>
-          {layout.rows} × {layout.lanes} ({layout.slots} slot)
+          {yardSizeText(layout.lanes, layout.rows)}
+          {isLegacyYard(yard) && <div className="text-muted">Tata letak lama: jalur alat 15 m</div>}
         </dd>
         <dt>Kapasitas</dt>
         <dd>

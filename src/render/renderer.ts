@@ -127,11 +127,11 @@ export function createRenderer(container: HTMLElement): Renderer {
     clock.reset(); // a new world: start over at its next snapshot, even back in time
     movers.reset();
     movers.setEquipment(full.equipment, full.gateTrucks);
-    structures.setWorld(full.map, full.buildRules);
+    structures.setWorld(full.map, full.buildRules, full.equipment);
     structures.setModels(full.structureModels);
     structures.setStructures(full.structures);
     surface.setStructures(full.structures);
-    preview.setWorld(full.map, full.buildRules);
+    preview.setWorld(full.map, full.buildRules, full.structureModels, full.equipment);
     pathPoints = full.pathWarnings.map((w) => w.at);
     seaPoints = full.seaWarnings.map((w) => w.at);
     showWarnings();

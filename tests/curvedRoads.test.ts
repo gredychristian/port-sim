@@ -20,6 +20,7 @@ import { createTraffic, spawnVehicle, vehicles } from '../src/sim/systems/vehicl
 import { createWorld } from '../src/sim/world';
 import { roadEndsOf, roadFromPoints, roadPathsOf, snapRoadPoint } from '../src/ui/drawRoad';
 import { built } from '../src/shared/testing/built';
+import { testYard } from '../src/sim/testing/yards';
 
 /** A road from a to b, curved toward bend when given (as the road tool makes it). */
 function road(a: Vec2, b: Vec2, bend?: Vec2, widthM = 10): RoadShape {
@@ -71,14 +72,7 @@ describe('curved roads: plan rules', () => {
   });
 
   it('checks overlap along the curve, not along the straight line between its ends', () => {
-    const yard = (x: number, z: number): YardBlockShape => ({
-      type: 'yardBlock',
-      center: { x, z },
-      rotation: 0,
-      lengthM: 60,
-      widthM: 40,
-      use: 'import',
-    });
+    const yard = (x: number, z: number): YardBlockShape => testYard({ x, z }, 5, 10);
     // Inside the turn, on the straight line A-B but clear of the curve: fine.
     expect(reasons([road(A, B, C), yard(600, -600)])).toEqual([]);
     // Toward the bend, where the curve runs (far from the line A-B): overlaps.

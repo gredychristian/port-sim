@@ -24,7 +24,9 @@
 //    point: where outside trucks come in from the city.
 //    A link that touches a service target (quay, yard block, gate) gets a
 //    point where it comes closest to the target's center: its service
-//    point, where vehicles stop for it.
+//    point, where vehicles stop for it. A new container yard gets one
+//    nearest each of its two ends instead (serviceAnchors): its trucks
+//    drive in at one end and out at the other (GDD 4.3.3).
 // 5. Joined points and points closer than MERGE_M on one link become one
 //    node. Neighbouring nodes along a link get an edge: both ways, or only
 //    from end A to end B on a one-way road.
@@ -40,8 +42,12 @@
 // (its service point has an edge arriving) and leave by one that leads
 // away from it (an edge leaving): two roads, an entry ending at the block
 // and an exit starting there, or one one-way road running along it. Two-way
-// roads that touch a block do not serve it (serviceNodes).
-import { convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
+// roads that touch a block do not serve it (serviceNodes). For a new yard
+// (yardLane) the entry is the service node nearest one of its ends, and
+// that end is where its trucks drive into the truck lane; when two are as
+// near, the one whose road runs the way the trucks would. The exit is the
+// service node nearest the other end.
+import { angleToDir, convexPolygonsTouch, rectCorners, segmentDistance } from './geometry';
 import { closestOnPath, cumulative, pathCrossings, pathPieces, rectEnds, roadPath } from './road';
 import type { GameMap, MapRoad, RectShape, RoadRules, StructureShape, Vec2 } from './types';
 
@@ -169,7 +175,7 @@ export function buildRoadGraph(
   links: readonly RoadLink[],
   cityRoads: readonly MapRoad[],
   tolM: number,
-  targets: readonly { center: Vec2; poly: readonly Vec2[] }[] = [],
+  targets: readonly { anchors: readonly Vec2[]; poly: readonly Vec2[] }[] = [],
 ): RoadGraph {
   const points: Point[] = [];
   const parent: number[] = [];
@@ -250,7 +256,7 @@ export function buildRoadGraph(
   for (const target of targets) {
     links.forEach((link, i) => {
       if (!linkTouches(link, target.poly, tolM)) return;
-      add(i, closestOnPath(target.center, link.path).t, false, true);
+      for (const at of target.anchors) add(i, closestOnPath(at, link.path).t, false, true);
     });
   }
 
@@ -405,7 +411,7 @@ export function buildRoadNetwork(
     return link ? [link] : [];
   });
   const targets = shapes.filter(isPathTarget).map((s) => ({
-    center: s.center,
+    anchors: serviceAnchors(s),
     poly: rectCorners(s.center, s.rotation, s.lengthM, s.widthM),
   }));
   return buildRoadGraph(links, map?.roads ?? [], rules.joinToleranceM, targets);
@@ -471,6 +477,95 @@ export interface ServiceNodes {
   leave: number | null;
 }
 
+/** True for a container yard sized in slots and rows (not an old one with the 15 m lane). */
+function isNewYard(shape: StructureShape): boolean {
+  return shape.type === 'yardBlock' && shape.legacyLane !== true;
+}
+
+/**
+ * The two ends of a new container yard (the middles of its short sides):
+ * -1 at the start of its length, +1 at the end (along its rotation).
+ */
+export function yardEnds(shape: RectShape): { e: -1 | 1; at: Vec2 }[] {
+  const d = angleToDir(shape.rotation);
+  const h = shape.lengthM / 2;
+  return ([-1, 1] as const).map((e) => ({
+    e,
+    at: { x: shape.center.x + d.x * e * h, z: shape.center.z + d.z * e * h },
+  }));
+}
+
+/** The points of a target that its service points come nearest to (see the top of this file). */
+export function serviceAnchors(shape: StructureShape): Vec2[] {
+  return isNewYard(shape) ? yardEnds(shape).map((x) => x.at) : [{ ...shape.center }];
+}
+
+/**
+ * The truck lane of a container yard: where trucks come (arrive) and go
+ * (leave), and which way they drive along it: dir 1 along the yard's
+ * rotation (in at its -1 end), -1 the other way. See the top of this file.
+ * An old yard: the service nodes nearest its center, dir 1.
+ */
+export interface YardLane extends ServiceNodes {
+  dir: 1 | -1;
+}
+
+/** Ends this close (meters) count as equally near a node. */
+const YARD_END_TIE_M = 0.5;
+
+export function yardLane(graph: RoadGraph, shape: StructureShape, tolM: number): YardLane {
+  const poly = rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
+  const anchors = isNewYard(shape) ? yardEnds(shape) : [{ e: 1 as const, at: shape.center }];
+  // Of each one-way road touching it, the node nearest each anchor.
+  const near: { node: number; e: -1 | 1; d: number }[] = [];
+  for (const { link, nodes } of graph.links) {
+    if (!link.oneWay || !linkTouches(link, poly, tolM)) continue;
+    for (const a of anchors) {
+      let best: { node: number; d: number } | null = null;
+      for (const n of nodes) {
+        const p = graph.nodes[n]!.pos;
+        const d = Math.hypot(p.x - a.at.x, p.z - a.at.z);
+        if (!best || d < best.d) best = { node: n, d };
+      }
+      if (best) near.push({ ...best, e: a.e });
+    }
+  }
+  const along = angleToDir(shape.rotation);
+  // How far the roads into a node run along the yard's length (+ along its rotation).
+  const flow = (n: number) => {
+    let sum = 0;
+    for (const e of graph.in[n]!) {
+      const a = graph.nodes[graph.edges[e]!.from]!.pos;
+      const b = graph.nodes[n]!.pos;
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      if (len > 0) sum += ((b.x - a.x) * along.x + (b.z - a.z) * along.z) / len;
+    }
+    return sum;
+  };
+  // An old yard: the nearest, the first found on a tie (as before version 31).
+  const tie = isNewYard(shape) ? YARD_END_TIE_M : 0;
+  const pick = (list: typeof near, fits: (c: (typeof near)[number]) => boolean) => {
+    let best: (typeof near)[number] | null = null;
+    for (const c of list) {
+      if (!best || c.d < best.d - tie) best = c;
+      else if (Math.abs(c.d - best.d) <= tie && fits(c) && !fits(best)) best = c;
+    }
+    return best;
+  };
+  // In at an end, the trucks drive toward the other: dir = -e. A road running that way wins a tie.
+  const arrive = pick(
+    near.filter((c) => graph.in[c.node]!.length > 0),
+    (c) => tie > 0 && -c.e * flow(c.node) > 0,
+  );
+  const dir: 1 | -1 = arrive && arrive.e === 1 ? -1 : 1;
+  const exitEnd = isNewYard(shape) ? dir : 1;
+  const leave = pick(
+    near.filter((c) => graph.out[c.node]!.length > 0 && c.e === exitEnd),
+    () => false,
+  );
+  return { arrive: arrive?.node ?? null, leave: leave?.node ?? null, dir };
+}
+
 /**
  * The service nodes of a target. A quay or gate: its targetNode both ways.
  * A yard block: of the one-way roads that touch it, the node of each
@@ -483,21 +578,7 @@ export function serviceNodes(graph: RoadGraph, shape: StructureShape, tolM: numb
     const node = targetNode(graph, shape, tolM);
     return { arrive: node, leave: node };
   }
-  const poly = rectCorners(shape.center, shape.rotation, shape.lengthM, shape.widthM);
-  const dist = (n: number) => {
-    const p = graph.nodes[n]!.pos;
-    return Math.hypot(p.x - shape.center.x, p.z - shape.center.z);
-  };
-  let arrive: number | null = null;
-  let leave: number | null = null;
-  for (const { link, nodes } of graph.links) {
-    if (!link.oneWay || !linkTouches(link, poly, tolM)) continue;
-    let node: number | null = null;
-    for (const n of nodes) if (node === null || dist(n) < dist(node)) node = n;
-    if (node === null) continue;
-    if (graph.in[node]!.length > 0 && (arrive === null || dist(node) < dist(arrive))) arrive = node;
-    if (graph.out[node]!.length > 0 && (leave === null || dist(node) < dist(leave))) leave = node;
-  }
+  const { arrive, leave } = yardLane(graph, shape, tolM);
   return { arrive, leave };
 }
 

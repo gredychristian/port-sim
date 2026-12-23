@@ -7,7 +7,10 @@
 // after the plan (warnings), total cost against the money, and Setujui /
 // Batal / Hapus objek.
 import { useState } from 'react';
-import { resizeCost, shapeCost, type PlanItem } from '../../shared/plan';
+import { LEGACY_YARD_RESIZE, resizeCost, shapeCost, type PlanItem } from '../../shared/plan';
+import { YARD_SLOT_LENGTH_M } from '../../shared/geometry';
+import { yardLayout, yardSizeText } from '../../shared/yard';
+import { yardFitText } from '../../shared/yardFit';
 import { minCurveRadiusM, roadLengthM } from '../../shared/road';
 import type {
   BerthRules,
@@ -17,6 +20,7 @@ import type {
   Structure,
   StructureShape,
   Vec2,
+  YardBlockShape,
 } from '../../shared/types';
 import { formatMoney, formatNumber } from '../../shared/units';
 import {
@@ -55,7 +59,7 @@ import { useGameStore, type PlanTool } from '../store';
 /** What to do next, by tool and by how many points are already clicked. */
 function hintFor(tool: PlanTool, clicked: number, curve: boolean, resizing: boolean): string {
   if (resizing) {
-    return 'Gerakkan kursor untuk memindah sisi ini, lalu klik. Sisi menempel ke garis sisi lain di dekatnya (garis putus-putus). Klik kanan untuk batal.';
+    return 'Gerakkan kursor untuk memindah sisi ini, lalu klik. Sisi menempel ke garis sisi lain di dekatnya (garis putus-putus); sisi container yard menempel per slot atau per baris. Klik kanan untuk batal.';
   }
   if (tool === 'select') {
     return 'Klik objek untuk memilihnya. Dermaga atau container yard yang terpilih punya kotak putih di tiap sisi: klik kotak itu untuk mengubah ukurannya.';
@@ -79,15 +83,22 @@ function hintFor(tool: PlanTool, clicked: number, curve: boolean, resizing: bool
     quay: 'Klik titik awal sisi panjang dermaga, sebaiknya di garis pantai atau di ujung trestle.',
     trestle: 'Klik titik awal trestle di daratan.',
     yardBlock:
-      'Klik titik awal sisi panjang container yard. Sisi pertama ini menjadi jalur alat. Impor atau ekspor diatur nanti di tampilan 3D.',
+      'Klik titik awal sisi panjang container yard. Sisi pertama ini menjadi jalur truk. Impor atau ekspor diatur nanti di tampilan 3D.',
     truckPool:
       'Klik titik awal sisi panjang pool truk. Truk parkir berbaris menghadap arah garis ini (dari titik awal ke titik akhir) dan keluar di ujung akhirnya.',
   }[tool];
-  const steps = [
-    start,
-    'Klik titik akhir sisi itu (panjang dan arah).',
-    'Gerakkan kursor ke samping, lalu klik untuk lebarnya. Klik kanan untuk batal.',
-  ];
+  const steps =
+    tool === 'yardBlock'
+      ? [
+          start,
+          'Klik titik akhir sisi itu: panjangnya menempel per slot (1 slot = 1 container 40 ft).',
+          'Gerakkan kursor ke samping untuk jumlah baris container (6 sampai 10), lalu klik. Klik kanan untuk batal.',
+        ]
+      : [
+          start,
+          'Klik titik akhir sisi itu (panjang dan arah).',
+          'Gerakkan kursor ke samping, lalu klik untuk lebarnya. Klik kanan untuk batal.',
+        ];
   return steps[Math.min(clicked, 2)]!;
 }
 
@@ -123,6 +134,23 @@ function lengthOf(s: StructureShape): number {
   return s.type === 'road' ? roadLengthM(s) : s.lengthM;
 }
 
+/** The size of a shape for the player: a container yard in boxes (GDD 4.3.3), others in meters. */
+function sizeText(s: StructureShape): string {
+  if (s.type === 'yardBlock') {
+    const { slots, rows } = yardSize(s);
+    return yardSizeText(slots, rows);
+  }
+  return `${meters(lengthOf(s))} × ${meters(s.widthM)}`;
+}
+
+/** Slots and rows of a yard shape, whole (an old yard: those of its grid). */
+function yardSize(s: YardBlockShape): { slots: number; rows: number } {
+  const rules = useGameStore.getState().buildRules;
+  if (!rules) return { slots: 0, rows: 0 };
+  const layout = yardLayout(s, rules.yard);
+  return { slots: layout.lanes, rows: layout.rows };
+}
+
 /** A built structure's name ("Dermaga 1"), or its id when it is gone. */
 function nameOf(id: number, structures: readonly Structure[]): string {
   return structures.find((x) => x.id === id)?.name ?? `bangunan #${id}`;
@@ -139,14 +167,18 @@ function itemLabel(item: PlanItem, structures: readonly Structure[]): string {
         s.type === 'road' && s.lanes === 2 ? '4 lajur' : null,
       ].filter((x) => x !== null);
       const extra = extras.length > 0 ? ` (${extras.join(', ')})` : '';
-      return `${shapeLabel(s)}${extra} ${meters(lengthOf(s))} × ${meters(s.widthM)}`;
+      return `${shapeLabel(s)}${extra} ${sizeText(s)}`;
     }
     case 'demolish':
       return `Bongkar ${nameOf(item.structureId, structures)}`;
     case 'setYardUse':
       return `${nameOf(item.structureId, structures)} jadi ${flowLabel(item.use)}`;
     case 'resize':
-      return `Ubah ukuran ${nameOf(item.structureId, structures)} jadi ${meters(item.rect.lengthM)} × ${meters(item.rect.widthM)}`;
+      return `Ubah ukuran ${nameOf(item.structureId, structures)} jadi ${sizeText(
+        structures.find((x) => x.id === item.structureId)?.type === 'yardBlock'
+          ? { type: 'yardBlock', use: 'import', ...item.rect }
+          : { type: 'quay', ...item.rect },
+      )}`;
   }
 }
 
@@ -198,7 +230,9 @@ export function DesignPanel() {
       {(isDrawTool(tool) || tool === 'road') && <AngleOptions />}
       {tool === 'road' && <RoadOptions />}
       {tool === 'gate' && <GateOptions />}
-      {guide?.length === 2 && <GuideText a={guide[0]!} b={guide[1]!} road={tool === 'road'} />}
+      {guide?.length === 2 && (
+        <GuideText a={guide[0]!} b={guide[1]!} road={tool === 'road'} yard={tool === 'yardBlock'} />
+      )}
 
       {focus && (
         <FocusBlock
@@ -290,12 +324,14 @@ export function DesignPanel() {
 }
 
 /** Length and angle of the line being drawn: a rectangle's first side, or toward a road's bend. */
-function GuideText(props: { a: Vec2; b: Vec2; road: boolean }) {
-  const { a, b, road } = props;
+function GuideText(props: { a: Vec2; b: Vec2; road: boolean; yard: boolean }) {
+  const { a, b, road, yard } = props;
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
   return (
     <p className="design-hint">
-      {road ? 'Ke titik sudut' : 'Sisi pertama'}: {meters(Math.hypot(b.x - a.x, b.z - a.z))}, sudut{' '}
-      {lineDegrees(lineAngle(a, b))}
+      {road ? 'Ke titik sudut' : 'Sisi pertama'}:{' '}
+      {yard ? `${count(Math.round(len / YARD_SLOT_LENGTH_M))} slot (${meters(len)})` : meters(len)},
+      sudut {lineDegrees(lineAngle(a, b))}
     </p>
   );
 }
@@ -527,16 +563,21 @@ function FocusBlock(props: {
   const { focus, berth, tiers, shipClasses, canDemolish } = props;
   const quay = focus.quay;
   const yard = focus.yard;
+  const equipment = useGameStore((s) => s.equipment);
   const shape: RectShape = focus.shape;
   const smallest = [...shipClasses].sort((a, b) => a.lengthM - b.lengthM)[0];
   return (
     <div className="design-section design-focus">
       <div className="design-section-title">{focus.title}</div>
       <dl className="design-totals">
-        <dt>Panjang</dt>
-        <dd>{meters(lengthOf(focus.shape))}</dd>
-        <dt>Lebar</dt>
-        <dd>{meters(focus.shape.widthM)}</dd>
+        {!yard && (
+          <>
+            <dt>Panjang</dt>
+            <dd>{meters(lengthOf(focus.shape))}</dd>
+            <dt>Lebar</dt>
+            <dd>{meters(focus.shape.widthM)}</dd>
+          </>
+        )}
         <dt>Sudut</dt>
         <dd>{lineDegrees(shape.rotation)}</dd>
         {focus.shape.type === 'road' && (
@@ -565,10 +606,8 @@ function FocusBlock(props: {
         )}
         {yard && (
           <>
-            <dt>Row</dt>
-            <dd>{count(yard.layout.rows)}</dd>
-            <dt>Lajur slot</dt>
-            <dd>{count(yard.layout.lanes)}</dd>
+            <dt>Ukuran</dt>
+            <dd>{yardSizeText(yard.layout.lanes, yard.layout.rows)}</dd>
             <dt>Slot</dt>
             <dd>{count(yard.layout.slots)}</dd>
             <dt>Kapasitas ({tiers} tier)</dt>
@@ -576,6 +615,12 @@ function FocusBlock(props: {
           </>
         )}
       </dl>
+      {yard && !yard.legacy && (
+        <div className="design-hint">
+          Alat yang cocok: {yardFitText(yard.layout.rows, equipment)}
+        </div>
+      )}
+      {yard?.legacy && <div className="design-hint">{LEGACY_YARD_RESIZE}</div>}
       {yard && (
         <div className="design-options">
           <span>Peruntukan:</span>

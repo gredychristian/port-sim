@@ -16,6 +16,7 @@ import { addDebugTrucks, clearDebugTrucks, debugTrips, parkSpotIn } from '../src
 import { vehicleSpec, type Vehicle } from '../src/sim/systems/vehicles';
 import { createWorld, type World } from '../src/sim/world';
 import { oneWayLoop, yardLoop } from '../src/sim/testing/terminal';
+import { testYard } from '../src/sim/testing/yards';
 
 const L = vehicleSpec('terminal-truck').lengthM;
 
@@ -30,14 +31,9 @@ function road(ax: number, az: number, bx: number, bz: number): RoadShape {
   };
 }
 
-const yard = (x: number, z: number, rotation = 0): YardBlockShape => ({
-  type: 'yardBlock',
-  center: { x, z },
-  rotation,
-  lengthM: 200,
-  widthM: 40,
-  use: 'import',
-});
+/** 15 slots x 8 rows + 1 truck lane. */
+const yard = (x: number, z: number, rotation = 0): YardBlockShape =>
+  testYard({ x, z }, 15, 8, rotation);
 
 /**
  * A gate at the west end of a 1.2 km main road, yard blocks on both sides
@@ -128,12 +124,11 @@ describe('debug trucks', () => {
   });
 
   it('parks a truck just inside the yard edge, near where it stopped', () => {
-    const block = yard(330, -1025); // 200 x 40 m, x 230..430, z -1045..-1005
+    const block = yard(330, -1025); // its north edge at z = -1025 + width / 2
     // Stopped on the road north of the block: parks inside, 11 m (half a truck + margin) in.
-    expect(parkSpotIn(block, { x: 300, z: -1000 }, L)).toEqual({
-      x: 300,
-      z: -1005 - (L / 2 + 2),
-    });
+    const spot = parkSpotIn(block, { x: 300, z: -1000 }, L);
+    expect(spot.x).toBeCloseTo(300, 9);
+    expect(spot.z).toBeCloseTo(-1025 + block.widthM / 2 - (L / 2 + 2), 9);
     // A block too narrow for the margin: its middle line.
     const thin = { ...block, widthM: 10 };
     expect(parkSpotIn(thin, { x: 300, z: -1000 }, L).z).toBeCloseTo(-1025);

@@ -8,6 +8,7 @@ import { applyCommand } from './commands';
 import { PRICES } from './prices';
 import { buildSnapshot } from './snapshot';
 import { createWorld, type World } from './world';
+import { testYard } from './testing/yards';
 
 /** A small made-up map: land is the square x 0..2000, z -2000..0 (5 m high), the rest is sea. */
 const MAP: GameMap = COAST_MAP;
@@ -26,16 +27,9 @@ function box(x: number, z: number, lengthM = 100, widthM = 50): TestBoxShape {
 
 const build = (key: number, shape: TestBoxShape): PlanItem => ({ key, action: 'build', shape });
 
-/** 200 x 40 m on land: 15 slot lanes, 8 rows. */
+/** 15 slots x 8 rows + 1 truck lane on land. */
 function yardBlock(): YardBlockShape {
-  return {
-    type: 'yardBlock',
-    center: { x: 1000, z: -1000 },
-    rotation: 0,
-    lengthM: 200,
-    widthM: 40,
-    use: 'import',
-  };
+  return testYard({ x: 1000, z: -1000 }, 15, 8);
 }
 const plan = (...items: PlanItem[]): Plan => ({ items });
 

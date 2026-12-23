@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "quay": {
     "coping": { "widthM": 1, "heightM": 0.2 },
     "edgeLine": { "widthM": 0.3, "insetM": 1.15 },
@@ -27,7 +27,10 @@
   "yard": {
     "markWidthM": 0.15,
     "laneLineWidthM": 0.3,
-    "useBandM": 1,
+    "plus": { "armM": 0.9, "widthM": 0.3 },
+    "wheelTrack": { "lineM": 0.2, "hatchSpacingM": 2, "hatchWidthM": 0.25 },
+    "arrow": { "spacingM": 25, "lengthM": 5, "widthM": 1.4, "headM": 2 },
+    "letter": { "heightM": 2.6, "strokeM": 0.35, "gapM": 0.6 },
     "lamp": {
       "heightM": 25,
       "insetM": 1,

@@ -211,7 +211,23 @@ export const migrations: Record<number, Migration> = {
   28: (s) => ({ ...s, speed: OLD_SPEEDS[Number(s.speed)] ?? s.speed, version: 29 }),
   // Version 30: the fastest speed is 1200x instead of 600x.
   29: (s) => ({ ...s, speed: Number(s.speed) === 600 ? 1200 : s.speed, version: 30 }),
+  // Version 31: container yards are sized in slots and rows (GDD 4.3.3).
+  // Every yard of an older save keeps its old layout (the 15 m drive lane)
+  // until it is demolished, so no container moves: legacyLane.
+  30: (s) => ({ ...legacyYards(s), version: 31 }),
 };
+
+/** Version 30 -> 31: every yard block is an old yard (legacyLane). */
+function legacyYards(s: RawSave): RawSave {
+  const structures = rawList(s.structures);
+  if (!structures) return s;
+  return {
+    ...s,
+    structures: structures.map((x) =>
+      isRawObject(x) && x.type === 'yardBlock' ? { ...x, legacyLane: true } : x,
+    ),
+  };
+}
 
 /** Version 28 -> 29: the old speed numbers (multiples of 60x) as game seconds per real second. */
 const OLD_SPEEDS: Readonly<Record<number, number>> = { 0: 0, 1: 60, 5: 300, 10: 600 };

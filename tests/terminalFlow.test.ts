@@ -27,6 +27,7 @@ import {
   MAIN_ROAD_Z,
 } from '../src/sim/testing/terminal';
 import { roomIn } from '../src/sim/systems/yard';
+import { yardLengthM } from '../src/shared/yard';
 import { workSpot } from '../src/sim/yardWork';
 import type { World } from '../src/sim/world';
 
@@ -187,7 +188,7 @@ describe('a busy terminal', () => {
   }, 240_000);
 
   it('a small export yard keeps its room for the first ship: that ship is still served', () => {
-    const small: YardBlockShape = { ...EXPORT_YARD, lengthM: 60 };
+    const small: YardBlockShape = { ...EXPORT_YARD, lengthM: yardLengthM(5) };
     const { w, exportId } = busyTerminal(2, 2, 12, small);
     addTugs(w);
     const room = roomIn(w, exportId, 20) + 2 * roomIn(w, exportId, 40);

@@ -63,6 +63,8 @@ export interface PlanPreview {
   junctions: readonly Junction[];
   /** Places no road would reach after the plan (shared/roadGraph.ts): warning marks. */
   pathWarnings: readonly Vec2[];
+  /** Planned yard blocks (by item key): the way their trucks drive, after the plan (yardLane). */
+  yardDirs: readonly (readonly [number, 1 | -1])[];
 }
 
 const EMPTY_PREVIEW: PlanPreview = {
@@ -78,6 +80,7 @@ const EMPTY_PREVIEW: PlanPreview = {
   handles: [],
   junctions: [],
   pathWarnings: [],
+  yardDirs: [],
 };
 
 const preview = watchable<PlanPreview>(EMPTY_PREVIEW);

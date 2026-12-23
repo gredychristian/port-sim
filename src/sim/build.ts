@@ -37,7 +37,14 @@ import {
   type Heightmap,
   type Rect,
 } from '../shared/terrain/heightmap';
-import type { BuildRules, RulesData, Structure, StructureShape, YardBlock } from '../shared/types';
+import type {
+  BuildRules,
+  RulesData,
+  Structure,
+  StructureShape,
+  YardBlock,
+  YardBlockShape,
+} from '../shared/types';
 import { yardBlockOf } from '../shared/yard';
 import rulesJson from '../data/rules.json';
 import { afterStructuresChanged, isRoadPiece } from './nav/roadGraph';
@@ -233,8 +240,18 @@ function toStructure(id: number, name: string, shape: StructureShape): Structure
     widthM: shape.widthM,
   };
   switch (shape.type) {
-    case 'yardBlock':
-      return { id, type: shape.type, kind: shape.type, name, ...rect, use: shape.use };
+    case 'yardBlock': {
+      const yard: Structure & YardBlockShape = {
+        id,
+        type: shape.type,
+        kind: shape.type,
+        name,
+        ...rect,
+        use: shape.use,
+      };
+      if (shape.legacyLane) yard.legacyLane = true;
+      return yard;
+    }
     case 'road': {
       const road: Structure = {
         id,

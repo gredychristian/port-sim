@@ -16,6 +16,7 @@ import type { OrderView } from '../../shared/protocol';
 import { formatDuration } from '../../shared/time';
 import type { EquipmentItem } from '../../shared/types';
 import { formatMoney } from '../../shared/units';
+import { noYardFitText } from '../../shared/yardFit';
 import { deliveryText, itemName, postText, unitStatus } from '../equipment';
 import { EQUIPMENT_GROUPS, specRows } from '../equipmentCatalog';
 import { Icon } from '../icons';
@@ -82,7 +83,11 @@ function BuyBox({ item }: { item: EquipmentItem }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const prices = useGameStore((s) => s.prices);
   const money = useGameStore((s) => s.money);
+  const structures = useGameStore((s) => s.structures);
+  const buildRules = useGameStore((s) => s.buildRules);
   const price = prices ? equipmentPrice(prices, item.id) : null;
+  // A yard machine with no container yard it fits yet (shared/yardFit.ts): a warning, not a block.
+  const noFit = buildRules ? noYardFitText(item, structures, buildRules.yard) : null;
 
   const buy = async () => {
     if (busy) return;
@@ -144,6 +149,7 @@ function BuyBox({ item }: { item: EquipmentItem }) {
       {total !== null && total > money && (
         <div className="text-warning buy-box-note">Uang tidak cukup untuk jumlah ini.</div>
       )}
+      {noFit && <div className="text-warning buy-box-note">{noFit}</div>}
       {message && (
         <div className={`buy-box-note ${message.ok ? 'text-ok' : 'text-danger'}`}>
           {message.text}

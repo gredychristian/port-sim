@@ -71,7 +71,6 @@ export const STRUCTURE = {
   truckPool: 0x5a5e63, // a lot a little lighter than the roads
   roadMark: 0xe9e8e2,
   yardLane: 0x6b6e72,
-  yardGrid: 0xe6e6e2,
   outline: 0x2b3035,
 } as const;
 
@@ -105,10 +104,16 @@ export const STRUCTURE_MODEL = {
   barrierBand: 0x9c4f45, // muted red bands on it
 } as const;
 
-/** Edge of a yard block, by its use: muted teal and muted orange. */
-export const YARD_USE = {
-  import: 0x3f7f78,
-  export: 0xb4804a,
+/**
+ * Painted markings of a container yard (GDD 7.1.10, models/yardMarkings.ts):
+ * white plus marks at the slot corners, arrows, and IMP or EXP letters, and
+ * the bold orange RTG wheel tracks.
+ */
+export const YARD_MARK = {
+  plus: 0xe6e5df,
+  arrow: 0xe6e5df,
+  letter: 0xe6e5df,
+  wheelTrack: 0xd27a26,
 } as const;
 
 /** Moving equipment and vehicles (layers/movers.ts). */

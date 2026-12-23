@@ -6,13 +6,15 @@ import { BUILD_RULES } from '../src/sim/build';
 import { COAST_MAP } from '../src/shared/testing/coastMap';
 import type { Structure, YardBlockShape } from '../src/shared/types';
 import { built } from '../src/shared/testing/built';
+import { yardShapeSize } from '../src/shared/yard';
+import { YARD_SLOT_LENGTH_M } from '../src/shared/geometry';
 
-const yard = (x: number, z: number, lengthM = 200, widthM = 40): YardBlockShape => ({
+/** A new-style container yard (GDD 4.5.5): `slots` slots long, `rows` container rows + 1 truck lane wide. */
+const yard = (x: number, z: number, slots = 15, rows = 6): YardBlockShape => ({
   type: 'yardBlock',
   center: { x, z },
   rotation: 0,
-  lengthM,
-  widthM,
+  ...yardShapeSize(slots, rows, BUILD_RULES.yard),
   use: 'import',
 });
 
@@ -35,20 +37,40 @@ const standing: Structure = built(9, yard(1000, -1000));
 describe('yard block rules', () => {
   it('accepts a block on land and prices it by area', () => {
     expect(reasons([build(yard(1000, -1000))])).toEqual([]);
-    expect(shapeCost(yard(1000, -1000), BUILD_RULES.buildCost)).toBe(
-      200 * 40 * BUILD_RULES.buildCost.yardPerM2,
+    const { lengthM, widthM } = yard(1000, -1000);
+    expect(shapeCost(yard(1000, -1000), BUILD_RULES.buildCost)).toBeCloseTo(
+      lengthM * widthM * BUILD_RULES.buildCost.yardPerM2,
+      -1,
     );
+  });
+
+  it('sizes in whole boxes: 6 to 10 rows + 1 truck lane, at least 1 slot', () => {
+    expect(reasons([build(yard(1000, -1000, 15, 6))])).toEqual([]);
+    expect(reasons([build(yard(1000, -1000, 15, 10))])).toEqual([]);
+    expect(reasons([build(yard(1000, -1000, 1, 8))])).toEqual([]);
+    expect(reasons([build(yard(1000, -1000, 15, 5))])).toEqual([
+      'Container yard terlalu sempit: paling sedikit 6 baris container + 1 jalur truk.',
+    ]);
+    expect(reasons([build(yard(1000, -1000, 15, 11))])).toEqual([
+      'Container yard terlalu lebar: paling banyak 10 baris container + 1 jalur truk.',
+    ]);
+    const odd = { ...yard(1000, -1000), lengthM: 15 * YARD_SLOT_LENGTH_M + 4 };
+    expect(reasons([build(odd)])).toEqual([
+      'Panjang container yard harus kelipatan slot (12,92 m).',
+    ]);
+    const between = { ...yard(1000, -1000), widthM: yard(0, 0).widthM + 1.4 };
+    expect(reasons([build(between)])).toHaveLength(1);
+  });
+
+  it('refuses the old layout in a new build', () => {
+    expect(reasons([build({ ...yard(1000, -1000), legacyLane: true })])).toEqual([
+      'Rencana rusak: container yard baru tidak boleh bertata letak lama.',
+    ]);
   });
 
   it('rejects a block that reaches over the sea', () => {
     expect(reasons([build(yard(1950, -1000))])).toEqual([
       'Container yard harus seluruhnya di atas daratan.',
-    ]);
-  });
-
-  it('rejects a block too small for one row next to the drive lane', () => {
-    expect(reasons([build(yard(1000, -1000, 200, 16))])).toEqual([
-      'Container yard terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.',
     ]);
   });
 

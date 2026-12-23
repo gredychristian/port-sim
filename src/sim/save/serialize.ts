@@ -85,7 +85,7 @@ import { migrate, type RawSave } from './migrations';
 export const SAVE_FORMAT = 'port-sim-save';
 
 /** Raise this every time the save shape changes, and add a migration. */
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 
 /** The saved terrain (shared/terrain/heightmap.ts encodeHeights). */
 export interface TerrainSave {
@@ -801,7 +801,10 @@ function checkStructure(v: unknown, field: string): Structure {
       const use = YARD_USES.includes(v.use as ContainerFlow)
         ? (v.use as ContainerFlow)
         : bad('.use');
-      return { id, type, kind, name, ...rect, use };
+      // Since version 31: an old yard with the 15 m drive lane.
+      if (v.legacyLane === undefined) return { id, type, kind, name, ...rect, use };
+      if (v.legacyLane !== true) return bad('.legacyLane');
+      return { id, type, kind, name, ...rect, use, legacyLane: true };
     }
     case 'road': {
       const oneWay = typeof v.oneWay === 'boolean' ? v.oneWay : bad('.oneWay');

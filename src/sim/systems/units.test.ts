@@ -3,7 +3,19 @@ import { pointInPolygon, rectCorners } from '../../shared/geometry';
 import type { RectShape, Unit, UnitPost, Vec2 } from '../../shared/types';
 import { applyPlan } from '../build';
 import { applyCommand } from '../commands';
-import { GATE, QUAY, YARD, build, runUntil, terminal } from '../testing/terminal';
+import {
+  GATE,
+  QUAY,
+  YARD,
+  build,
+  MAIN_ROAD_Z,
+  runUntil,
+  terminal,
+  yardLoop,
+} from '../testing/terminal';
+import { testYard } from '../testing/yards';
+import { apronRect } from '../../shared/yardFit';
+import rules from '../../data/rules.json';
 import type { World } from '../world';
 import { addTug } from './tugs';
 import { assignUnit } from './units';
@@ -62,7 +74,9 @@ describe('posting equipment', () => {
     assignUnit(w, a.id, { at: 'yard', blockId: yardId });
     assignUnit(w, b.id, { at: 'yard', blockId: yardId });
     runUntil(w, () => a.state === 'idle' && b.state === 'idle');
-    expect(inside(YARD, a.pos) && inside(YARD, b.pos)).toBe(true);
+    // A reach stacker works from outside a new yard, on its free strip beside the truck lane.
+    const strip = apronRect(YARD, rules.yard);
+    expect(inside(strip, a.pos) && inside(strip, b.pos)).toBe(true);
     expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z)).toBeGreaterThan(4);
   });
 
@@ -109,6 +123,55 @@ describe('posting equipment', () => {
     );
     expect(rs.post).toBeUndefined();
     expect(rs.state).toBe('idle');
+  });
+
+  it('posts an RTG 6+1 only to a yard of 6 rows; a reach stacker to 6 to 10 rows', () => {
+    const { w } = terminal();
+    const rtg = unit(w, 'rtg-6-1', GATE.center);
+    const rs = unit(w, 'reach-stacker-45', GATE.center);
+    for (const rows of [6, 7, 8, 9, 10]) {
+      // A yard of `rows` rows south of the main road (where the export yard goes), with its loop.
+      const width = testYard({ x: 0, z: 0 }, 15, rows).widthM;
+      const y = testYard({ x: 1400, z: MAIN_ROAD_Z + 15 + width / 2 }, 15, rows, Math.PI);
+      const [id] = build(w, y, ...yardLoop(y, MAIN_ROAD_Z));
+      const name = w.structures.find((x) => x.id === id)!.name;
+      if (rows === 6) expect(reasonOf(w, rtg.id, { at: 'yard', blockId: id! })).toBeNull();
+      else {
+        expect(reasonOf(w, rtg.id, { at: 'yard', blockId: id! })).toBe(
+          `RTG 6+1 butuh CY 6 baris. ${name} punya ${rows} baris.`,
+        );
+      }
+      expect(reasonOf(w, rs.id, { at: 'yard', blockId: id! })).toBeNull();
+      rtg.state = rs.state = 'idle';
+      delete rtg.post;
+      delete rs.post;
+      const items = w.structures
+        .filter((x) => x.id >= id!)
+        .map((x, i) => ({
+          key: 1000 + rows * 10 + i,
+          action: 'demolish' as const,
+          structureId: x.id,
+        }));
+      expect(applyPlan(w, { items })).toEqual({ ok: true });
+    }
+  });
+
+  it('refuses a reach stacker when a building or road stands on the strip beside the truck lane', () => {
+    const { w, yardId } = terminal();
+    const rs = unit(w, 'reach-stacker-45', GATE.center);
+    // Free: the main road's edge just touches the strip.
+    expect(reasonOf(w, rs.id, { at: 'yard', blockId: yardId })).toBeNull();
+    rs.state = 'idle';
+    delete rs.post;
+    // A test box on the strip.
+    const strip = apronRect(YARD, rules.yard);
+    build(w, { type: 'testBox', center: strip.center, rotation: 0, lengthM: 20, widthM: 4 });
+    expect(reasonOf(w, rs.id, { at: 'yard', blockId: yardId })).toMatch(
+      /^Reach stacker bekerja dari luar CY: strip 10 m di luar jalur truk .* harus kosong/,
+    );
+    // An RTG does not need the strip.
+    const rtg = unit(w, 'rtg-6-1', GATE.center);
+    expect(reasonOf(w, rtg.id, { at: 'yard', blockId: yardId })).toBeNull();
   });
 
   it('keeps a quay or container yard with posted equipment from being demolished', () => {

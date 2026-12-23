@@ -43,6 +43,7 @@ import { goodGates } from '../nav/roadGraph';
 import { quayPoint } from '../quays';
 import { machineAcross } from '../yardWork';
 import { areaPoint } from '../../shared/yardMachines';
+import { yardMachineProblem } from '../../shared/yardFit';
 import { SIM_DT } from '../../shared/time';
 import type { World } from '../world';
 import { removeVehicle, setVehicleGoal, spawnVehicle, type Vehicle } from './vehicles';
@@ -283,7 +284,9 @@ const no = (reason: string): CommandResult => ({ ok: false, reason });
 /**
  * assignUnit: posts a unit that has arrived (GDD 3.5). It drives there
  * over the roads (or stays, when it already stands there). Refused, with
- * the reason, for the wrong kind of place, or when no road leads there.
+ * the reason, for the wrong kind of place, when no road leads there, or
+ * when a yard machine does not fit the yard (an RTG of another span, a
+ * reach stacker without its free strip: shared/yardFit.ts).
  */
 export function assignUnit(w: World, unitId: number, post: UnitPost): CommandResult {
   const u = w.units.find((x) => x.id === unitId);
@@ -307,6 +310,11 @@ export function assignUnit(w: World, unitId: number, post: UnitPost): CommandRes
   const area = postArea(w, post);
   const place = post.at === 'quay' ? 'dermaga' : 'container yard';
   if (!area) return no(`${post.at === 'quay' ? 'Dermaga' : 'Container yard'} tidak ditemukan.`);
+  // An RTG only in a yard of its span, a reach stacker only with its strip free (shared/yardFit.ts).
+  if (area.type === 'yardBlock') {
+    const problem = yardMachineProblem(item, area, w.structures, rules.yard);
+    if (problem) return no(problem);
+  }
   const v = w.vehicles.find((x) => x.id === u.id);
   if (!v && !u.parkAt && inside(area, u.pos)) {
     // Already there.

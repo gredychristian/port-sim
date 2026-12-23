@@ -54,6 +54,7 @@ import {
 import {
   buildRoadNetwork,
   junctionsOf,
+  yardLane,
   mapHasCityRoads,
   centerLine,
   pathProblems,
@@ -69,13 +70,15 @@ import type {
   StructureType,
   Vec2,
 } from '../shared/types';
-import { yardLayout, type YardLayout } from '../shared/yard';
+import { isLegacyYard, yardLayout, type YardLayout } from '../shared/yard';
 import {
   MIN_SIDE_M,
   leftOf,
   normalizeAngle,
   rectFromPoints,
   rectFromSide,
+  snapYardLength,
+  snapYardWidth,
   sideOf,
   snapDirection,
   snapEnd,
@@ -246,6 +249,11 @@ function rectEndPoint(s: GameState, a: Vec2, p: Vec2): { at: Vec2; guide: [Vec2,
   const len = Math.hypot(b.x - a.x, b.z - a.z);
   if (len < MIN_SIDE_M) return { at: b, guide: null };
   const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
+  if (s.planTool === 'yardBlock') {
+    // Whole slots, at least one (GDD 4.3.3): no lining up with other sides.
+    const slotted = snapYardLength(len);
+    return { at: { x: a.x + dir.x * slotted, z: a.z + dir.z * slotted }, guide: null };
+  }
   const across = leftOf(a, b);
   const snap = edgeSnapFor(s, a, across, dir, len, [0, 0]);
   if (!snap.guide) return { at: b, guide: null };
@@ -260,6 +268,11 @@ function rectAt(s: GameState, a: Vec2, b: Vec2, p: Vec2) {
   const lengthM = Math.hypot(b.x - a.x, b.z - a.z);
   const raw = sideOf(a, b, p);
   const sign = raw < 0 ? -1 : 1;
+  if (s.planTool === 'yardBlock' && s.buildRules) {
+    // Whole rows plus the truck lane, held to minRows..maxRows (GDD 4.3.3).
+    const width = snapYardWidth(Math.abs(raw), s.buildRules.yard);
+    return { rect: rectFromSide(a, b, lengthM, sign * width), guide: null };
+  }
   const left = leftOf(a, b);
   const normal = { x: left.x * sign, z: left.z * sign };
   const dir = { x: (b.x - a.x) / lengthM, z: (b.z - a.z) / lengthM };
@@ -352,6 +365,8 @@ function resizableShape(s: GameState, target: Resizing['target']): StructureShap
     return item?.action === 'build' && RESIZABLE.includes(item.shape.type) ? item.shape : undefined;
   }
   const built = keptStructures(s).find((x) => x.id === target.id);
+  // An old container yard keeps its size (shared/plan.ts LEGACY_YARD_RESIZE).
+  if (built?.type === 'yardBlock' && isLegacyYard(built)) return undefined;
   return built && RESIZABLE.includes(built.type) ? built : undefined;
 }
 
@@ -384,6 +399,19 @@ function resizeAt(
   // The middle of the side that stays.
   const origin = { x: shape.center.x - f.out.x * f.half, z: shape.center.z - f.out.z * f.half };
   const raw = (cursor.x - origin.x) * f.out.x + (cursor.z - origin.z) * f.out.z;
+  if (shape.type === 'yardBlock' && s.buildRules) {
+    // A container yard: whole slots along, whole rows across (GDD 4.5.5).
+    const size = r.edge < 2 ? snapYardLength(raw) : snapYardWidth(raw, s.buildRules.yard);
+    return {
+      rect: {
+        center: { x: origin.x + (f.out.x * size) / 2, z: origin.z + (f.out.z * size) / 2 },
+        rotation: shape.rotation,
+        lengthM: r.edge < 2 ? size : shape.lengthM,
+        widthM: r.edge < 2 ? shape.widthM : size,
+      },
+      guides: [],
+    };
+  }
   const snap = edgeSnapFor(s, origin, f.side, f.out, raw, [-f.other / 2, f.other / 2], r.target);
   const size = Math.max(MIN_SIDE_M, snap.guide ? snap.offset : Math.round(raw));
   const rect: RectShape = {
@@ -677,6 +705,7 @@ export interface FocusInfo {
 export interface YardInfo {
   layout: YardLayout;
   use: ContainerFlow; // set in the 3D view (YardPanel)
+  legacy: boolean; // an old yard with the 15 m drive lane: it cannot be resized
 }
 
 export const focusInfoOf = memo(
@@ -729,7 +758,7 @@ export const focusInfoOf = memo(
             : null,
         yard:
           shape.type === 'yardBlock' && rules
-            ? { layout: yardLayout(shape, rules.yard), use: shape.use }
+            ? { layout: yardLayout(shape, rules.yard), use: shape.use, legacy: isLegacyYard(shape) }
             : null,
       };
     }
@@ -774,6 +803,7 @@ export const focusInfoOf = memo(
           ? {
               layout: yardLayout(shape, rules.yard),
               use: shape.use,
+              legacy: isLegacyYard(shape),
             }
           : null,
     };
@@ -1174,8 +1204,21 @@ useGameStore.subscribe((s) => {
     handles: resizable ? sideHandles(resizable.shape) : [],
     junctions,
     pathWarnings: paths.map((p) => p.at),
+    yardDirs: yardDirsOf(s, items),
   });
 });
+
+/** The way the trucks of each planned yard block drive, on the roads after the plan. */
+function yardDirsOf(s: GameState, items: readonly PlanItem[]): [number, 1 | -1][] {
+  const graph = previewGraphOf(s);
+  const rules = s.buildRules;
+  if (!graph || !rules) return [];
+  return items.flatMap((item): [number, 1 | -1][] =>
+    item.action === 'build' && item.shape.type === 'yardBlock'
+      ? [[item.key, yardLane(graph, item.shape, rules.road.joinToleranceM).dir]]
+      : [],
+  );
+}
 
 // ---- Keyboard ----
 

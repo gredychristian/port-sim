@@ -1,11 +1,23 @@
 {
-  "version": 32,
+  "version": 33,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
   "berth": { "safetyLengthM": 30, "waterSampleOffsetM": 20 },
   "sea": { "marginM": 20, "linkMaxM": 400, "anchorageRadiusM": 800, "tugBaseOffsetM": 300 },
-  "yard": { "equipmentLaneM": 15, "capacityTiers": 5, "truckLineM": 2.2, "truckSideM": 3.6 },
+  "yard": {
+    "equipmentLaneM": 15,
+    "capacityTiers": 5,
+    "truckLineM": 2.2,
+    "truckSideM": 3.6,
+    "minRows": 6,
+    "maxRows": 10,
+    "truckLaneM": 4,
+    "wheelTrackM": 1.6,
+    "nearEdgeM": 6,
+    "farEdgeM": 2.4,
+    "reachStackerApronM": 10
+  },
   "road": {
     "minWidthM": 4,
     "maxWidthM": 30,

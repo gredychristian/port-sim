@@ -42,6 +42,7 @@ import type { SeaCache } from './sea';
 import { PRICES } from './prices';
 import { Rng } from './rng';
 import type { QuayTrip } from './quayTraffic';
+import type { YardTrip } from './yardTraffic';
 import { createTraffic, type TrafficState, type Vehicle } from './systems/vehicles';
 import { newWeather, weatherSeed } from './systems/weather';
 
@@ -89,6 +90,8 @@ export interface World {
   vehicles: Vehicle[]; // on the road graph, in id order (systems/vehicles.ts)
   traffic: TrafficState; // reservations and route cache of the road graph, never saved
   quayTrips: Map<number, QuayTrip>; // terminal trucks driving on quays, by unit id (sim/quayTraffic.ts), never saved
+  yardTrips: Map<number, YardTrip>; // trucks in the truck lanes of new container yards, by vehicle id (sim/yardTraffic.ts), never saved
+  yardTripsFound: boolean; // the trucks in the yards got their trips after load (sim/yardTraffic.ts findTrips)
   debugTrucks: DebugTrucks | null; // dev tool only: trucks between gate and yard
   yardBlocks: YardBlock[];
   containers: ContainerStore; // with an index of the yard stacks, never saved (sim/containerStore.ts)
@@ -150,6 +153,8 @@ export function createWorld(opts: { mapId: string; mode: GameMode; seed: number 
     vehicles: [],
     traffic: createTraffic(roadGraph),
     quayTrips: new Map(),
+    yardTrips: new Map(),
+    yardTripsFound: false,
     debugTrucks: null,
     yardBlocks: [],
     containers: new ContainerStore(),

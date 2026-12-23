@@ -46,13 +46,13 @@ export function guideSteps(s: GuideInput): GuideStep[] {
     {
       id: 'build',
       title: 'Bangun dermaga dan container yard',
-      hint: 'Tekan B untuk mode desain. Gambar dermaga di garis pantai, sisi depan menghadap laut (panel desain menulis kapal terbesar yang bisa sandar). Lalu dua container yard di darat: impor dan ekspor. Tekan Setujui. Contoh ukuran yang pasti cukup: dermaga 340 x 60 m (muat satu feeder dan satu kapal pengirim alat sekaligus) dan container yard 200 x 40 m.',
+      hint: 'Tekan B untuk mode desain. Gambar dermaga di garis pantai, sisi depan menghadap laut (panel desain menulis kapal terbesar yang bisa sandar). Lalu dua container yard di darat: impor dan ekspor. Tekan Setujui. Contoh ukuran yang pasti cukup: dermaga 340 x 60 m (muat satu feeder dan satu kapal pengirim alat sekaligus) dan container yard 15 slot × 6 baris + 1 jalur truk (cocok untuk RTG 6+1 dan reach stacker).',
       done: built('quay') && yardUse('import') && yardUse('export'),
     },
     {
       id: 'roads',
       title: 'Sambungkan jalan dan gate',
-      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate dan dari gate ke dermaga. Jalan lebar 10 m sudah cukup. Tiap container yard butuh jalan satu arah: satu masuk ke CY dan satu keluar (atau satu jalan satu arah di sepanjang sisinya). Tempat yang belum tersambung diberi tanda segitiga.',
+      hint: 'Di mode desain, taruh gate lalu gambar jalan dari jalan kota ke gate dan dari gate ke dermaga. Jalan lebar 10 m sudah cukup. Tiap container yard butuh jalan satu arah: satu masuk ke CY dan satu keluar (atau satu jalan satu arah di sepanjang sisinya). Truk masuk di ujung CY yang terdekat ke jalan masuk. Tempat yang belum tersambung diberi tanda segitiga.',
       done: built('gate') && built('road') && s.pathWarnings.length === 0,
     },
     {

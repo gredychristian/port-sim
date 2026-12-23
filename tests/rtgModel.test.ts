@@ -14,7 +14,13 @@ import { buildRtgModel, hasRtgModel, poseRtg } from '../src/render/models/rtg';
 import { CONTAINER_HEIGHT_M, YARD_ROW_WIDTH_M, yardSlotCenter } from '../src/shared/geometry';
 import { MOVER_STRIDE, MoverKind } from '../src/shared/protocol';
 import type { Container, EquipmentData, RulesData } from '../src/shared/types';
-import { rowsAcross, rtgFrame, rtgSpanM, truckAcross } from '../src/shared/yardMachines';
+import {
+  rowsAcross,
+  rtgFrame,
+  rtgSpanM,
+  truckAcross,
+  wheelTracks,
+} from '../src/shared/yardMachines';
 import { stepWorld } from '../src/sim/clock';
 import { laneSpot } from '../src/sim/systems/yard';
 import { YARD, addUnit, runUntil, terminal } from '../src/sim/testing/terminal';
@@ -63,6 +69,60 @@ describe('RTG span over a block (shared/yardMachines.ts)', () => {
       expect(truck.side).toBeLessThan(truck.line);
       expect(truck.line).toBeLessThan(r.start);
     }
+  });
+});
+
+describe('a 6-row container yard across (GDD 4.3.3)', () => {
+  const { w, yardId } = terminal();
+  const shape = w.structures.find((s) => s.id === yardId)! as typeof YARD;
+  const block = w.yardBlocks.find((b) => b.id === yardId)!;
+  const r = rowsAcross(shape, block);
+  const truck = truckAcross(shape, block, rules.yard);
+  const f = rtgFrame(shape, block, rules.yard, spec);
+  const tracks = wheelTracks(rules.yard, spec);
+  // The widest truck that comes to a yard: a terminal truck or a cargo owner's.
+  const truckWidths = [
+    ...equipment.items.flatMap((i) =>
+      i.truckModel ? [i.truckModel.tractor.widthM, i.truckModel.chassis.widthM] : [],
+    ),
+    rules.gateTrucks.truckModel.tractor.widthM,
+    rules.gateTrucks.truckModel.chassis.widthM,
+  ];
+  const half = Math.max(...truckWidths) / 2;
+
+  it('is 6 rows, the truck lane, and the wheel tracks: rows x 2.84 + 8.4 m wide', () => {
+    expect(block.rows).toBe(6);
+    expect(shape.widthM).toBeCloseTo(6 * YARD_ROW_WIDTH_M + 8.4, 9);
+    // The first row 6.0 m in from the truck lane's edge, the far edge 2.4 m beyond the last row.
+    expect(r.start - -shape.widthM / 2).toBeCloseTo(rules.yard.nearEdgeM, 9);
+    expect(shape.widthM / 2 - r.end).toBeCloseTo(rules.yard.farEdgeM, 9);
+  });
+
+  it('the truck touches neither the first container nor the RTG leg, in its 4 m lane', () => {
+    expect(truck.line).toBeCloseTo(r.start - 2.2, 9);
+    // Inner side clear of the first row.
+    expect(truck.line + half).toBeLessThan(r.start);
+    // Outer side clear of the near leg's inner face.
+    expect(truck.line - half).toBeGreaterThan(f.near + spec.leg.widthM / 2);
+    // Inside the truck lane (0 to 4 m from the first row).
+    expect(truck.line - half).toBeGreaterThan(r.start - rules.yard.truckLaneM);
+  });
+
+  it('the wheel tracks lie under the legs, on both sides', () => {
+    // 4.1 to 5.7 m out from the first row; 0.5 to 2.1 m beyond the last.
+    expect(tracks.near.from).toBeCloseTo(4.1, 6);
+    expect(tracks.near.to).toBeCloseTo(5.7, 6);
+    expect(tracks.far.from).toBeCloseTo(0.5, 6);
+    expect(tracks.far.to).toBeCloseTo(2.1, 6);
+    const nearLeg = r.start - f.near;
+    const farLeg = f.far - r.end;
+    expect(nearLeg).toBeGreaterThan(tracks.near.from);
+    expect(nearLeg).toBeLessThan(tracks.near.to);
+    expect(farLeg).toBeGreaterThan(tracks.far.from);
+    expect(farLeg).toBeLessThan(tracks.far.to);
+    // And both tracks on the block.
+    expect(r.start - tracks.near.to).toBeGreaterThan(-shape.widthM / 2);
+    expect(r.end + tracks.far.to).toBeLessThan(shape.widthM / 2);
   });
 });
 

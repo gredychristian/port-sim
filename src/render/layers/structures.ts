@@ -3,9 +3,10 @@
 //
 // 3D view: plain low-poly concrete. A quay is a solid block from the sea
 // floor to just above the land; a trestle is a deck on rows of piles. A
-// yard block is a flat paved slab with its slot grid painted on, a darker
-// drive lane along one side, and an edge colored by its use (import teal,
-// export orange). A road is a thin asphalt strip, straight or along its
+// yard block is a flat paved slab with its marks painted on (GDD 7.1.10,
+// models/yardMarkings.ts: plus marks at the slot corners, the RTG wheel
+// tracks, the one-way arrows of the truck lane, and IMP or EXP after its
+// use; an old yard its darker 15 m drive lane). A road is a thin asphalt strip, straight or along its
 // curve, with a dashed white center line (two-way) or white arrows
 // (one-way, pointing the way to drive); the markings stop at junctions
 // (where three or more road pieces meet), so the junction area stays
@@ -25,7 +26,7 @@
 // Design view (masterplan): the same shapes seen from above with a dark
 // outline, and a blue line on the berthing front of each quay. Structures
 // the plan will demolish are red, the selected one has an orange outline,
-// a yard block whose use the plan changes shows its new use color, a
+// a yard block whose use the plan changes shows its new use (IMP or EXP), a
 // gate shows its lanes as white lines along the driving direction, and a
 // structure the plan resizes is hidden (the plan preview shows its new
 // size instead).
@@ -33,20 +34,17 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { quayFront } from '../../shared/berth';
-import {
-  YARD_ROW_WIDTH_M,
-  YARD_SLOT_LENGTH_M,
-  angleToDir,
-  rectCorners,
-} from '../../shared/geometry';
+import { angleToDir, rectCorners } from '../../shared/geometry';
 import { shapePolygon } from '../../shared/plan';
 import { cumulative, pointAlong, roadPath } from '../../shared/road';
-import { buildRoadNetwork, junctionsOf, type Junction } from '../../shared/roadGraph';
+import { buildRoadNetwork, junctionsOf, yardLane, type Junction } from '../../shared/roadGraph';
 import type {
   BuildRules,
   ContainerFlow,
+  EquipmentItem,
   GameMap,
   RoadShape,
+  RtgModelSpec,
   Structure,
   StructureShape,
   Vec2,
@@ -54,7 +52,7 @@ import type {
   YardRules,
 } from '../../shared/types';
 import type { StructureModelsData } from '../../shared/types';
-import { yardLayout } from '../../shared/yard';
+import { isLegacyYard, yardLayout } from '../../shared/yard';
 import { chooseLod, distanceToBox, type Box3Like, type Lod } from '../lod';
 import { modelMaterial } from '../models/build';
 import { buildGateModel } from '../models/gate';
@@ -70,9 +68,10 @@ import {
 } from '../models/structureDetails';
 import { STRUCTURE_LEVELS as LEVELS } from '../models/structureLevels';
 import { buildYardBlockModel } from '../models/yardBlock';
+import { markGeometry, yardMarkings, type MarkPoly } from '../models/yardMarkings';
 import { createStructureDetailDrawer, type DetailInstance } from './structureDetails';
 import { LAND_HEIGHT_M } from './terrain';
-import { MARK, STRUCTURE, YARD_USE } from '../palette';
+import { MARK, STRUCTURE, YARD_MARK } from '../palette';
 
 // The plain shapes (the design view). Heights from models/structureLevels.ts,
 // shared with the detailed models.
@@ -87,7 +86,6 @@ const PILE_INSET_M = 1.5; // piles stand this far in from the deck edge
 // Containers put in a built block stand on this top (structureTopY).
 const YARD_TOP_M = LEVELS.yardTopY;
 const YARD_SLAB_M = LEVELS.yardSlabM;
-const YARD_EDGE_M = 2; // width of the use-colored edge strip
 const ROAD_TOP_M = LEVELS.roadTopY;
 const ROAD_SLAB_M = LEVELS.roadSlabM;
 const ROAD_DASH_M = 3; // center line: 3 m dash, 6 m gap
@@ -117,13 +115,7 @@ const COLORS: Record<StructureShape['type'], number> = {
   truckPool: STRUCTURE.truckPool,
 };
 const ROAD_MARK_COLOR = STRUCTURE.roadMark;
-/** Edge of a yard block, by its use. */
-export const YARD_USE_COLORS: Record<ContainerFlow, number> = {
-  import: YARD_USE.import,
-  export: YARD_USE.export,
-};
 const YARD_LANE_COLOR = STRUCTURE.yardLane;
-const YARD_GRID_COLOR = STRUCTURE.yardGrid;
 const DEMOLISH_COLOR = MARK.demolish; // red tint: will be demolished by the plan
 const OUTLINE_COLOR = STRUCTURE.outline;
 const DEMOLISH_OUTLINE_COLOR = MARK.demolishOutline;
@@ -155,8 +147,11 @@ export interface StructureLayer {
   object: THREE.Group;
   /** Replaces all structures (from getFullState or a snapshot). */
   setStructures(list: readonly Structure[]): void;
-  /** Map and rules, needed to find each quay's front. Call before setStructures. */
-  setWorld(map: GameMap | null, rules: BuildRules): void;
+  /**
+   * Map and rules, needed to find each quay's front; the equipment catalog
+   * for the RTG wheel tracks of the yards. Call before setStructures.
+   */
+  setWorld(map: GameMap | null, rules: BuildRules, equipment?: readonly EquipmentItem[]): void;
   /** The details of the detailed models (null: plain shapes in the 3D view too). */
   setModels(spec: StructureModelsData | null): void;
   /** Once per frame: each detailed structure's LOD by its distance to the camera. */
@@ -231,6 +226,7 @@ export function createStructureLayer(): StructureLayer {
   let resized: ReadonlySet<number> = new Set();
   let map: GameMap | null = null;
   let rules: BuildRules | null = null;
+  let equipment: readonly EquipmentItem[] = [];
 
   const clear = () => {
     for (const d of drawn) {
@@ -287,16 +283,17 @@ export function createStructureLayer(): StructureLayer {
       if (d.lanes) d.lanes.visible = designMode;
       if (d.yard) {
         const use = (designMode && newUses.get(d.id)) || d.yard.use;
-        d.yard.edge.material = yardMats.edge[use];
+        showYardUse(d.yard, use);
       }
     }
   };
 
   return {
     object: group,
-    setWorld(m, r) {
+    setWorld(m, r, e) {
       map = m;
       rules = r;
+      equipment = e ?? [];
     },
     setModels(next) {
       spec = next;
@@ -327,7 +324,12 @@ export function createStructureLayer(): StructureLayer {
     setStructures(list) {
       clear();
       lastList = list;
-      const junctions = rules ? junctionsOf(buildRoadNetwork(list, map, rules.road)) : [];
+      const graph = rules ? buildRoadNetwork(list, map, rules.road) : null;
+      const junctions = graph ? junctionsOf(graph) : [];
+      const yardLook = (y: YardBlockShape): YardLook => ({
+        dir: graph && rules ? yardLane(graph, y, rules.road.joinToleranceM).dir : 1,
+        rtg: rtgForRows(equipment, y, rules),
+      });
       const instances: DetailInstance[] = [];
       for (const s of list) {
         const mesh = new THREE.Mesh(structureGeometry(s), mats[s.type]);
@@ -341,7 +343,7 @@ export function createStructureLayer(): StructureLayer {
         }
         let yard: YardParts | null = null;
         if (s.type === 'yardBlock' && rules) {
-          yard = yardParts(s, rules.yard, YARD_TOP_M, yardMats);
+          yard = yardParts(s, rules.yard, YARD_TOP_M, yardMats, spec, yardLook(s));
           group.add(yard.object);
         }
         let marks: THREE.LineSegments | null = null;
@@ -355,7 +357,16 @@ export function createStructureLayer(): StructureLayer {
           group.add(lanes);
         }
         let detail: DrawnModel | null = null;
-        const model = spec ? detailedModel(s, spec, map, rules, junctions) : null;
+        const model = spec
+          ? detailedModel(
+              s,
+              spec,
+              map,
+              rules,
+              junctions,
+              s.type === 'yardBlock' ? yardLook(s) : null,
+            )
+          : null;
         if (model) {
           detail = drawModel(model.model, model.local ? s : null, modelMat, instances);
           detail.object.name = `structure-model-${s.id}`;
@@ -414,6 +425,7 @@ function detailedModel(
   map: GameMap | null,
   rules: BuildRules | null,
   junctions: readonly Junction[],
+  yard: YardLook | null,
 ): { model: StructureModel; local: boolean } | null {
   switch (s.type) {
     case 'testBox':
@@ -433,7 +445,7 @@ function detailedModel(
     case 'yardBlock':
       if (!rules) return null;
       return {
-        model: buildYardBlockModel(s, rules.yard, YARD_USE_COLORS[s.use], spec, LEVELS),
+        model: buildYardBlockModel(s, rules.yard, spec, LEVELS, yard?.rtg ?? null, yard?.dir ?? 1),
         local: true,
       };
     case 'road':
@@ -758,10 +770,33 @@ export function quayFrontLine(
 
 // ---- Yard block markings (also used by the plan preview) ----
 
+/** How a yard's marks look: the way its trucks drive, and an RTG's size for its wheel tracks. */
+export interface YardLook {
+  dir: 1 | -1;
+  rtg: RtgModelSpec | null;
+}
+
+/**
+ * The RTG whose wheel tracks a yard shows: one of the catalog that spans
+ * its rows, else any RTG (the tracks lie as far from the rows), else none.
+ */
+export function rtgForRows(
+  equipment: readonly EquipmentItem[],
+  shape: YardBlockShape,
+  rules: BuildRules | null,
+): RtgModelSpec | null {
+  const rtgs = equipment.filter((e) => e.kind === 'rtg' && e.rtgModel);
+  if (rtgs.length === 0) return null;
+  const rows = rules ? yardLayout(shape, rules.yard).rows : -1;
+  return (rtgs.find((e) => e.specs.spanRows === rows) ?? rtgs[0]!).rtgModel ?? null;
+}
+
 export interface YardMaterials {
   lane: THREE.Material;
-  edge: Record<ContainerFlow, THREE.Material>;
-  grid: THREE.LineBasicMaterial;
+  plus: THREE.Material;
+  wheelTrack: THREE.Material;
+  arrow: THREE.Material;
+  letter: THREE.Material;
 }
 
 export function createYardMaterials(opts: { seeThrough?: boolean } = {}): YardMaterials {
@@ -777,82 +812,83 @@ export function createYardMaterials(opts: { seeThrough?: boolean } = {}): YardMa
       : new THREE.MeshLambertMaterial({ color });
   return {
     lane: flat(YARD_LANE_COLOR),
-    edge: { import: flat(YARD_USE_COLORS.import), export: flat(YARD_USE_COLORS.export) },
-    grid: new THREE.LineBasicMaterial({
-      color: YARD_GRID_COLOR,
-      transparent: !!opts.seeThrough,
-      opacity: opts.seeThrough ? 0.8 : 1,
-    }),
+    plus: flat(YARD_MARK.plus),
+    wheelTrack: flat(YARD_MARK.wheelTrack),
+    arrow: flat(YARD_MARK.arrow),
+    letter: flat(YARD_MARK.letter),
   };
 }
 
 export function disposeYardMaterials(m: YardMaterials): void {
-  m.lane.dispose();
-  m.edge.import.dispose();
-  m.edge.export.dispose();
-  m.grid.dispose();
+  for (const mat of Object.values(m)) mat.dispose();
 }
 
 /** The markings of one yard block, flat on its top. */
 export interface YardParts {
   object: THREE.Group;
-  edge: THREE.Mesh; // use-colored strip along the outside
+  imp: THREE.Mesh; // the letters IMP
+  exp: THREE.Mesh; // and EXP: the one of its use shows (showYardUse)
   use: ContainerFlow;
 }
 
+/** Shows the letters of a use on a yard's marks. */
+export function showYardUse(parts: YardParts, use: ContainerFlow): void {
+  parts.imp.visible = use === 'import';
+  parts.exp.visible = use === 'export';
+}
+
 /**
- * Drive lane, use-colored edge, and slot grid (row and slot lane borders)
- * of a yard block, lying flat just above height y.
+ * The marks of a yard block (models/yardMarkings.ts) lying flat just above
+ * height y: its truck lane (an old yard: its drive lane), plus marks,
+ * wheel tracks, arrows, and IMP or EXP. Without structure-models.json
+ * data (spec), only the lane.
  */
 export function yardParts(
   s: YardBlockShape,
   rules: YardRules,
   y: number,
   mats: YardMaterials,
+  spec: StructureModelsData | null,
+  look: YardLook,
 ): YardParts {
   const group = new THREE.Group();
-  const layout = yardLayout(s, rules);
-  const along = angleToDir(s.rotation);
-  const left = angleToDir(s.rotation + Math.PI / 2);
-  // Center + a meters along + b meters to the left.
-  const at = (p: Vec2, a: number, b: number): Vec2 => ({
-    x: p.x + along.x * a + left.x * b,
-    z: p.z + along.z * a + left.z * b,
-  });
-
-  const laneM = Math.min(rules.equipmentLaneM, s.widthM);
-  const laneCenter = at(s.center, 0, -s.widthM / 2 + laneM / 2);
-  const lane = new THREE.Mesh(
-    flatPolygon(rectCorners(laneCenter, s.rotation, s.lengthM, laneM), y + 0.02),
+  // In the block's frame (x along, z across, the game's left on -z), turned and moved to its place.
+  group.position.set(s.center.x, 0, s.center.z);
+  group.rotation.y = s.rotation;
+  const layout = yardLayout({ ...s, center: { x: 0, z: 0 }, rotation: 0 }, rules);
+  const hl = s.lengthM / 2;
+  const hw = s.widthM / 2;
+  const laneZ0 = isLegacyYard(s) ? hw - Math.min(rules.equipmentLaneM, s.widthM) : layout.origin.z;
+  const laneZ1 = isLegacyYard(s) ? hw : Math.min(hw, layout.origin.z + rules.truckLaneM);
+  const mesh = (polys: MarkPoly[], lift: number, mat: THREE.Material) => {
+    const m = new THREE.Mesh(markGeometry(polys, y + lift), mat);
+    group.add(m);
+    return m;
+  };
+  mesh(
+    [
+      [
+        [-hl, laneZ0],
+        [hl, laneZ0],
+        [hl, laneZ1],
+        [-hl, laneZ1],
+      ],
+    ],
+    0.02,
     mats.lane,
   );
-
-  const edgeM = Math.min(YARD_EDGE_M, s.lengthM / 4, s.widthM / 4);
-  const inner = rectCorners(s.center, s.rotation, s.lengthM - 2 * edgeM, s.widthM - 2 * edgeM);
-  const edge = new THREE.Mesh(flatPolygon(shapePolygon(s), y + 0.04, inner), mats.edge[s.use]);
-
-  const lengthM = layout.lanes * YARD_SLOT_LENGTH_M;
-  const widthM = layout.rows * YARD_ROW_WIDTH_M;
-  const pts: number[] = [];
-  const seg = (a1: number, b1: number, a2: number, b2: number) => {
-    const p = at(layout.origin, a1, b1);
-    const q = at(layout.origin, a2, b2);
-    pts.push(p.x, y + 0.06, p.z, q.x, y + 0.06, q.z);
-  };
-  if (layout.slots > 0) {
-    for (let r = 0; r <= layout.rows; r++) {
-      seg(0, r * YARD_ROW_WIDTH_M, lengthM, r * YARD_ROW_WIDTH_M);
-    }
-    for (let l = 0; l <= layout.lanes; l++) {
-      seg(l * YARD_SLOT_LENGTH_M, 0, l * YARD_SLOT_LENGTH_M, widthM);
-    }
+  const marks = spec ? yardMarkings(s, rules, spec.yard, look.rtg, look.dir) : null;
+  if (marks) {
+    mesh(marks.laneLine, 0.04, mats.letter);
+    mesh(marks.plus, 0.06, mats.plus);
+    mesh(marks.wheelTrack, 0.06, mats.wheelTrack);
+    mesh(marks.arrow, 0.06, mats.arrow);
   }
-  const gridGeo = new THREE.BufferGeometry();
-  gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  const grid = new THREE.LineSegments(gridGeo, mats.grid);
-
-  group.add(lane, edge, grid);
-  return { object: group, edge, use: s.use };
+  const imp = mesh(marks?.imp ?? [], 0.06, mats.letter);
+  const exp = mesh(marks?.exp ?? [], 0.06, mats.letter);
+  const parts: YardParts = { object: group, imp, exp, use: s.use };
+  showYardUse(parts, s.use);
+  return parts;
 }
 
 export function disposeYardParts(parts: YardParts): void {

@@ -1,12 +1,22 @@
-// Slot grid of a drawn yard block (GDD 4.3, docs/architecture.md section 9.3).
+// Slot grid of a yard block (GDD 4.3.3, docs/architecture.md section 9.3
+// and section 14, "Container yard per kotak").
 //
-// The player draws a rectangle in meters. Along its right long side (the
-// side drawn first, see ui/drawRect.ts) runs the drive lane for trucks and
-// yard equipment, rules.json yard.equipmentLaneM wide. The rest is filled
-// with the fixed slot grid of shared/geometry.ts: as many whole rows
-// (across, YARD_ROW_WIDTH_M each) and whole slot lanes (along,
-// YARD_SLOT_LENGTH_M each) as fit. Space left over is split evenly on both
-// ends, so the grid sits in the middle of the usable area.
+// A yard is sized in slots and rows, not meters: its length is whole slots
+// (YARD_SLOT_LENGTH_M each, at least one), its width rules.json
+// yard.minRows to maxRows rows (YARD_ROW_WIDTH_M each) plus the fixed parts
+// across it, measured from the first row's outer edge outward:
+//
+//   block edge | RTG wheel track | truck lane | row 0, row 1, ... | wheel track | block edge
+//   nearEdgeM (6.0 m) ...................... 0 | rows ............. | farEdgeM (2.4 m)
+//
+// The truck lane runs along the right long side (the side drawn first, see
+// ui/drawRect.ts). So the rectangle follows from the counts exactly
+// (yardShapeSize), with no land left over and no rounding to meters.
+//
+// An old yard (YardBlockShape.legacyLane, saves before version 31) keeps
+// its old layout: a drive lane rules.json yard.equipmentLaneM wide along
+// the right side, and as many whole rows and slot lanes as fit in the rest,
+// the grid in the middle of it.
 //
 // The layout is computed from the shape every time it is needed; only the
 // shape is saved.
@@ -22,6 +32,8 @@ export const TEU_PER_SLOT_TIER = 2;
 
 /** Rounding guard: a block drawn exactly N rows wide must give N rows. */
 const FIT_EPS = 1e-9;
+/** A size this close (meters) to a whole count of slots or rows counts as exact. */
+const SIZE_EPS_M = 1e-6;
 
 export interface YardLayout {
   rows: number; // across the block
@@ -32,17 +44,101 @@ export interface YardLayout {
   origin: Vec2;
 }
 
-/** Rows, slot lanes, and capacity of a yard block of this size. */
-export function yardLayout(shape: RectShape, rules: YardRules): YardLayout {
-  const usableWidthM = shape.widthM - rules.equipmentLaneM;
-  const rows = Math.max(0, Math.floor(usableWidthM / YARD_ROW_WIDTH_M + FIT_EPS));
+/** True for an old yard with the 15 m drive lane (saves before version 31). */
+export function isLegacyYard(shape: { legacyLane?: true }): boolean {
+  return shape.legacyLane === true;
+}
+
+type SizeRules = Pick<YardRules, 'nearEdgeM' | 'farEdgeM'>;
+
+/** Width of a new yard of this many rows: the rows plus the truck lane side and the far side. */
+export function yardWidthM(rows: number, rules: SizeRules): number {
+  return rows * YARD_ROW_WIDTH_M + rules.nearEdgeM + rules.farEdgeM;
+}
+
+/** Length of a yard of this many slots. */
+export function yardLengthM(slots: number): number {
+  return slots * YARD_SLOT_LENGTH_M;
+}
+
+/** The rectangle size of a new yard of `slots` slots and `rows` rows (+ 1 truck lane). */
+export function yardShapeSize(
+  slots: number,
+  rows: number,
+  rules: SizeRules,
+): { lengthM: number; widthM: number } {
+  return { lengthM: yardLengthM(slots), widthM: yardWidthM(rows, rules) };
+}
+
+/** Slots and rows of a new yard's rectangle, rounded to the nearest whole count. */
+export function yardSize(
+  shape: Pick<RectShape, 'lengthM' | 'widthM'>,
+  rules: SizeRules,
+): { slots: number; rows: number } {
+  return {
+    slots: Math.round(shape.lengthM / YARD_SLOT_LENGTH_M),
+    rows: Math.round((shape.widthM - rules.nearEdgeM - rules.farEdgeM) / YARD_ROW_WIDTH_M),
+  };
+}
+
+/** A decimal number for the player: 2,84. */
+function dec(v: number): string {
+  return String(Math.round(v * 100) / 100).replace('.', ',');
+}
+
+/** The size of a yard for the player: "15 slot × 6 baris + 1 jalur truk". */
+export function yardSizeText(slots: number, rows: number): string {
+  return `${slots} slot × ${rows} baris + 1 jalur truk`;
+}
+
+/**
+ * Why a new yard's rectangle breaks the size rules (GDD 4.3.3), or null:
+ * whole slots (at least one) along it, whole rows (minRows to maxRows)
+ * plus the truck lane across it.
+ */
+export function yardSizeProblem(
+  shape: Pick<RectShape, 'lengthM' | 'widthM'>,
+  rules: Pick<YardRules, 'nearEdgeM' | 'farEdgeM' | 'minRows' | 'maxRows'>,
+): string | null {
+  const { slots, rows } = yardSize(shape, rules);
+  const extra = dec(rules.nearEdgeM + rules.farEdgeM);
+  if (Math.abs(shape.widthM - yardWidthM(rows, rules)) > SIZE_EPS_M) {
+    return `Lebar container yard harus pas sejumlah baris: baris × ${dec(YARD_ROW_WIDTH_M)} m + ${extra} m (jalur truk dan jalur roda RTG).`;
+  }
+  if (rows < rules.minRows) {
+    return `Container yard terlalu sempit: paling sedikit ${rules.minRows} baris container + 1 jalur truk.`;
+  }
+  if (rows > rules.maxRows) {
+    return `Container yard terlalu lebar: paling banyak ${rules.maxRows} baris container + 1 jalur truk.`;
+  }
+  if (slots < 1) return 'Container yard harus paling sedikit 1 slot panjangnya.';
+  if (Math.abs(shape.lengthM - yardLengthM(slots)) > SIZE_EPS_M) {
+    return `Panjang container yard harus kelipatan slot (${dec(YARD_SLOT_LENGTH_M)} m).`;
+  }
+  return null;
+}
+
+/** Rows, slot lanes, and capacity of a yard block of this shape (see the top of this file). */
+export function yardLayout(
+  shape: RectShape & { legacyLane?: true },
+  rules: Pick<YardRules, 'equipmentLaneM' | 'capacityTiers' | 'nearEdgeM' | 'farEdgeM'>,
+): YardLayout {
+  let rows: number;
+  let leftM: number; // the first row's outer edge, meters to the left of the center
+  if (isLegacyYard(shape)) {
+    const usableWidthM = shape.widthM - rules.equipmentLaneM;
+    rows = Math.max(0, Math.floor(usableWidthM / YARD_ROW_WIDTH_M + FIT_EPS));
+    leftM = -shape.widthM / 2 + rules.equipmentLaneM + (usableWidthM - rows * YARD_ROW_WIDTH_M) / 2;
+  } else {
+    const usableWidthM = shape.widthM - rules.nearEdgeM - rules.farEdgeM;
+    rows = Math.max(0, Math.floor(usableWidthM / YARD_ROW_WIDTH_M + FIT_EPS));
+    leftM = -shape.widthM / 2 + rules.nearEdgeM;
+  }
   const lanes = Math.max(0, Math.floor(shape.lengthM / YARD_SLOT_LENGTH_M + FIT_EPS));
   const slots = rows * lanes;
 
   // Measured from the center: along the length, and to the left across it.
   const alongM = -(lanes * YARD_SLOT_LENGTH_M) / 2;
-  const leftM =
-    -shape.widthM / 2 + rules.equipmentLaneM + (usableWidthM - rows * YARD_ROW_WIDTH_M) / 2;
   const along = angleToDir(shape.rotation);
   const left = angleToDir(shape.rotation + Math.PI / 2);
   return {

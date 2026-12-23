@@ -37,6 +37,7 @@ import {
 } from '../shared/geometry';
 import type { YardMachineView } from '../shared/protocol';
 import { YARD_TOP_Y } from '../shared/levels';
+import { isLegacyYard } from '../shared/yard';
 import type {
   Container,
   CraneCycle,
@@ -399,9 +400,13 @@ export function yardMachineView(w: World, u: Unit): YardMachineView {
   };
   let spanM: number | null = null;
   if (model?.kind === 'rtg') {
-    spanM = at
-      ? rtgFrame(at.shape, at.block, rules.yard, model.spec).spanM
-      : rtgSpanM(equipmentItem(u.equipmentId)?.specs.spanRows ?? 6, rules.yard, model.spec);
+    // Its own span (equipment.json spanRows); one posted to an old yard before
+    // version 31 keeps the span of that yard's rows (GDD 4.3.3).
+    const rows = equipmentItem(u.equipmentId)?.specs.spanRows;
+    spanM =
+      at && (isLegacyYard(at.shape) || rows === undefined)
+        ? rtgFrame(at.shape, at.block, rules.yard, model.spec).spanM
+        : rtgSpanM(rows ?? 0, rules.yard, model.spec);
   }
   return { id: u.id, equipmentId: u.equipmentId, motion, spanM };
 }

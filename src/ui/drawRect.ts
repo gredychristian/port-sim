@@ -13,7 +13,12 @@
 // The direction of A-B snaps to 15 degree steps, is locked to an angle
 // the player types in, or is free (AngleSnap). 15 degree steps may also
 // prefer one more direction (a road going straight on from a road end).
-import type { RectShape, Vec2 } from '../shared/types';
+// A container yard is sized in boxes instead (GDD 4.3.3): its length in
+// whole slots (snapYardLength), its width in whole rows plus the truck
+// lane, held to rules.json yard.minRows..maxRows (snapYardWidth).
+import type { RectShape, Vec2, YardRules } from '../shared/types';
+import { yardLengthM, yardWidthM } from '../shared/yard';
+import { YARD_ROW_WIDTH_M, YARD_SLOT_LENGTH_M } from '../shared/geometry';
 
 export const SNAP_M = 1;
 export const SNAP_ANGLE = Math.PI / 12; // 15 degrees
@@ -136,4 +141,31 @@ export function rectFromSide(a: Vec2, b: Vec2, lengthM: number, side: number): R
     lengthM,
     widthM,
   };
+}
+
+/** The slots of a container yard about `rawM` long: whole slots, at least 1. */
+export function yardSlotsFor(rawM: number): number {
+  return Math.max(1, Math.round(rawM / YARD_SLOT_LENGTH_M));
+}
+
+/** The rows of a container yard about `rawM` wide: whole rows, held to minRows..maxRows. */
+export function yardRowsFor(
+  rawM: number,
+  rules: Pick<YardRules, 'minRows' | 'maxRows' | 'nearEdgeM' | 'farEdgeM'>,
+): number {
+  const rows = Math.round((rawM - rules.nearEdgeM - rules.farEdgeM) / YARD_ROW_WIDTH_M);
+  return Math.max(rules.minRows, Math.min(rules.maxRows, rows));
+}
+
+/** A container yard's length for a wanted length: whole slots (yardSlotsFor). */
+export function snapYardLength(rawM: number): number {
+  return yardLengthM(yardSlotsFor(rawM));
+}
+
+/** A container yard's width for a wanted width: whole rows and the truck lane (yardRowsFor). */
+export function snapYardWidth(
+  rawM: number,
+  rules: Pick<YardRules, 'minRows' | 'maxRows' | 'nearEdgeM' | 'farEdgeM'>,
+): number {
+  return yardWidthM(yardRowsFor(rawM, rules), rules);
 }

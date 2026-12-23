@@ -37,7 +37,7 @@ import { buildRoadModel } from './road';
 import { buildDetailModels, type StructureModel } from './structureDetails';
 import { STRUCTURE_LEVELS } from './structureLevels';
 import { buildYardBlockModel } from './yardBlock';
-import { YARD_USE } from '../palette';
+import { yardShapeSize, yardSizeText } from '../../shared/yard';
 import { buildTruckModel, setWheelTurn } from './truck';
 import { buildTugboatModel, hasTugModel, tugHeightM, type TugItem } from './tugboat';
 
@@ -334,8 +334,12 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
   const cranes = specs.equipment.filter(hasHmcModel).map(hmcEntry);
   const rtgs = specs.equipment.filter(hasRtgModel).map((item) => {
     // As wide as a block of its spanRows rows needs (over the truck and the rows).
-    const rows = item.specs.spanRows ?? 6;
-    return rtgEntry(item, rtgSpanM(rows, specs.yard, item.rtgModel), `: ${rows} baris`);
+    const rows = item.specs.spanRows ?? specs.yard.minRows;
+    return rtgEntry(
+      item,
+      rtgSpanM(rows, specs.yard, item.rtgModel),
+      `: ${rows} baris + 1 jalur truk`,
+    );
   });
   const stackers = specs.equipment
     .filter(hasReachStackerModel)
@@ -345,6 +349,16 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
   const lv = STRUCTURE_LEVELS;
   const details = buildDetailModels(sm);
   const yardRules = { ...specs.yard };
+  const rtgModel = specs.equipment.find(hasRtgModel)?.rtgModel ?? null;
+  const yardEntry = (slots: number, rows: number, use: 'import' | 'export') => {
+    const size = yardShapeSize(slots, rows, yardRules);
+    return structureEntry(
+      `Container yard ${use === 'import' ? 'impor' : 'ekspor'} ${yardSizeText(slots, rows)}`,
+      buildYardBlockModel({ ...size, use }, yardRules, sm, lv, rtgModel, 1),
+      { length: size.lengthM, width: size.widthM },
+      details,
+    );
+  };
   const structures: GalleryEntry[] = [
     structureEntry(
       'Dermaga 200 × 60 m',
@@ -358,18 +372,8 @@ export function galleryEntries(specs: ModelSpecs): GalleryEntry[] {
       { length: 120, width: 14 },
       details,
     ),
-    structureEntry(
-      'Blok yard impor 130 × 40 m',
-      buildYardBlockModel({ lengthM: 130, widthM: 40 }, yardRules, YARD_USE.import, sm, lv),
-      { length: 130, width: 40 },
-      details,
-    ),
-    structureEntry(
-      'Blok yard ekspor 70 × 30 m',
-      buildYardBlockModel({ lengthM: 70, widthM: 30 }, yardRules, YARD_USE.export, sm, lv),
-      { length: 70, width: 30 },
-      details,
-    ),
+    yardEntry(10, 6, 'import'),
+    yardEntry(5, 10, 'export'),
     structureEntry(
       `Gate ${specs.gate.lengthM} × ${specs.gate.widthM} m`,
       buildGateModel(specs.gate, sm, lv),

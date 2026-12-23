@@ -2,7 +2,9 @@
 // design view. Each object to build is a see-through blue area with an
 // outline; red when it has a problem; orange outline when selected.
 // A planned quay also shows its berthing front as a dark blue line; a
-// planned yard block its drive lane, use-colored edge, and slot grid; a
+// planned yard block its marks (its truck lane, plus marks, wheel tracks,
+// arrows the way its trucks will drive, IMP or EXP: its boxes show while it
+// is drawn); a
 // planned road its center line or one-way arrows (stopping at junctions);
 // a planned gate its lanes. The line being drawn (a rectangle's first
 // side, a curved road's bend) is a thin blue line, and the lines a side
@@ -14,7 +16,7 @@
 import * as THREE from 'three';
 import type { PlanPreview } from '../../bridge/design';
 import { shapePolygon } from '../../shared/plan';
-import type { BuildRules, GameMap } from '../../shared/types';
+import type { BuildRules, EquipmentItem, GameMap, StructureModelsData } from '../../shared/types';
 import {
   QUAY_FRONT_COLOR,
   createRoadMarkMaterial,
@@ -24,6 +26,7 @@ import {
   gateLaneLines,
   quayFrontLine,
   roadMarkings,
+  rtgForRows,
   yardParts,
 } from './structures';
 import { LAND_HEIGHT_M } from './terrain';
@@ -39,8 +42,16 @@ const FILL_OPACITY = 0.35;
 export interface BuildPreviewLayer {
   object: THREE.Group;
   setPreview(preview: PlanPreview): void;
-  /** Map and rules, needed to find a planned quay's front. */
-  setWorld(map: GameMap | null, rules: BuildRules): void;
+  /**
+   * Map and rules, needed to find a planned quay's front; the structure
+   * models and the equipment catalog for a planned yard's marks.
+   */
+  setWorld(
+    map: GameMap | null,
+    rules: BuildRules,
+    spec?: StructureModelsData | null,
+    equipment?: readonly EquipmentItem[],
+  ): void;
   dispose(): void;
 }
 
@@ -74,6 +85,8 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
   let parts: THREE.Object3D[] = [];
   let map: GameMap | null = null;
   let rules: BuildRules | null = null;
+  let spec: StructureModelsData | null = null;
+  let equipment: readonly EquipmentItem[] = [];
   let last: PlanPreview | null = null;
 
   const clear = () => {
@@ -88,9 +101,11 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
 
   return {
     object: group,
-    setWorld(m, r) {
+    setWorld(m, r, sm, e) {
       map = m;
       rules = r;
+      spec = sm ?? null;
+      equipment = e ?? [];
       if (last) this.setPreview(last);
     },
     setPreview(preview) {
@@ -160,7 +175,12 @@ export function createBuildPreviewLayer(): BuildPreviewLayer {
           parts.push(front);
         }
         if (item.shape.type === 'yardBlock' && rules) {
-          const yard = yardParts(item.shape, rules.yard, PREVIEW_Y_M, yardMats).object;
+          const dir = preview.yardDirs.find(([k]) => k === item.key)?.[1] ?? 1;
+          const rtg = rtgForRows(equipment, item.shape, rules);
+          const yard = yardParts(item.shape, rules.yard, PREVIEW_Y_M, yardMats, spec, {
+            dir,
+            rtg,
+          }).object;
           yard.traverse((o) => (o.renderOrder = 2));
           group.add(yard);
           parts.push(yard);

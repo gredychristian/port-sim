@@ -8,7 +8,9 @@
 // beside the main road (import). exportTerminal adds an export yard on the
 // other side. A container yard is served only by one-way roads (GDD
 // 4.3.3): each yard gets a one-way loop off the main road (yardLoop), in
-// at its west end, along its far side, out at its east end.
+// at its west end, along its far side, out at its east end. Both yards are
+// 15 slots x 6 rows + 1 truck lane (fit for an RTG 6+1), their truck lane
+// facing the main road with the reach stackers' free strip between.
 import { angleToDir } from '../../shared/geometry';
 import type { PlanItem } from '../../shared/plan';
 import { COAST_MAP } from '../../shared/testing/coastMap';
@@ -26,7 +28,9 @@ import type {
   YardBlockShape,
 } from '../../shared/types';
 import rules from '../../data/rules.json';
-import { applyPlan } from '../build';
+import { yardShapeSize } from '../../shared/yard';
+import { applyPlan, yardBlocksOf } from '../build';
+import { rebuildRoadGraph } from '../nav/roadGraph';
 import { stepWorld } from '../clock';
 import { loadImports } from '../cargo';
 import { newUnitName } from '../naming';
@@ -90,7 +94,7 @@ export function oneWayLoop(block: YardBlockShape, roadAcrossM: number, endGapM =
   ];
 }
 
-/** The one-way loop of a yard block (rotation 0) beside the main road at z = mainZ (oneWayLoop). */
+/** The one-way loop of a yard block (rotation 0 or pi) beside the main road at z = mainZ (oneWayLoop). */
 export function yardLoop(block: YardBlockShape, mainZ: number, endGapM = 40): RoadShape[] {
   const n = { x: 0, z: -angleToDir(block.rotation).x };
   return oneWayLoop(block, (mainZ - block.center.z) * n.z, endGapM);
@@ -119,23 +123,27 @@ export const QUAY: QuayShape = {
   widthM: 60,
 };
 
-/** South of the main road, touching it. */
+/** The test yards' size: 15 slots x 6 rows + 1 truck lane. */
+export const YARD_SIZE = yardShapeSize(15, 6, rules.yard);
+
+/** The reach stackers' free strip between a yard's truck lane edge and the main road's edge. */
+const APRON_GAP_M = rules.yard.reachStackerApronM;
+
+/** North of the main road (rotation 0: its truck lane on its south side, facing the road). */
 export const YARD: YardBlockShape = {
   type: 'yardBlock',
-  center: { x: 1000, z: -1025 },
+  center: { x: 1000, z: MAIN_ROAD_Z - 5 - APRON_GAP_M - YARD_SIZE.widthM / 2 },
   rotation: 0,
-  lengthM: 200,
-  widthM: 40,
+  ...YARD_SIZE,
   use: 'import',
 };
 
-/** North of the main road, touching it, east of the import yard. */
+/** South of the main road, east of the import yard (turned round: its truck lane faces the road). */
 export const EXPORT_YARD: YardBlockShape = {
   type: 'yardBlock',
-  center: { x: 1400, z: -975 },
-  rotation: 0,
-  lengthM: 200,
-  widthM: 40,
+  center: { x: 1400, z: MAIN_ROAD_Z + 5 + APRON_GAP_M + YARD_SIZE.widthM / 2 },
+  rotation: Math.PI,
+  ...YARD_SIZE,
   use: 'export',
 };
 
@@ -311,4 +319,17 @@ export function setWeather(w: World, state: WeatherState, windMs: number, hours:
     next: { state: 'calm', windMs: 3, durationS: 24 * 3600 },
     warned: true,
   };
+}
+
+/**
+ * Turns a built yard into an old one (as a save from before version 31
+ * loads: YardBlockShape.legacyLane, the 15 m drive lane): its grid, its
+ * service points, and the way trucks come to it change with it.
+ */
+export function makeLegacyYard(w: World, yardId: number): void {
+  const s = w.structures.find((x) => x.id === yardId);
+  if (s?.type !== 'yardBlock') throw new Error(`no yard ${yardId}`);
+  s.legacyLane = true;
+  w.yardBlocks = yardBlocksOf(w.structures);
+  rebuildRoadGraph(w);
 }

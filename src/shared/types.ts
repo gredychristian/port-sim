@@ -955,9 +955,16 @@ export interface StructureModelsData {
     edgeLine: { widthM: number; insetM: number };
   };
   yard: {
-    markWidthM: number; // the slot grid lines
-    laneLineWidthM: number; // the line between the drive lane and the slots
-    useBandM: number; // the edge band in the block's use color
+    markWidthM: number; // old yards (legacyLane): the line between the 15 m drive lane and the slots
+    laneLineWidthM: number; // old yards: the line between the drive lane and the slots
+    /** A white plus at every slot corner: each arm this long from the corner, this wide. */
+    plus: { armM: number; widthM: number };
+    /** The RTG wheel tracks: an orange border this wide, and slanted hatch lines across them. */
+    wheelTrack: { lineM: number; hatchSpacingM: number; hatchWidthM: number };
+    /** One-way arrows in the truck lane, every spacingM (as the road arrows). */
+    arrow: { spacingM: number; lengthM: number; widthM: number; headM: number };
+    /** The painted IMP or EXP: letter height (across the lane), stroke, and gap between letters. */
+    letter: { heightM: number; strokeM: number; gapM: number };
     lamp: {
       heightM: number;
       insetM: number; // from the block's corner, both ways
@@ -1208,7 +1215,10 @@ export interface SeaRules {
 
 /** How a drawn yard block is split into slots (GDD 4.3, rules.json yard). */
 export interface YardRules {
-  /** Width of the drive lane for trucks and yard equipment along one long side of a block. */
+  /**
+   * Old yards only (YardBlockShape.legacyLane): width of the drive lane
+   * for trucks and yard equipment along one long side of a block.
+   */
   equipmentLaneM: number;
   /** Stack height used for the capacity shown in the design mode. */
   capacityTiers: number;
@@ -1219,6 +1229,19 @@ export interface YardRules {
   truckLineM: number;
   /** The truck's outer side, this far from the first row: yard machines keep clear of it. */
   truckSideM: number;
+  /** Rows of a new yard (GDD 4.3.3): at least minRows, at most maxRows, plus one truck lane. */
+  minRows: number;
+  maxRows: number;
+  /** The truck lane: from the first row's outer edge out to this far (one truck). */
+  truckLaneM: number;
+  /** Width of an RTG wheel track, centered under the RTG's legs (shared/yardMachines.ts). */
+  wheelTrackM: number;
+  /** The yard's edge on the truck lane side, this far out from the first row's outer edge. */
+  nearEdgeM: number;
+  /** The yard's edge on the other side, this far beyond the last row. */
+  farEdgeM: number;
+  /** A reach stacker works from outside the yard: this wide a free strip beyond the truck lane edge. */
+  reachStackerApronM: number;
 }
 
 /** Roads drawn by the player (GDD 3.6 and 4.3, rules.json road). */
@@ -1618,6 +1641,12 @@ export interface TrestleShape extends RectShape {
 export interface YardBlockShape extends RectShape {
   type: 'yardBlock';
   use: ContainerFlow;
+  /**
+   * true: an old yard (saves before version 31) with the 15 m drive lane
+   * (rules.json yard.equipmentLaneM) and its old way of work, kept until
+   * it is demolished. Missing: a yard sized in slots and rows (GDD 4.3.3).
+   */
+  legacyLane?: true;
 }
 
 /**

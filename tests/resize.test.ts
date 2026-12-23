@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { checkPlan, resizeCost, type Plan } from '../src/shared/plan';
 import type { Container, RectShape, Structure } from '../src/shared/types';
 import { yardLayout } from '../src/shared/yard';
+import { YARD_ROW_WIDTH_M, YARD_SLOT_LENGTH_M } from '../src/shared/geometry';
+import { LEGACY_YARD_RESIZE } from '../src/shared/plan';
 import { BUILD_RULES, applyPlan } from '../src/sim/build';
 import { PRICES } from '../src/sim/prices';
 import {
@@ -12,6 +14,7 @@ import {
   YARD,
   addUnit,
   berthedShip,
+  makeLegacyYard,
   staffQuays,
   terminal,
 } from '../src/sim/testing/terminal';
@@ -32,6 +35,9 @@ function longer(s: RectShape, more: number): RectShape {
   };
 }
 
+/** Two slots: a container yard grows and shrinks in whole slots (GDD 4.5.5). */
+const TWO_SLOTS = 2 * YARD_SLOT_LENGTH_M;
+
 const resize = (structureId: number, rect: RectShape, key = 1): Plan => ({
   items: [{ key, action: 'resize', structureId, rect }],
 });
@@ -40,12 +46,16 @@ describe('resize: price', () => {
   const yard: Structure = built(1, YARD);
 
   it('the area gained costs the build price', () => {
-    expect(resizeCost(yard, longer(yard, 20), COSTS)).toBe(20 * YARD.widthM * COSTS.yardPerM2);
+    expect(resizeCost(yard, longer(yard, TWO_SLOTS), COSTS)).toBeCloseTo(
+      TWO_SLOTS * YARD.widthM * COSTS.yardPerM2,
+      -1,
+    );
   });
 
   it('the area lost pays back resizeRefundShare of its price', () => {
-    expect(resizeCost(yard, longer(yard, -20), COSTS)).toBe(
-      -Math.round(20 * YARD.widthM * COSTS.yardPerM2 * PRICES.buildCost.resizeRefundShare),
+    expect(resizeCost(yard, longer(yard, -TWO_SLOTS), COSTS)).toBeCloseTo(
+      -Math.round(TWO_SLOTS * YARD.widthM * COSTS.yardPerM2 * PRICES.buildCost.resizeRefundShare),
+      -1,
     );
   });
 });
@@ -55,12 +65,12 @@ describe('resize: plan rules', () => {
     const { w, yardId } = terminal();
     const ctx = { money: 1e12, structures: w.structures, map: w.map, rules: BUILD_RULES };
     const yard = w.structures.find((s) => s.id === yardId)!;
-    expect(checkPlan(resize(yardId, longer(yard, 26)), ctx).issues).toEqual([]);
-    // 10 m wider toward the main road (its side at z = -1005) reaches over it.
+    expect(checkPlan(resize(yardId, longer(yard, TWO_SLOTS)), ctx).issues).toEqual([]);
+    // 4 rows (11.4 m) wider toward the main road, 10 m away: reaches over it.
     const wider: RectShape = {
       ...yard,
-      center: { x: yard.center.x, z: yard.center.z + 5 },
-      widthM: yard.widthM + 10,
+      center: { x: yard.center.x, z: yard.center.z + 2 * YARD_ROW_WIDTH_M },
+      widthM: yard.widthM + 4 * YARD_ROW_WIDTH_M,
     };
     expect(checkPlan(resize(yardId, wider), ctx).issues.map((i) => i.reason)).toEqual([
       'Tumpang tindih dengan bangunan yang sudah ada.',
@@ -76,17 +86,63 @@ describe('resize: plan rules', () => {
     expect(why(resize(gateId, longer(gate, 10)))).toEqual([
       'Ukuran bangunan ini tidak bisa diubah.',
     ]);
-    expect(why(resize(yardId, { ...longer(yard, 10), rotation: 0.1 }))).toEqual([
+    expect(why(resize(yardId, { ...longer(yard, TWO_SLOTS), rotation: 0.1 }))).toEqual([
       'Mengubah ukuran tidak boleh memutar bangunan.',
     ]);
     expect(
       why({
         items: [
-          { key: 1, action: 'resize', structureId: yardId, rect: longer(yard, 10) },
-          { key: 2, action: 'resize', structureId: yardId, rect: longer(yard, 20) },
+          { key: 1, action: 'resize', structureId: yardId, rect: longer(yard, TWO_SLOTS) },
+          { key: 2, action: 'resize', structureId: yardId, rect: longer(yard, 2 * TWO_SLOTS) },
         ],
       }),
     ).toEqual(['Ukuran bangunan ini sudah diubah di rencana ini.']);
+  });
+
+  it('a container yard only in whole slots and rows, 6 to 10 rows', () => {
+    const { w, yardId } = terminal();
+    const ctx = { money: 1e12, structures: w.structures, map: w.map, rules: BUILD_RULES };
+    const yard = w.structures.find((s) => s.id === yardId)!;
+    const why = (rect: RectShape) =>
+      checkPlan(resize(yardId, rect), ctx).issues.map((i) => i.reason);
+    expect(why(longer(yard, 10))).toEqual([
+      'Panjang container yard harus kelipatan slot (12,92 m).',
+    ]);
+    // Narrower by one row, from its far side (north): 5 rows.
+    const narrow = {
+      ...yard,
+      center: { x: yard.center.x, z: yard.center.z + YARD_ROW_WIDTH_M / 2 },
+      widthM: yard.widthM - YARD_ROW_WIDTH_M,
+    };
+    expect(why(narrow)).toEqual([
+      'Container yard terlalu sempit: paling sedikit 6 baris container + 1 jalur truk.',
+    ]);
+    // Wider by 2 rows on its far side: 8 rows is a good size (only the loop road behind is in the way).
+    const wide = {
+      ...yard,
+      center: { x: yard.center.x, z: yard.center.z - YARD_ROW_WIDTH_M },
+      widthM: yard.widthM + 2 * YARD_ROW_WIDTH_M,
+    };
+    expect(why(wide)).toEqual(['Tumpang tindih dengan bangunan yang sudah ada.']);
+    // 5 more rows: 11 rows is too wide.
+    const tooWide = {
+      ...yard,
+      center: { x: yard.center.x, z: yard.center.z - 2.5 * YARD_ROW_WIDTH_M },
+      widthM: yard.widthM + 5 * YARD_ROW_WIDTH_M,
+    };
+    expect(why(tooWide)[0]).toBe(
+      'Container yard terlalu lebar: paling banyak 10 baris container + 1 jalur truk.',
+    );
+  });
+
+  it('an old container yard (the 15 m drive lane) cannot be resized', () => {
+    const { w, yardId } = terminal();
+    makeLegacyYard(w, yardId);
+    const ctx = { money: 1e12, structures: w.structures, map: w.map, rules: BUILD_RULES };
+    const yard = w.structures.find((s) => s.id === yardId)!;
+    expect(
+      checkPlan(resize(yardId, longer(yard, TWO_SLOTS)), ctx).issues.map((i) => i.reason),
+    ).toEqual([LEGACY_YARD_RESIZE]);
   });
 });
 
@@ -95,11 +151,12 @@ describe('resize: applied by the sim', () => {
     const { w, yardId } = terminal();
     const yard = w.structures.find((s) => s.id === yardId)!;
     const money = w.money;
-    const rect = longer(yard, 26);
+    const rect = longer(yard, TWO_SLOTS);
     expect(applyPlan(w, resize(yardId, rect))).toEqual({ ok: true });
     expect(w.money).toBe(money - resizeCost(yard, rect, COSTS));
     const after = w.structures.find((s) => s.id === yardId)!;
-    expect(after).toMatchObject({ type: 'yardBlock', lengthM: 226, use: 'import' });
+    expect(after).toMatchObject({ type: 'yardBlock', use: 'import' });
+    expect(after.lengthM).toBeCloseTo(17 * YARD_SLOT_LENGTH_M, 9);
     const block = w.yardBlocks.find((b) => b.id === yardId)!;
     expect(block.slotSizes).toHaveLength(yardLayout(after, BUILD_RULES.yard).lanes);
     expect(block.slotSizes.length).toBeGreaterThan(yardLayout(yard, BUILD_RULES.yard).lanes);
@@ -109,7 +166,7 @@ describe('resize: applied by the sim', () => {
     const { w, yardId } = terminal();
     const yard = w.structures.find((s) => s.id === yardId)!;
     const money = w.money;
-    expect(applyPlan(w, resize(yardId, longer(yard, -50)))).toEqual({ ok: true });
+    expect(applyPlan(w, resize(yardId, longer(yard, -2 * TWO_SLOTS)))).toEqual({ ok: true });
     expect(w.money).toBeGreaterThan(money);
   });
 
@@ -120,7 +177,7 @@ describe('resize: applied by the sim', () => {
       id: 9999,
       loc: { at: 'yard', blockId: t.yardId, bay: 0, row: 0, tier: 1 },
     } as unknown as Container);
-    expect(applyPlan(t.w, resize(t.yardId, longer(yard, 26)))).toMatchObject({
+    expect(applyPlan(t.w, resize(t.yardId, longer(yard, TWO_SLOTS)))).toMatchObject({
       ok: false,
       reason: 'Container yard ini masih berisi container. Tunggu sampai semuanya diambil.',
     });
@@ -128,7 +185,7 @@ describe('resize: applied by the sim', () => {
     const u = terminal();
     addUnit(u.w, 'reach-stacker-45', YARD.center, { at: 'yard', blockId: u.yardId });
     const uYard = u.w.structures.find((s) => s.id === u.yardId)!;
-    expect(applyPlan(u.w, resize(u.yardId, longer(uYard, 26)))).toMatchObject({
+    expect(applyPlan(u.w, resize(u.yardId, longer(uYard, TWO_SLOTS)))).toMatchObject({
       ok: false,
       reason: 'Ada alat yang ditugaskan di sini. Tugaskan alat itu ke tempat lain dulu.',
     });

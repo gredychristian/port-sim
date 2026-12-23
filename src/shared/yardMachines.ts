@@ -79,6 +79,32 @@ export interface RtgFrame {
   spanM: number;
 }
 
+/** A stretch across a block, meters outward from an edge of its rows. */
+export interface AcrossSpan {
+  from: number;
+  to: number;
+}
+
+/**
+ * Where an RTG's wheels run across a block (GDD 4.3.3), rules.json
+ * yard.wheelTrackM wide and centered under its legs (rtgFrame): `near`
+ * measured outward from the first row's outer edge (beyond the truck
+ * lane), `far` outward from the last row's far edge. With the catalog's
+ * RTG 6+1: 4.1 to 5.7 m and 0.5 to 2.1 m.
+ */
+export function wheelTracks(
+  rules: Pick<YardRules, 'truckSideM' | 'wheelTrackM'>,
+  spec: Pick<RtgModelSpec, 'legClearM' | 'leg'>,
+): { near: AcrossSpan; far: AcrossSpan } {
+  const half = rules.wheelTrackM / 2;
+  const far = spec.legClearM + spec.leg.widthM / 2;
+  const near = rules.truckSideM + far;
+  return {
+    near: { from: near - half, to: near + half },
+    far: { from: far - half, to: far + half },
+  };
+}
+
 /** Leg to leg over a truck and `rows` rows (shared by the sim and the gallery). */
 export function rtgSpanM(rows: number, rules: YardRules, spec: RtgModelSpec): number {
   const legs = 2 * (spec.legClearM + spec.leg.widthM / 2);

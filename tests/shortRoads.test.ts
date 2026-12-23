@@ -31,6 +31,8 @@ import {
 } from '../src/sim/testing/terminal';
 import { createWorld, type World } from '../src/sim/world';
 import { pointInPolygon } from '../src/shared/geometry';
+import { apronRect } from '../src/shared/yardFit';
+import { serviceNodes } from '../src/shared/roadGraph';
 
 /** Where the chain of short pieces starts on the main road (east of the yard). */
 const CHAIN_X = 1200;
@@ -117,7 +119,11 @@ describe('short roads', () => {
     expect(assignUnit(w, stacker.id, { at: 'yard', blockId: yardId })).toEqual({ ok: true });
     runUntil(w, () => rtg.state === 'idle' && stacker.state === 'idle', 3600);
     expect(inYard(rtg.pos)).toBe(true);
-    expect(inYard(stacker.pos)).toBe(true);
+    // A reach stacker stands outside a new yard, on its free strip beside the truck lane.
+    const strip = apronRect(YARD, rules.yard);
+    expect(
+      pointInPolygon(stacker.pos, rectCorners(strip.center, 0, strip.lengthM, strip.widthM)),
+    ).toBe(true);
     expect(rtg.post).toEqual({ at: 'yard', blockId: yardId });
     // The truck: from the gate to the crane, and with the container back to the yard.
     berthedShip(w, 1);
@@ -279,9 +285,7 @@ describe('short roads', () => {
   it('says why a unit on its way has not moved for 30 game minutes', () => {
     const { w, yardId } = chainTerminal([25, 25]);
     // A truck that stopped for good in front of the yard, in the lane the RTG needs.
-    const yardNode = w.roadGraph.nodes.findIndex(
-      (n) => n.service && Math.abs(n.pos.x - YARD.center.x) < 1,
-    );
+    const yardNode = serviceNodes(w.roadGraph, YARD, rules.road.joinToleranceM).arrive!;
     const quayNode = w.roadGraph.nodes.findIndex((n) => n.service && n.pos.x > 1900);
     stepWorld(w); // the traffic state of the new roads
     expect(spawnVehicle(w, 'terminal-truck', quayNode, yardNode)).not.toBeNull();

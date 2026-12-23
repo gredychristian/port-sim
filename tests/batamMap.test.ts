@@ -14,6 +14,7 @@ import { seaOf, seaRoute } from '../src/sim/sea';
 import { anchorSpots, spawnShip } from '../src/sim/systems/ships';
 import { runUntil } from '../src/sim/testing/terminal';
 import { createWorld, type World } from '../src/sim/world';
+import { testYard } from '../src/sim/testing/yards';
 
 const SAVED_AT = '2027-01-10T10:00:00.000Z';
 
@@ -43,7 +44,7 @@ function along(points: Vec2[]): Vec2[] {
 }
 
 function yard(center: Vec2): StructureShape {
-  return { type: 'yardBlock', center, rotation: 0, lengthM: 200, widthM: 40, use: 'import' };
+  return testYard(center, 15, 8);
 }
 
 describe('Batam map', () => {

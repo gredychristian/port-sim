@@ -17,9 +17,11 @@
 //   build.trestleMaxLengthM long;
 // - quay: touches land, or a trestle; its front (shared/berth.ts) faces
 //   water. A plan may not leave a quay cut off from land;
-// - yard block: wholly on land, big enough for one row and one slot lane
-//   after the drive lane (shared/yard.ts). Its use (import or export) can
-//   be changed later by a setYardUse item, for free;
+// - yard block: wholly on land, sized in whole slots (at least one) and
+//   rules.json yard.minRows..maxRows rows plus the truck lane
+//   (shared/yard.ts yardSizeProblem). Its use (import or export) can be
+//   changed later by a setYardUse item, for free. An old yard
+//   (legacyLane) stays as it is: it cannot be built new nor resized;
 // - road: wholly on land, width within rules road.minWidthM..maxWidthM,
 //   at least road.minLengthM long along its center line (only new roads:
 //   shorter ones from older saves stay, and vehicles drive them too).
@@ -60,7 +62,7 @@ import {
 } from './road';
 import { formatMoney, formatNumber } from './units';
 import { poolLayout } from './truckPool';
-import { yardLayout } from './yard';
+import { isLegacyYard, yardSizeProblem } from './yard';
 import type {
   BuildCosts,
   BuildRules,
@@ -110,6 +112,10 @@ export interface PlanContext {
   map: GameMap | null; // null = map preset not built yet: no land or water checks
   rules: BuildRules;
 }
+
+/** Why an old yard (YardBlockShape.legacyLane) cannot be resized. */
+export const LEGACY_YARD_RESIZE =
+  'Container yard lama (jalur alat 15 m) tidak bisa diubah ukurannya. Bongkar lalu bangun ulang.';
 
 /** A quay and a trestle closer than this count as joined. */
 export const JOIN_TOLERANCE_M = 0.5;
@@ -331,6 +337,7 @@ export function checkPlan(plan: Plan, ctx: PlanContext): PlanCheck {
       reason = 'Ukuran bangunan ini sudah diubah di rencana ini.';
     else if (Math.abs(item.rect.rotation - target.rotation) > 1e-9)
       reason = 'Mengubah ukuran tidak boleh memutar bangunan.';
+    else if (target.type === 'yardBlock' && isLegacyYard(target)) reason = LEGACY_YARD_RESIZE;
     if (reason) {
       issues.push({ key: item.key, reason });
     } else {
@@ -470,10 +477,10 @@ function checkShape(shape: StructureShape, ctx: PlanContext): string | null {
       return null;
     case 'yardBlock': {
       if (!YARD_USES.includes(shape.use)) return 'Peruntukan container yard tidak dikenal.';
-      const layout = yardLayout(shape, ctx.rules.yard);
-      if (layout.rows < 1 || layout.lanes < 1) {
-        return 'Container yard terlalu kecil: harus muat paling sedikit 1 row dan 1 lajur slot di luar jalur alat.';
-      }
+      if (shape.legacyLane !== undefined)
+        return 'Rencana rusak: container yard baru tidak boleh bertata letak lama.';
+      const size = yardSizeProblem(shape, ctx.rules.yard);
+      if (size) return size;
       if (map && !isPolygonOnLand(map, poly))
         return 'Container yard harus seluruhnya di atas daratan.';
       return null;

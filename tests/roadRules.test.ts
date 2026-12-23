@@ -15,6 +15,7 @@ import type {
 } from '../src/shared/types';
 import { fitRoadEnds, roadFromPoints, snapRoadPoint } from '../src/ui/drawRoad';
 import { built } from '../src/shared/testing/built';
+import { testYard } from '../src/sim/testing/yards';
 
 /** An east-west road. */
 const road = (x: number, z: number, lengthM = 200, widthM = 10, oneWay = false): RoadShape => ({
@@ -32,14 +33,7 @@ const gate = (x: number, z: number, rotation = 0): GateShape => ({
   lengthM: rules.gate.lengthM,
   widthM: rules.gate.widthM,
 });
-const yard: YardBlockShape = {
-  type: 'yardBlock',
-  center: { x: 1000, z: -1000 },
-  rotation: 0,
-  lengthM: 200,
-  widthM: 40,
-  use: 'import',
-};
+const yard: YardBlockShape = testYard({ x: 1000, z: -1000 }, 15, 8);
 
 let key = 0;
 const build = (shape: StructureShape): PlanItem => ({ key: ++key, action: 'build', shape });
@@ -110,7 +104,7 @@ describe('gate rules', () => {
     const from = { x: 860, z: -900 };
     const snap = snapRoadPoint({ x: 941, z: -981 }, [], [], 5, { outlines: [shapePolygon(yard)] });
     expect(snap?.kind).toBe('outline');
-    expect(snap?.at.z).toBeCloseTo(-980); // on the yard's south edge (z = -1000 + 20)
+    expect(snap?.at.z).toBeCloseTo(yard.center.z + yard.widthM / 2); // on the yard's south edge
     const [a, b] = fitRoadEnds(from, snap!.at, 10, [shapePolygon(yard)]);
     const r = roadFromPoints(a, b, 10, false)!;
     // Unfitted, the road's corner reaches into the yard.

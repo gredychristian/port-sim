@@ -8,6 +8,7 @@ import {
   serviceNodes,
   targetNode,
   type RoadLink,
+  yardLane,
 } from './roadGraph';
 import { COAST_MAP } from './testing/coastMap';
 import type {
@@ -246,12 +247,43 @@ describe('path problems', () => {
     const graph = buildRoadNetwork(shapes, map, ROAD_RULES);
     const s = serviceNodes(graph, yard, TOL);
     expect(s.arrive).not.toBeNull();
-    expect(s.leave).toBe(s.arrive); // one road along the block: in and out at the same node
+    expect(s.leave).not.toBeNull();
+    // A new yard (GDD 4.3.3): in at the node nearest one end, out at the node nearest the other.
     const p = graph.nodes[s.arrive!]!.pos;
-    expect(p.z).toBeCloseTo(yard.center.z - yard.widthM / 2 - 5, 6); // on the loop, not the access road
+    const q = graph.nodes[s.leave!]!.pos;
+    const far = yard.center.z - yard.widthM / 2 - 5; // on the loop, not the access road
+    expect(p.z).toBeCloseTo(far, 6);
+    expect(q.z).toBeCloseTo(far, 6);
+    expect(p.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
+    expect(q.x).toBeCloseTo(yard.center.x + yard.lengthM / 2, 6);
+    // An old yard (legacyLane): in and out at the node nearest its middle.
+    const old = { ...yard, legacyLane: true as const };
+    const oldGraph = buildRoadNetwork([gate, access, old, ...loop(old)], map, ROAD_RULES);
+    const o = serviceNodes(oldGraph, old, TOL);
+    expect(o.leave).toBe(o.arrive);
+    expect(oldGraph.nodes[o.arrive!]!.pos.x).toBeCloseTo(yard.center.x, 6);
     const g = serviceNodes(graph, gate, TOL);
     expect(g.arrive).toBe(targetNode(graph, gate, TOL));
     expect(g.leave).toBe(g.arrive);
+  });
+
+  it('yardLane: trucks drive in at the end nearest the entry road, the way that road runs', () => {
+    // The loop runs west to east along the far side: in at the west end, along the yard (dir 1).
+    const graph = buildRoadNetwork([gate, access, yard, ...loop(yard)], map, ROAD_RULES);
+    expect(yardLane(graph, yard, TOL).dir).toBe(1);
+    // Turned round (rotation pi): the same roads, so trucks drive against its rotation.
+    const turned = { ...yard, rotation: Math.PI };
+    const g2 = buildRoadNetwork([gate, access, turned, ...loop(turned)], map, ROAD_RULES);
+    const lane = yardLane(g2, turned, TOL);
+    expect(lane.dir).toBe(-1);
+    expect(g2.nodes[lane.arrive!]!.pos.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
+    // The loop the other way round (east to west): in at the east end.
+    const back = loop(yard).map((r) => ({ ...r, rotation: r.rotation + Math.PI }));
+    const g3 = buildRoadNetwork([gate, access, yard, ...back], map, ROAD_RULES);
+    const l3 = yardLane(g3, yard, TOL);
+    expect(l3.dir).toBe(-1);
+    expect(g3.nodes[l3.arrive!]!.pos.x).toBeCloseTo(yard.center.x + yard.lengthM / 2, 6);
+    expect(g3.nodes[l3.leave!]!.pos.x).toBeCloseTo(yard.center.x - yard.lengthM / 2, 6);
   });
 
   it('a block no road touches', () => {

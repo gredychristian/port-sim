@@ -31,6 +31,16 @@ describe('the rail: idle machines make way (GDD 3.6, 4.3)', () => {
     expect(canClaim(me, { lo: -5, hi: 25 }, [idle, behind], GAP)).toBe(false);
   });
 
+  it('no work where it stands when an idle machine beside it could not get out of a busy one', () => {
+    // A busy one covers -5..7 (it goes from 0 to 2); an idle one (10 m) stands between.
+    const busy = m(1, 0, { lo: -5, hi: 7 });
+    const idle = m(2, 14);
+    // Staying at 28 (body 23..33) leaves 7 + 4 .. 23 - 4 = 11..19 for it: 8 m, too little.
+    expect(canClaim(m(3, 28), { lo: 23, hi: 33 }, [busy, idle], GAP)).toBe(false);
+    // At 32 (body 27..37) it has 11..23: it fits.
+    expect(canClaim(m(3, 32), { lo: 27, hi: 37 }, [busy, idle], GAP)).toBe(true);
+  });
+
   it('no push past the end of the rail', () => {
     const me = m(1, 70);
     const idle = m(2, 90);

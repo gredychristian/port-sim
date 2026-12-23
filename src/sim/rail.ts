@@ -110,37 +110,34 @@ export function canClaim(
   // Only the part beyond its body: two machines too close already may still move apart.
   const up = want.hi > body.hi + EPS ? { lo: body.hi, hi: want.hi } : null;
   const down = want.lo < body.lo - EPS ? { lo: want.lo, hi: body.lo } : null;
-  if (!up && !down) return true;
   for (const o of others) {
     const s = o.claim ?? (push ? null : bodyOf(o));
     if (s && ((up && tooNear(up, s, gapM)) || (down && tooNear(down, s, gapM)))) return false;
   }
   if (!push) return true;
-  if (up) {
-    let need = up.hi + gapM; // where the next body may start
-    for (const o of others.filter((x) => railOrder(x, me) > 0).sort(railOrder)) {
-      if (o.claim) {
-        if (need > o.claim.lo + EPS) return false;
-        break;
-      }
-      if (o.at - o.half >= need - EPS) break; // out of the way already
-      const at = need + o.half;
-      if (at > o.room + EPS) return false; // no room left at the rail's end
-      need = at + o.half + gapM;
+  // The idle machines on either side are pushed ahead, one after the other,
+  // up to the next busy one or the rail's end. Also when it takes work
+  // where it stands: it stays there then, so an idle machine squeezed
+  // between it and a busy one must still fit (else nobody moves again).
+  let need = Math.max(want.hi, body.hi) + gapM; // where the next body may start
+  for (const o of others.filter((x) => railOrder(x, me) > 0).sort(railOrder)) {
+    if (o.claim) {
+      if (need > o.claim.lo + EPS) return false;
+      break;
     }
+    const at = need + o.half; // packed toward it: the most room it can leave beyond
+    if (at > o.room + EPS) return false; // no room left at the rail's end
+    need = at + o.half + gapM;
   }
-  if (down) {
-    let need = down.lo - gapM; // where the next body may end
-    for (const o of others.filter((x) => railOrder(x, me) < 0).sort((a, b) => railOrder(b, a))) {
-      if (o.claim) {
-        if (need < o.claim.hi - EPS) return false;
-        break;
-      }
-      if (o.at + o.half <= need + EPS) break;
-      const at = need - o.half;
-      if (at < -o.room - EPS) return false;
-      need = at - o.half - gapM;
+  need = Math.min(want.lo, body.lo) - gapM; // where the next body may end
+  for (const o of others.filter((x) => railOrder(x, me) < 0).sort((a, b) => railOrder(b, a))) {
+    if (o.claim) {
+      if (need < o.claim.hi - EPS) return false;
+      break;
     }
+    const at = need - o.half;
+    if (at < -o.room - EPS) return false;
+    need = at - o.half - gapM;
   }
   return true;
 }

@@ -9,6 +9,7 @@ import { loadWorld, saveWorld } from '../src/sim/save/serialize';
 import { stackIn } from '../src/sim/systems/yard';
 import { berthedShip, build, equippedTerminal, runTo } from '../src/sim/testing/terminal';
 import type { World } from '../src/sim/world';
+import { testYard } from '../src/sim/testing/yards';
 
 type Stacks = Record<string, number[]>;
 
@@ -39,14 +40,7 @@ function indexed(w: World): Stacks {
 }
 
 /** Extra import blocks south of the terminal, with no machine (no work goes there). */
-const fillerBlock = (k: number): YardBlockShape => ({
-  type: 'yardBlock',
-  center: { x: 1000, z: -1300 - k * 60 },
-  rotation: 0,
-  lengthM: 200,
-  widthM: 40,
-  use: 'import',
-});
+const fillerBlock = (k: number): YardBlockShape => testYard({ x: 1000, z: -1300 - k * 60 }, 15, 8);
 
 /** Puts 20 ft containers in the filler blocks until the world holds `total` containers. */
 function fillTo(w: World, total: number): void {

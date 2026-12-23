@@ -6,11 +6,15 @@
 // the 3D view, or in the fleet list of the equipment screen). Posting
 // (GDD 3.5) sends assignUnit: an HMC to a quay, an RTG or reach stacker to
 // a container yard, a terminal truck to the terminal's pool. The sim
-// checks it; when it refuses, the reason is shown.
+// checks it; when it refuses, the reason is shown. Container yards a yard
+// machine does not fit (shared/yardFit.ts: an RTG of another span, a reach
+// stacker without its free strip) are listed but cannot be chosen, with
+// the reason below.
 import { useState } from 'react';
 import { sendCommand } from '../../bridge/simClient';
 import { KIND_LABEL } from '../../shared/naming';
 import type { UnitPost } from '../../shared/types';
+import { yardMachineProblem } from '../../shared/yardFit';
 import { ageText, postText, serviceText, unitStatus, useItem } from '../equipment';
 import { useGameStore } from '../store';
 import { EntityHeader } from './EntityHeader';
@@ -21,6 +25,7 @@ export function UnitPanel() {
   const unit = useGameStore((s) => s.fleet.units.find((u) => u.id === s.selectedId) ?? null);
   const item = useItem(unit?.equipmentId);
   const structures = useGameStore((s) => s.structures);
+  const buildRules = useGameStore((s) => s.buildRules);
   const designMode = useGameStore((s) => s.designMode);
   const gameTime = useGameStore((s) => s.gameTime);
   const [busy, setBusy] = useState(false);
@@ -32,6 +37,14 @@ export function UnitPanel() {
   const placeType =
     kind === 'hmc' ? 'quay' : kind === 'rtg' || kind === 'reachStacker' ? 'yardBlock' : null;
   const places = placeType ? structures.filter((s) => s.type === placeType) : [];
+  // Why a yard machine cannot go to a place (null: it can).
+  const unfit = new Map<number, string>();
+  for (const p of places) {
+    if (p.type !== 'yardBlock' || !buildRules) continue;
+    const reason = yardMachineProblem(item, p, structures, buildRules.yard);
+    if (reason) unfit.set(p.id, reason);
+  }
+  const fitting = places.filter((p) => !unfit.has(p.id));
   const postedId =
     unit.post?.at === 'quay'
       ? unit.post.quayId
@@ -39,8 +52,8 @@ export function UnitPanel() {
         ? unit.post.blockId
         : null;
   const chosen =
-    [choice, postedId].find((id) => id !== null && places.some((p) => p.id === id)) ??
-    places[0]?.id ??
+    [choice, postedId].find((id) => id !== null && fitting.some((p) => p.id === id)) ??
+    fitting[0]?.id ??
     null;
   const placeName = placeType === 'quay' ? 'Dermaga' : 'Container yard';
 
@@ -119,9 +132,10 @@ export function UnitPanel() {
             aria-label={`${placeName} tujuan`}
             onChange={(e) => setChoice(Number(e.target.value))}
           >
+            {chosen === null && <option value="">Tidak ada yang cocok</option>}
             {places.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+              <option key={p.id} value={p.id} disabled={unfit.has(p.id)} title={unfit.get(p.id)}>
+                {unfit.has(p.id) ? `${p.name} (tidak cocok)` : p.name}
               </option>
             ))}
           </select>
@@ -134,6 +148,13 @@ export function UnitPanel() {
             Tugaskan
           </button>
         </div>
+      )}
+      {unfit.size > 0 && (
+        <ul className="muted unit-unfit">
+          {[...unfit.values()].map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
       )}
       {placeType && places.length === 0 && (
         <div className="muted">

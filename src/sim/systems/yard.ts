@@ -13,6 +13,9 @@
 //   stack that high (specs.stackTiers).
 // - The stacks fill tier by tier: the lowest stack first (then the lowest
 //   bay, then the row nearest the drive lane), so the block fills evenly.
+//   In a new yard (save version 31) "lowest bay" counts from the truck
+//   lane's exit end, so the first trucks in its one-way lane drive in deep
+//   and those behind them stop on the way (sim/yardTraffic.ts).
 // A container taken out must be on top: the ones above it are moved
 // (rehandled) to another stack of the block first, one whole cycle each.
 //
@@ -49,7 +52,13 @@
 // containers that can leave right away; the job waits until room comes.
 //
 // Runs after the vehicles drive (docs/architecture.md section 6).
-import { BAYS_PER_SLOT, isYardPlacementValid, yardSlotCenter } from '../../shared/geometry';
+import {
+  BAYS_PER_SLOT,
+  YARD_SLOT_LENGTH_M,
+  isYardPlacementValid,
+  yardSlotCenter,
+} from '../../shared/geometry';
+import { TRUCK_LENGTH_M } from '../quays';
 import { SECONDS_PER_HOUR } from '../../shared/time';
 import type {
   Container,
@@ -89,6 +98,8 @@ import {
 import { extraYardTiers } from '../upgrades';
 import type { World } from '../world';
 import { areaPoint, truckAcross } from '../../shared/yardMachines';
+import { isLegacyYard } from '../../shared/yard';
+import { yardPath } from '../yardTraffic';
 import {
   followYardMotion,
   jobTruckTarget,
@@ -176,6 +187,7 @@ function keptOn(w: World, blockId: number): Map<number, number> {
  * lowest bay, then the row nearest the drive lane. null = the block is
  * full for this size. `except` is never chosen, nor a bay `allow` refuses
  * (a yard machine taking it there would come too near another, sim/rail.ts).
+ * In a new yard see newYardStack.
  */
 export function stackIn(
   w: World,
@@ -183,12 +195,17 @@ export function stackIn(
   size: ContainerSize,
   except?: { bay: number; row: number },
   allow?: (bay: number) => boolean,
+  near?: YardStack,
 ): YardStack | null {
   const block = blockOf(w, blockId);
   if (!block) return null;
   const top = topTier(w, blockId);
   const stacks = stacksOf(w, blockId);
   const kept = keptOn(w, blockId);
+  const shape = yardShapeOf(w, blockId);
+  if (shape && !isLegacyYard(shape)) {
+    return newYardStack(w, shape, block, size, top, stacks, kept, except, allow, near);
+  }
   let best: { stack: YardStack; h: number } | null = null;
   for (let bay = 0; bay < block.bays; bay++) {
     if (size === 40 && bay % BAYS_PER_SLOT !== 0) continue;
@@ -203,6 +220,62 @@ export function stackIn(
     }
   }
   return best?.stack ?? null;
+}
+
+/**
+ * stackIn in a new yard (sim/yardTraffic.ts: its trucks drive one way in
+ * one lane and do not pass): the lowest stack first, as everywhere; then
+ * one level with `near` (the second 20 ft of a truck goes beside the
+ * first); then one at least a truck and its gap along from the stacks the
+ * trucks on their way there go to (so they stop one behind the other, each
+ * at its own stack, and are served side by side); then the bay nearest the
+ * lane's exit end (the first trucks drive in deep); then the row nearest
+ * the lane.
+ */
+function newYardStack(
+  w: World,
+  shape: YardShape,
+  block: YardBlock,
+  size: ContainerSize,
+  top: number,
+  stacks: BlockStacks,
+  kept: Map<number, number>,
+  except: { bay: number; row: number } | undefined,
+  allow: ((bay: number) => boolean) | undefined,
+  near: YardStack | undefined,
+): YardStack | null {
+  const alongBay = (bay: number) => alongOf(shape, yardSlotCenter(block, bay, 0, 20));
+  const spacing = TRUCK_LENGTH_M + rules.traffic.safeGapM;
+  const going = w.jobs.flatMap((j) => (j.to?.blockId === shape.id ? [alongBay(j.to.bay)] : []));
+  const nearAt = near ? alongBay(near.bay) : null;
+  const fromExit = yardPath(w, shape).dir === 1;
+  let best: { stack: YardStack; score: number[] } | null = null;
+  for (let i = 0; i < block.bays; i++) {
+    const bay = fromExit ? block.bays - 1 - i : i;
+    if (size === 40 && bay % BAYS_PER_SLOT !== 0) continue;
+    if (allow && !allow(bay)) continue;
+    const at = alongBay(bay);
+    const off = nearAt === null ? 0 : Math.round(Math.abs(at - nearAt) / YARD_SLOT_LENGTH_M);
+    const crowded = nearAt === null && going.some((g) => Math.abs(g - at) < spacing) ? 1 : 0;
+    for (let row = 0; row < block.rows; row++) {
+      if (!isYardPlacementValid(block, bay, row, size)) break; // the lane holds the other size
+      if (except && except.bay === bay && except.row === row) continue;
+      const k = key(bay, row);
+      const h = (stacks.get(k)?.length ?? 0) + (kept.get(k) ?? 0);
+      if (h >= top) continue;
+      const score = [h, off, crowded];
+      if (!best || lessThan(score, best.score)) {
+        best = { stack: { blockId: shape.id, bay, row }, score };
+      }
+    }
+  }
+  return best?.stack ?? null;
+}
+
+/** True when score a comes before b (the first number that differs decides). */
+function lessThan(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
 }
 
 /**
@@ -261,7 +334,11 @@ export function chooseStack(
   return null;
 }
 
-/** Where a truck stands in the block's drive lane to be served at a stack. Heading = the block's. */
+/**
+ * Where a truck stands in the block's truck lane to be served at a stack.
+ * Heading: the block's in an old yard, the way of the lane in a new one
+ * (sim/yardTraffic.ts laneHeading).
+ */
 export function laneSpot(w: World, stack: YardStack, size: ContainerSize): Vec2 | null {
   const shape = yardShapeOf(w, stack.blockId);
   const block = blockOf(w, stack.blockId);
@@ -270,6 +347,17 @@ export function laneSpot(w: World, stack: YardStack, size: ContainerSize): Vec2 
   // The lane runs along the right side; the truck stands in it close to the first row.
   const across = truckAcross(shape, block, rules.yard).line;
   return areaPoint(shape, alongOf(shape, slot), across);
+}
+
+/** Along a block, the middle of a bay's slot for a container of this size. */
+export function yardStackAlong(
+  w: World,
+  shape: YardShape,
+  bay: number,
+  size: ContainerSize,
+): number | null {
+  const block = blockOf(w, shape.id);
+  return block ? alongOf(shape, yardSlotCenter(block, bay, 0, size)) : null;
 }
 
 /** The stack a job's yard machine works at: where the container goes, or where it stands. */
@@ -776,13 +864,32 @@ function makeWay(w: World, dt: number): void {
   }
 }
 
+/**
+ * The jobs in the order the machines take them: as queued, but the trucks
+ * in a new yard's truck lane (sim/yardTraffic.ts) front first among
+ * themselves, so the one in front is served and drives on before those
+ * behind it, which cannot pass it.
+ */
+function frontFirst(w: World): Job[] {
+  const list = [...w.jobs];
+  if (w.yardTrips.size === 0) return list;
+  const at: number[] = [];
+  const front = (j: Job) => w.yardTrips.get(j.truckId!)!.s;
+  list.forEach((j, i) => {
+    if (j.stage === 'yard' && j.truckId !== undefined && w.yardTrips.has(j.truckId)) at.push(i);
+  });
+  const sorted = at.map((i) => list[i]!).sort((a, b) => front(b) - front(a) || a.id - b.id);
+  at.forEach((i, k) => (list[i] = sorted[k]!));
+  return list;
+}
+
 /** One step of the yard system. */
 export function yard(w: World, dt: number): void {
   // Machines whose spreader moves stand where their motion says.
   for (const u of w.units) if (u.yardMotion) followYardMotion(w, u);
   makeWay(w, dt);
   const blocked = new Map<string, boolean>(); // digBlocked, worked out once per stack this step
-  for (const job of [...w.jobs]) {
+  for (const job of frontFirst(w)) {
     if (job.stage !== 'yard') continue;
     // A machine starts once the truck stands there; it goes on after the truck left.
     if (job.yardUnitId === undefined && !job.truckParked) continue;

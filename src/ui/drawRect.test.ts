@@ -7,8 +7,14 @@ import {
   snapDirection,
   snapEnd,
   snapPoint,
+  snapYardLength,
+  snapYardWidth,
+  yardRowsFor,
+  yardSlotsFor,
   type AngleSnap,
 } from './drawRect';
+import { YARD_ROW_WIDTH_M, YARD_SLOT_LENGTH_M } from '../shared/geometry';
+import { yardSize } from '../shared/yard';
 
 const p = (x: number, z: number) => ({ x, z });
 const STEP: AngleSnap = { kind: 'step' };
@@ -97,5 +103,37 @@ describe('drawing a rectangle', () => {
   it('draws nothing while a side is shorter than 1 m', () => {
     expect(rectFromPoints(p(0, 0), p(0.4, 0), p(0, -10))).toBeNull();
     expect(rectFromPoints(p(0, 0), p(100, 0), p(50, -0.3))).toBeNull();
+  });
+});
+
+describe('drawing a container yard in boxes (GDD 4.3.3, 4.5.5)', () => {
+  // As rules.json yard (ui/ does not read data/).
+  const RULES = { minRows: 6, maxRows: 10, nearEdgeM: 6, farEdgeM: 2.4 };
+
+  it('the length snaps to whole slots, at least 1', () => {
+    expect(yardSlotsFor(0)).toBe(1);
+    expect(yardSlotsFor(3)).toBe(1);
+    expect(yardSlotsFor(15.5 * YARD_SLOT_LENGTH_M - 0.1)).toBe(15);
+    expect(snapYardLength(200)).toBeCloseTo(15 * YARD_SLOT_LENGTH_M, 9);
+  });
+
+  it('the width snaps to whole rows + the truck lane, held to 6..10 rows', () => {
+    expect(yardRowsFor(0, RULES)).toBe(6);
+    expect(yardRowsFor(500, RULES)).toBe(10);
+    expect(yardRowsFor(8 * YARD_ROW_WIDTH_M + 8.4 + 1, RULES)).toBe(8);
+    // 40 m would be 11 rows: held to 10.
+    expect(snapYardWidth(40, RULES)).toBeCloseTo(10 * YARD_ROW_WIDTH_M + 8.4, 9);
+  });
+
+  it('any drag gives a size of whole boxes: slots and 6 to 10 rows', () => {
+    for (let raw = 0; raw <= 400; raw += 7.3) {
+      const shape = { lengthM: snapYardLength(raw), widthM: snapYardWidth(raw / 4, RULES) };
+      const { slots, rows } = yardSize(shape, RULES);
+      expect(shape.lengthM).toBeCloseTo(slots * YARD_SLOT_LENGTH_M, 9);
+      expect(shape.widthM).toBeCloseTo(rows * YARD_ROW_WIDTH_M + 8.4, 9);
+      expect(slots).toBeGreaterThanOrEqual(1);
+      expect(rows).toBeGreaterThanOrEqual(6);
+      expect(rows).toBeLessThanOrEqual(10);
+    }
   });
 });

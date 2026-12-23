@@ -14,6 +14,7 @@ import {
   fetchShip,
   incomingShip,
   runUntil,
+  YARD,
 } from '../testing/terminal';
 import type { World } from '../world';
 import { stackIn, stacksOf } from './yard';
@@ -122,14 +123,7 @@ describe('two 20 ft on one terminal truck', () => {
     const { w, trucks, yardId } = equippedTerminal(1);
     const truck = trucks[0]!;
     // A second import block, farther from the quay, with its own reach stacker.
-    const far: YardBlockShape = {
-      type: 'yardBlock',
-      center: { x: 600, z: -1025 },
-      rotation: 0,
-      lengthM: 200,
-      widthM: 40,
-      use: 'import',
-    };
+    const far: YardBlockShape = { ...YARD, center: { x: 600, z: YARD.center.z } };
     const [farId] = build(w, far);
     addUnit(w, 'reach-stacker-45', far.center, { at: 'yard', blockId: farId! });
     // The near block full for 20 ft but for one stack.
