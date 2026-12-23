@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import rules from '../data/rules.json';
 import { isDeckTier, isShipSlot, tierRange } from '../shared/shipStowage';
-import { bookExports, loadImports, shipsAtWork, stowSpots } from './cargo';
+import linesJson from '../data/shipping-lines.json';
+import type { Container } from '../shared/types';
+import { bookExports, loadImports, pickOwners, shipsAtWork, stowSpots } from './cargo';
+import { Rng } from './rng';
 import { shipClassOf, spawnShip } from './systems/ships';
 import { seaWorld } from './testing/terminal';
 import type { World } from './world';
@@ -26,7 +29,10 @@ describe('import containers on board', () => {
     const share40 = (list.filter((c) => c.size === 40).length * 2) / teu;
     expect(share40).toBeGreaterThan(rules.containerMix.teuShare40ft - 0.08);
     expect(share40).toBeLessThan(rules.containerMix.teuShare40ft + 0.08);
-    expect(list.every((c) => c.flow === 'import' && c.code.startsWith('KCSU '))).toBe(true);
+    expect(list.every((c) => c.flow === 'import')).toBe(true);
+    expect(
+      list.filter((c) => c.lineId === 'kencana').every((c) => c.code.startsWith('KCSU ')),
+    ).toBe(true);
     expect(w.containerChanges.filter((ch) => ch.type === 'add')).toHaveLength(list.length);
   });
 
@@ -97,7 +103,7 @@ describe('export containers booked on a ship', () => {
     const list = bookExports(w, ship, 30, 1000, 4600);
     expect(list.reduce((n, c) => n + c.size / 20, 0)).toBe(30);
     expect(list.every((c) => c.flow === 'export' && c.loc.at === 'outside')).toBe(true);
-    expect(list.every((c) => c.lineId === ship.lineId)).toBe(true);
+    expect(list.every((c) => c.contractId === ship.contractId)).toBe(true);
     expect(w.jobs).toHaveLength(list.length);
     for (const j of w.jobs) {
       expect(j).toMatchObject({ kind: 'receive', stage: 'waiting', shipId: ship.id });
@@ -157,5 +163,71 @@ describe('export containers booked on a ship', () => {
     expect(bays(false).has(2)).toBe(true);
     expect(spots.filter((s) => !s.deck && s.bay === 4).every((s) => !s.opens)).toBe(true);
     expect(spots.filter((s) => !s.deck && s.bay === 0).every((s) => s.opens)).toBe(true);
+  });
+});
+
+describe('owners of the containers on a ship (GDD 3.3.7)', () => {
+  const prefixOf = new Map(linesJson.lines.map((l) => [l.id, l.kodePrefix]));
+  const { ownShareMin, ownShareMax, otherLinesMax } = rules.cargoOwners;
+
+  /** Checks one load: mostly the ship's line, a few other lines, codes of their owners. */
+  function checkLoad(list: Container[], lineId: string): void {
+    const n = list.length;
+    const own = list.filter((c) => c.lineId === lineId).length;
+    // Rounded to whole containers: one container of slack either way.
+    expect(own).toBeGreaterThanOrEqual(Math.floor(n * ownShareMin) - 1);
+    expect(own).toBeLessThanOrEqual(Math.ceil(n * ownShareMax) + 1);
+    const others = new Set(list.map((c) => c.lineId).filter((id) => id !== lineId));
+    expect(others.size).toBeLessThanOrEqual(otherLinesMax);
+    for (const c of list) {
+      expect(prefixOf.has(c.lineId)).toBe(true);
+      expect(c.code.startsWith(`${prefixOf.get(c.lineId)}U `)).toBe(true);
+    }
+  }
+
+  it("are mostly the ship's line, with 1 to 3 other lines, imports and exports, several seeds", () => {
+    let withOthers = 0;
+    for (const seed of [1, 2, 3, 42, 777]) {
+      const w = seaWorld();
+      w.rng = new Rng(seed);
+      const ship = newShip(w);
+      const imports = loadImports(w, ship, 400);
+      const exports = bookExports(w, ship, 300, 0, 3600);
+      for (const list of [imports, exports]) {
+        checkLoad(list, ship.lineId);
+        if (list.some((c) => c.lineId !== ship.lineId)) withOthers++;
+      }
+      // The contract, the flow, and the TEU stay the ship's.
+      expect(imports.every((c) => c.contractId === ship.contractId)).toBe(true);
+      expect(exports.reduce((t, c) => t + c.size / 20, 0)).toBe(300);
+    }
+    expect(withOthers).toBe(10); // big loads always carry some other lines
+  });
+
+  it("keeps the ship's line the biggest owner in small loads", () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const w = seaWorld();
+      w.rng = new Rng(seed);
+      for (const n of [1, 2, 3, 5, 8, 13]) {
+        const owners = pickOwners(w, 'kencana', n);
+        expect(owners).toHaveLength(n);
+        const count = new Map<string, number>();
+        for (const o of owners) count.set(o, (count.get(o) ?? 0) + 1);
+        const own = count.get('kencana') ?? 0;
+        for (const [id, k] of count) if (id !== 'kencana') expect(k).toBeLessThan(own);
+        expect(count.size - 1).toBeLessThanOrEqual(otherLinesMax);
+      }
+    }
+  });
+
+  it('is the same for the same seed', () => {
+    const run = () => {
+      const w = seaWorld();
+      w.rng = new Rng(9);
+      const ship = newShip(w);
+      const pick = (c: Container) => [c.lineId, c.code];
+      return [loadImports(w, ship, 200).map(pick), bookExports(w, ship, 200, 0, 3600).map(pick)];
+    };
+    expect(run()).toEqual(run());
   });
 });

@@ -116,6 +116,7 @@ Siklus menit ke menit: kapal datang, bongkar muat, container keluar lewat gate, 
 4. **Container Freight Station (CFS)**: gudang untuk pemeriksaan bea cukai dan bongkar/muat barang LCL (kiriman kecil yang digabung dalam satu container).
 5. **Container kosong**: belum ada di MVP. Setelah MVP, lihat 9.1.
 6. **Campuran ukuran**: container 40 ft menyumbang sekitar 2/3 dari total TEU, sisanya 20 ft. Karena satu container 40 ft = 2 TEU, jumlah container 40 ft dan 20 ft kira-kira sama banyak. Angkanya ada di `rules.json` (`containerMix.teuShare40ft`).
+7. **Campuran pemilik container**: satu kapal membawa container beberapa maskapai, seperti di dunia nyata. Sebagian besar milik maskapai kapal itu sendiri (75% sampai 90% dari jumlah container, diacak per kapal), sisanya milik 1 sampai 3 maskapai lain. Berlaku untuk impor dan ekspor, masing-masing diacak sendiri, dan maskapai kapal tetap paling banyak juga di muatan kecil. Warna dan awalan kode container mengikuti pemiliknya. Kontrak, tarif, SLA, dan jumlah TEU tetap milik maskapai kapal. Angkanya ada di `rules.json` (`cargoOwners`).
 
 ### 3.4 Kapal dan jadwal sandar
 

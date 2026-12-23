@@ -1,5 +1,5 @@
 {
-  "version": 33,
+  "version": 34,
   "startDate": { "year": 2027, "month": 1, "day": 1, "hour": 6, "minute": 0 },
   "containerMix": { "teuShare40ft": 0.667 },
   "build": { "trestleMaxLengthM": 1500 },
@@ -64,6 +64,7 @@
     "weight40T": { "min": 6, "max": 28 },
     "dwellH": { "min": 6, "max": 48 }
   },
+  "cargoOwners": { "ownShareMin": 0.75, "ownShareMax": 0.9, "otherLinesMax": 3 },
   "contracts": {
     "shipClassId": "feeder-1000",
     "firstOfferH": 1,

@@ -656,6 +656,17 @@ export interface ContainerSpec {
   lod1: { bevelM: number }; // the far model: a box with bevelled edges
 }
 
+/**
+ * Whose containers a ship carries (rules.json cargoOwners, GDD 3.3.7): most
+ * belong to the ship's own line, the rest to a few other lines. Drawn per
+ * ship, for its imports and its exports apart.
+ */
+export interface CargoOwnerRules {
+  ownShareMin: number; // least part of the containers that are the ship's line's, 0..1
+  ownShareMax: number; // most part of them, 0..1
+  otherLinesMax: number; // other lines in one load, at most (at least 1 when any is not the ship's)
+}
+
 /** src/data/rules.json. More rule numbers are added as their systems are built. */
 export interface RulesData {
   version: number;
@@ -676,6 +687,7 @@ export interface RulesData {
   tugs: TugRules;
   deliveries: DeliveryRules;
   imports: ImportRules;
+  cargoOwners: CargoOwnerRules;
   contracts: ContractRules;
   jobs: JobRules;
   gateTrucks: GateTruckRules;

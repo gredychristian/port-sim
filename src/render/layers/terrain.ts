@@ -12,6 +12,13 @@
 //   Slope and flattened ground come per height point (vertex attributes)
 //   and blend over a cell. Only the look: the heightmap and the sim's land
 //   rule stay as they are. It receives the sun's shadows (render/shadows.ts).
+//   In the 3D view it is drawn twice from the same geometry: the part at or
+//   above the sea surface as it is, and the part below it (the seabed) with
+//   the sea's stencil cut (render/waterCut.ts), so the seabed never shows
+//   inside a ship's hull. Where the water in front of a quay is shallower
+//   than a hold floor, the seabed would otherwise cover the floor and the
+//   bottom tiers. Land above the sea keeps no cut, or a hill in front of a
+//   ship would get a hole behind the waterplane.
 // - Sea: a flat plane at y = 0 over the same grid. Its vertex colors come
 //   from the depth under it: lighter near the coast. Ground under the sea
 //   is hidden by it; sea depth has no rule in the game.
@@ -68,6 +75,8 @@ export interface TerrainLayer {
 
 interface Built {
   ground: THREE.Mesh;
+  /** The same ground, its part below the sea surface only, cut like the sea (3D view). */
+  underwater: THREE.Mesh;
   sea: THREE.Mesh;
   roads: THREE.Mesh | null;
   contours: THREE.LineSegments;
@@ -78,7 +87,8 @@ export function createTerrain(): TerrainLayer {
   const group = new THREE.Group();
   group.name = 'terrain';
 
-  const groundMat = terrainMaterial();
+  const groundMat = terrainMaterial('above');
+  const underwaterMat = terrainMaterial('below');
   const seaMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   cutBySeaMarks(seaMat); // no sea inside a hull (render/waterCut.ts)
   const roadMat = new THREE.MeshLambertMaterial({ color: MAP_ROAD });
@@ -108,6 +118,8 @@ export function createTerrain(): TerrainLayer {
   const clear = () => {
     group.remove(emptySea);
     if (!built) return;
+    // The underwater part shares the ground's geometry: disposed once with it.
+    group.remove(built.underwater);
     for (const obj of [built.ground, built.sea, built.roads, built.contours, built.coast]) {
       if (!obj) continue;
       group.remove(obj);
@@ -120,6 +132,7 @@ export function createTerrain(): TerrainLayer {
     if (!built) return;
     built.ground.material = designMode ? groundFlatMat : groundMat;
     built.ground.scale.y = designMode ? DESIGN_SCALE_Y : 1;
+    built.underwater.visible = !designMode; // the design view draws the whole ground in one mesh
     built.sea.visible = !designMode;
     if (built.roads) {
       built.roads.material = designMode ? roadFlatMat : roadMat;
@@ -141,6 +154,9 @@ export function createTerrain(): TerrainLayer {
     const shade = groundShade(terrain);
     ground.geometry.setAttribute('terrainSlope', new THREE.BufferAttribute(shade.slope, 1));
     ground.geometry.setAttribute('terrainFlat', new THREE.BufferAttribute(shade.flat, 1));
+    const underwater = new THREE.Mesh(ground.geometry, underwaterMat);
+    underwater.name = 'groundUnderwater';
+    underwater.receiveShadow = true;
     const sea = new THREE.Mesh(
       gridGeometry(terrain, () => 0),
       seaMat,
@@ -159,6 +175,7 @@ export function createTerrain(): TerrainLayer {
     coast.name = 'coastline';
     built = {
       ground,
+      underwater,
       sea,
       roads: roadMesh,
       contours,
@@ -166,7 +183,7 @@ export function createTerrain(): TerrainLayer {
     };
     // Vertex colors for the design view only; the 3D view colors in its shader (terrainMaterial).
     setColors(ground.geometry, flatGroundColors(terrain));
-    group.add(ground, sea, contours, coast);
+    group.add(ground, underwater, sea, contours, coast);
     if (roadMesh) group.add(roadMesh);
     applyMode();
   };
@@ -198,6 +215,7 @@ export function createTerrain(): TerrainLayer {
       (emptySea.material as THREE.Material).dispose();
       for (const m of [
         groundMat,
+        underwaterMat,
         seaMat,
         roadMat,
         contourMat,
@@ -345,12 +363,26 @@ const TERRAIN_LINEAR = {
 
 const glsl = (v: number) => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 
+/** Which part of the ground a 3D view material draws: at or above the sea surface, or below it. */
+export type TerrainPart = 'above' | 'below';
+
 /**
  * The 3D view ground material: Lambert light (and shadows), with the color
- * of terrainColor worked out per pixel from the interpolated height.
+ * of terrainColor worked out per pixel from the interpolated height. It
+ * draws only its part of the ground: 'above' the pixels at height 0 or
+ * more, 'below' the rest, cut by the ships' waterplanes like the sea
+ * (render/waterCut.ts). Both parts test the same interpolated height, so
+ * they meet without a gap at the coast.
  */
-function terrainMaterial(): THREE.MeshLambertMaterial {
+export function terrainMaterial(part: TerrainPart): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial();
+  mat.name = `terrain-${part}`;
+  if (part === 'below') cutBySeaMarks(mat);
+  const skip = part === 'above' ? 'vTerrainH < 0.0' : 'vTerrainH >= 0.0';
+  // Both parts share the onBeforeCompile source text, which three.js uses as
+  // the program key by default: without their own key they would share one
+  // program and so one discard test.
+  mat.customProgramCacheKey = () => `terrain-${part}`;
   mat.onBeforeCompile = (shader) => {
     for (const [name, color] of Object.entries(TERRAIN_LINEAR)) {
       shader.uniforms[`terrain_${name}`] = { value: color };
@@ -389,6 +421,7 @@ varying float vTerrainFlat;`,
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+if (${skip}) discard;
 {
   float h = vTerrainH;
   vec3 c = mix(terrain_lowland, terrain_upland, clamp((h - ${glsl(BEACH_M)}) / ${glsl(HILL_M - BEACH_M)}, 0.0, 1.0));

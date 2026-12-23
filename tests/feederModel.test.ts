@@ -17,7 +17,15 @@ import {
   hullPoint,
 } from '../src/render/models/feederShip';
 import type { FullState, ShipView } from '../src/shared/protocol';
-import { bay40X, hatchCoverM, hatchOpeningM, slotXZ, stowBaseY } from '../src/shared/shipStowage';
+import { FEEDER } from '../src/render/palette';
+import {
+  bay40X,
+  hatchCoverM,
+  hatchOpeningM,
+  slotXZ,
+  stowBaseY,
+  tierY,
+} from '../src/shared/shipStowage';
 import type {
   Container,
   ContainerLoc,
@@ -125,6 +133,39 @@ describe('feeder model', () => {
     expect(mat.depthWrite).toBe(false);
     expect(mat.stencilRef).toBe(WATER_CUT_REF);
     layer.dispose();
+  });
+
+  it('has a flat hold floor at the double bottom, as big as the opening, where tier 1 stands', () => {
+    const m = feeder.model;
+    const open = hatchOpeningM(feeder.stowage);
+    expect(stowBaseY(feeder, false)).toBeCloseTo(m.doubleBottomM, 6);
+    expect(tierY(feeder, 1)).toBeCloseTo(m.doubleBottomM, 6);
+    const floorColor = new THREE.Color(FEEDER.holdFloor);
+    for (const g of [model.lod0, model.lod1]) {
+      // The floor: the triangles painted in the hold floor color.
+      const pos = g.getAttribute('position');
+      const col = g.getAttribute('color');
+      const normal = g.getAttribute('normal');
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        const near = (v: number, w: number) => Math.abs(v - w) < 1e-5; // stored as float32
+        const c = floorColor;
+        if (!near(col.getX(i), c.r) || !near(col.getY(i), c.g) || !near(col.getZ(i), c.b)) continue;
+        pts.push(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+        expect(normal.getY(i)).toBeCloseTo(1, 6); // faces up
+      }
+      expect(pts.length).toBeGreaterThan(0);
+      for (const p of pts) expect(p.y).toBeCloseTo(m.doubleBottomM, 4); // flat
+      // One per 40 ft bay: as long and as wide as the hatch opening (float32: to 1 mm).
+      for (let p = 0; p < feeder.stowage.bays40; p++) {
+        const cx = bay40X(feeder, p);
+        const mine = pts.filter((v) => Math.abs(v.x - cx) <= open.lengthM / 2 + 1e-3);
+        const xs = mine.map((v) => v.x);
+        const zs = mine.map((v) => v.z);
+        expect(Math.max(...xs) - Math.min(...xs), `bay ${p}`).toBeCloseTo(open.lengthM, 3);
+        expect(Math.max(...zs) - Math.min(...zs), `bay ${p}`).toBeCloseTo(open.widthM, 3);
+      }
+    }
   });
 
   it('uses only position, normal, and color, non-indexed', () => {

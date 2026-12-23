@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { heightmapFromLand } from '../../shared/terrain/coast';
 import { flattenRect, GROUND_M, HEIGHTMAP_SIZE } from '../../shared/terrain/heightmap';
 import type { GameMap } from '../../shared/types';
+import { WATER_CUT_REF } from '../waterCut';
 import { createTerrain, groundShade, LAND_HEIGHT_M, terrainColor } from './terrain';
 
 // Land in the south-west, x 0..2000, z -2000..0, 5 m high; the rest is sea.
@@ -162,11 +163,83 @@ describe('terrain layer', () => {
     expect(meshOf(terrain.object, 'sea').visible).toBe(true);
   });
 
+  it('draws the seabed cut by the waterplanes like the sea, and the land above it uncut', () => {
+    const terrain = createTerrain();
+    terrain.setMap(map);
+    const ground = meshOf(terrain.object, 'ground');
+    const under = meshOf(terrain.object, 'groundUnderwater');
+    expect(under.geometry).toBe(ground.geometry); // one geometry, drawn twice
+    expect(under.receiveShadow).toBe(true);
+    const above = ground.material as THREE.Material;
+    const below = under.material as THREE.Material;
+    // Above the sea surface: no stencil, so a hill in front of a ship keeps no hole.
+    expect(above.stencilWrite).toBe(false);
+    expect(above.stencilFunc).toBe(THREE.AlwaysStencilFunc);
+    // Below it: the sea's cut (render/waterCut.ts).
+    const sea = meshOf(terrain.object, 'sea').material as THREE.Material;
+    for (const m of [below, sea]) {
+      expect(m.stencilWrite).toBe(true);
+      expect(m.stencilRef).toBe(WATER_CUT_REF);
+      expect(m.stencilFunc).toBe(THREE.NotEqualStencilFunc);
+      expect(m.stencilZPass).toBe(THREE.KeepStencilOp);
+    }
+    // Each its own program, each dropping the other part's pixels.
+    expect(above.customProgramCacheKey()).not.toBe(below.customProgramCacheKey());
+    const fragmentOf = (m: THREE.Material) => {
+      const lambert = THREE.ShaderLib.lambert;
+      const shader = {
+        uniforms: {},
+        vertexShader: lambert.vertexShader,
+        fragmentShader: lambert.fragmentShader,
+      } as unknown as THREE.WebGLProgramParametersWithUniforms;
+      m.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+      return shader.fragmentShader;
+    };
+    expect(fragmentOf(above)).toContain('if (vTerrainH < 0.0) discard;');
+    expect(fragmentOf(below)).toContain('if (vTerrainH >= 0.0) discard;');
+  });
+
+  it('keeps one ground mesh in the design view, and both parts after setTerrain', () => {
+    const terrain = createTerrain();
+    terrain.setMap(map);
+    terrain.setDesignMode(true);
+    expect(meshOf(terrain.object, 'groundUnderwater').visible).toBe(false);
+    // New heights in the design view: still one mesh shown.
+    const flat = { ...map.terrain, heights: map.terrain.heights.slice() };
+    flattenRect(flat, { minX: 700, minZ: -1300, maxX: 1300, maxZ: -700 }, GROUND_M);
+    terrain.setTerrain(flat);
+    expect(meshOf(terrain.object, 'groundUnderwater').visible).toBe(false);
+    terrain.setDesignMode(false);
+    const ground = meshOf(terrain.object, 'ground');
+    const under = meshOf(terrain.object, 'groundUnderwater');
+    expect(under.visible).toBe(true);
+    expect(under.geometry).toBe(ground.geometry); // the new heights
+    expect(under.receiveShadow).toBe(true);
+    const count = (name: string) => terrain.object.children.filter((o) => o.name === name).length;
+    expect(count('ground')).toBe(1);
+    expect(count('groundUnderwater')).toBe(1);
+  });
+
+  it('frees both ground parts on dispose', () => {
+    const terrain = createTerrain();
+    terrain.setMap(map);
+    const ground = meshOf(terrain.object, 'ground');
+    const under = meshOf(terrain.object, 'groundUnderwater');
+    const freed: string[] = [];
+    ground.geometry.addEventListener('dispose', () => freed.push('geometry'));
+    (ground.material as THREE.Material).addEventListener('dispose', () => freed.push('above'));
+    (under.material as THREE.Material).addEventListener('dispose', () => freed.push('below'));
+    terrain.dispose();
+    expect(freed.sort()).toEqual(['above', 'below', 'geometry']);
+    expect(terrain.object.getObjectByName('groundUnderwater')).toBeUndefined();
+  });
+
   it('shows only the sea without a map', () => {
     const terrain = createTerrain();
     terrain.setMap(map);
     terrain.setMap(null);
     expect(terrain.object.getObjectByName('ground')).toBeUndefined();
+    expect(terrain.object.getObjectByName('groundUnderwater')).toBeUndefined();
     expect(terrain.object.getObjectByName('roads')).toBeUndefined();
     expect(terrain.object.getObjectByName('sea')).toBeDefined();
   });

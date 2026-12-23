@@ -13,6 +13,12 @@
 // the ship, so no container floats. The sizes, weights, and codes are
 // random through w.rng, so the same seed gives the same ship.
 //
+// Owners (GDD 3.3.7): a ship carries other lines' containers too. Most are
+// its own line's (a part drawn per ship from rules.json cargoOwners), the
+// rest belong to 1 to otherLinesMax other lines, spread at random among
+// all of them. A container's line (its color) and its code prefix follow
+// its owner; its contract stays the ship's.
+//
 // Export containers (Task 19): a ship is booked with about teu TEU of them
 // (its contract's exportTeu, booked when the contract is accepted, before
 // the ship exists), sizes, weights, and codes picked the same way. Each
@@ -127,19 +133,55 @@ function pickSizes(w: World, teu: number): ContainerSize[] {
 }
 
 /**
- * A new container of the ship's line (code, high cube, and weight random
- * through w.rng). Only a 40 ft container may be high cube (GDD 3.1): a
- * 20 ft one is always standard height. It joins w.containers and is sent
- * to the main thread as added.
+ * The owner (shipping line id) of each of count containers on a ship of
+ * line lineId, random through w.rng (GDD 3.3.7). round(count x own share)
+ * are the ship's line's, the share drawn in rules.json cargoOwners
+ * ownShareMin..ownShareMax; the rest go to 1 to otherLinesMax other lines
+ * (each picked one gets at least one), at random places in the list. Small
+ * loads may have no other line at all, so the ship's line is always the
+ * biggest owner.
+ */
+export function pickOwners(w: World, lineId: string, count: number): string[] {
+  const r = rules.cargoOwners;
+  const owners: string[] = new Array<string>(count).fill(lineId);
+  const share = r.ownShareMin + w.rng.next() * (r.ownShareMax - r.ownShareMin);
+  const others = count - Math.round(count * share);
+  const pool = lines.lines.map((l) => l.id).filter((id) => id !== lineId);
+  const most = Math.min(r.otherLinesMax, pool.length, others);
+  if (most <= 0) return owners;
+  // Which other lines: a partial shuffle of the pool.
+  const n = w.rng.int(1, most + 1);
+  for (let i = 0; i < n; i++) {
+    const j = w.rng.int(i, pool.length);
+    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+  }
+  // Which containers: a partial shuffle of the places.
+  const places = owners.map((_, i) => i);
+  for (let i = 0; i < others; i++) {
+    const j = w.rng.int(i, count);
+    [places[i], places[j]] = [places[j]!, places[i]!];
+    // The first n places get one line each, so every picked line has one.
+    owners[places[i]!] = pool[i < n ? i : w.rng.int(0, n)]!;
+  }
+  return owners;
+}
+
+/**
+ * A new container of line lineId, booked on a ship (code, high cube, and
+ * weight random through w.rng). Its code prefix is its line's. Only a
+ * 40 ft container may be high cube (GDD 3.1): a 20 ft one is always
+ * standard height. It joins w.containers and is sent to the main thread as
+ * added.
  */
 function newContainer(
   w: World,
   ship: BookedShip,
+  lineId: string,
   size: ContainerSize,
   flow: ContainerFlow,
   loc: ContainerLoc,
 ): Container {
-  const owner = lines.lines.find((l) => l.id === ship.lineId)?.kodePrefix ?? 'XXX';
+  const owner = lines.lines.find((l) => l.id === lineId)?.kodePrefix ?? 'XXX';
   const c: Container = {
     id: w.nextId++,
     code: containerCode(`${owner}U`, w.rng.int(0, 1_000_000)),
@@ -147,7 +189,7 @@ function newContainer(
     highCube: size === 40 && w.rng.next() < rules.imports.highCubeShare,
     weightT: inRange(w, size === 40 ? rules.imports.weight40T : rules.imports.weight20T),
     flow,
-    lineId: ship.lineId,
+    lineId,
     contractId: ship.contractId,
     loc,
   };
@@ -166,12 +208,14 @@ export function loadImports(w: World, ship: Ship, teu: number): Container[] {
   if (!cls || !hasStowage(cls.stowage)) return [];
   const sizes = pickSizes(w, teu);
   const places = stowAll(cls.stowage, sizes);
+  const fits = places.filter((p) => p !== null).length;
+  const owners = pickOwners(w, ship.lineId, fits); // only those on board count
   const out: Container[] = [];
   sizes.forEach((size, i) => {
     const place = places[i];
     if (!place) return; // the ship is full
     out.push(
-      newContainer(w, ship, size, 'import', {
+      newContainer(w, ship, owners[out.length]!, size, 'import', {
         at: 'ship',
         shipId: ship.id,
         bay: place.bay,
@@ -198,9 +242,11 @@ export function bookExports(
   fromS: number,
   untilS: number,
 ): Container[] {
+  const sizes = pickSizes(w, teu);
+  const owners = pickOwners(w, ship.lineId, sizes.length);
   const out: Container[] = [];
-  for (const size of pickSizes(w, teu)) {
-    const c = newContainer(w, ship, size, 'export', { at: 'outside' });
+  for (const [i, size] of sizes.entries()) {
+    const c = newContainer(w, ship, owners[i]!, size, 'export', { at: 'outside' });
     w.jobs.push({
       id: w.nextId++,
       kind: 'receive',
