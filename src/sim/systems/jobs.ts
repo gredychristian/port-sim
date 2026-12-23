@@ -30,7 +30,8 @@
 //    HMC posted to that quay gets it (startLoads), with its place on board
 //    (sim/cargo.ts stowSpots: the lowest stack for its size; the one nearest
 //    the crane on a tie) and a free terminal truck. Each crane gets at most
-//    rules.json jobs.loadsPerCrane at a time. The truck drives to the block
+//    rules.json jobs.loadsPerCrane trucks at a time (two 20 ft on one truck
+//    are one load). The truck drives to the block
 //    (toBlock); a yard machine digs the container out and puts it on the
 //    truck (yard); the truck drives to the quay and stands under the crane
 //    (quay); the crane puts it on board (systems/cranes.ts).
@@ -65,8 +66,9 @@
 //   (cranes.ts keptDischarge), which takes it right after the first; the
 //   truck stands under the crane until both are on, then drives to the block.
 // - load: a second 20 ft for the same ship from the same yard block, with
-//   a place on board within pairAlongM of the first's (and room in
-//   loadsPerCrane). The truck takes both in the block, then drives to the crane.
+//   a place on board within pairAlongM of the first's. loadsPerCrane counts
+//   trucks, so the second never needs room of its own. The truck takes
+//   both in the block, then drives to the crane.
 // The HMC still lifts one container per move (no twin lift); the yard
 // machines too. A cargo owner's truck brings or takes one container.
 //
@@ -153,7 +155,7 @@ import {
   isCrane,
   keptDischarge,
   loadTruckSpot,
-  loadsOf,
+  loadTrucksOf,
   quayRail,
   shipBayPoint,
 } from './cranes';
@@ -763,7 +765,8 @@ function yardHeights(w: World): Map<string, number> {
 /**
  * Free cranes take export containers for the ships at their quay that are
  * unloaded, each with its place on board and a free truck, up to
- * rules.json jobs.loadsPerCrane per crane. Every DISPATCH_EVERY_S.
+ * rules.json jobs.loadsPerCrane trucks per crane (two 20 ft on one truck
+ * are one load). Every DISPATCH_EVERY_S.
  */
 function startLoads(w: World, plans: QuayPlans): void {
   if (w.gameTime % DISPATCH_EVERY_S !== 0) return;
@@ -782,7 +785,7 @@ function startLoads(w: World, plans: QuayPlans): void {
     let way: CraneWay | null = null;
     for (const ship of w.ships) {
       if (ship.berthId !== quay.id || ship.state !== 'berthed' || unloading.has(ship.id)) continue;
-      while (loadsOf(w, crane).length < rules.jobs.loadsPerCrane) {
+      while (loadTrucksOf(w, crane) < rules.jobs.loadsPerCrane) {
         const mine = waiting.filter((j) => j.shipId === ship.id && j.craneId === undefined);
         if (mine.length === 0) break;
         heights ??= yardHeights(w);
@@ -792,9 +795,9 @@ function startLoads(w: World, plans: QuayPlans): void {
         const r = startLoad(w, at, crane, ship, mine, heights);
         if (r === 'noTruck') return; // no truck: nothing can start
         if (r === 'none') break;
-        // A second 20 ft for the same ship from the same block, on the same truck.
+        // A second 20 ft for the same ship from the same block, on the same truck
+        // (still one load in loadsPerCrane).
         if (r.size !== 20 || truckTeu(r.truck) < 2) continue;
-        if (loadsOf(w, crane).length >= rules.jobs.loadsPerCrane) continue;
         const rest = waiting.filter((j) => j.shipId === ship.id && j.craneId === undefined);
         const pair = startLoad(w, at, crane, ship, rest, heights, r);
         if (typeof pair === 'object') r.job.truckSlot = 'fore';

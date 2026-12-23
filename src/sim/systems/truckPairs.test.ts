@@ -3,6 +3,7 @@
 // never waiting for a partner, a 40 ft always alone; the HMC still lifts
 // one container per move.
 import { describe, expect, it } from 'vitest';
+import rules from '../../data/rules.json';
 import type { Container, ContainerSize, Job, Ship, Unit, YardBlockShape } from '../../shared/types';
 import { bookExports } from '../cargo';
 import { loadWorld, saveWorld } from '../save/serialize';
@@ -205,5 +206,56 @@ describe('two 20 ft on one terminal truck', () => {
       const c = w.containers.get(id)!;
       expect(c.loc.at === 'ship' && c.loc.shipId).toBe(ship.id);
     }
+  });
+
+  it('loading: keeps pairing 20 ft while two fit, not only at the start, and saves mid-pair', () => {
+    const { w, hmc } = exportTerminal(3);
+    const ship = incomingShip(w, 0);
+    // Exactly 12 export containers, all 20 ft: book more, keep 12.
+    const booked = bookExports(w, ship, 24, w.gameTime, w.gameTime + 300);
+    for (const c of booked.slice(12)) {
+      w.containers.delete(c.id);
+      w.jobs = w.jobs.filter((j) => j.containerId !== c.id);
+    }
+    allSize(w, ship, 20);
+    runUntil(w, () => !w.jobs.some((j) => j.kind === 'receive'), 100_000);
+    const exports = w.jobs.filter((j) => j.kind === 'load').map((j) => j.containerId);
+    expect(exports).toHaveLength(12);
+    fetchShip(w, ship);
+    // Each pair once (its two container ids), and how many were on board when it was made.
+    const pairs = new Map<string, number>();
+    let saved = false;
+    const onBoard = () => exports.filter((id) => w.containers.get(id)!.loc.at === 'ship').length;
+    runUntil(
+      w,
+      () => {
+        // One truck per load in loadsPerCrane: a pair is one load.
+        const trucks = new Set(
+          w.jobs.filter((j) => j.kind === 'load' && j.truckId !== undefined).map((j) => j.truckId),
+        );
+        expect(trucks.size).toBeLessThanOrEqual(rules.jobs.loadsPerCrane);
+        for (const t of w.units) {
+          const load = loadOf(w, t);
+          if (load.length !== 2 || load.some((j) => j.kind !== 'load')) continue;
+          expect(load.map((j) => j.craneId)).toEqual([hmc.id, hmc.id]);
+          expect(load.map((j) => j.truckSlot)).toEqual(['fore', 'aft']);
+          const key = load.map((j) => j.containerId).join(',');
+          if (!pairs.has(key)) pairs.set(key, onBoard());
+          if (!saved && onUnit(w, t).length === 2) {
+            // A save with a loading pair on the truck loads back the same.
+            saved = true;
+            const json = saveWorld(w, '2027-01-01T00:00:00.000Z');
+            expect(saveWorld(loadWorld(json), '2027-01-01T00:00:00.000Z')).toBe(json);
+          }
+        }
+        return onBoard() === exports.length;
+      },
+      400_000,
+    );
+    expect(saved).toBe(true);
+    // Pairs all through the loading (the 20 ft left alone stand too far apart in the yard),
+    // also once the crane has loads under way: not only the first truck.
+    expect(pairs.size).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...pairs.values())).toBeGreaterThanOrEqual(exports.length / 2);
   });
 });

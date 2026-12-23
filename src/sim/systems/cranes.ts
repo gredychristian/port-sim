@@ -16,8 +16,8 @@
 //    onto the truck's chassis, lets go (the truck drives to the yard), and
 //    hoists the empty spreader up again (the other half).
 //
-// Loading (Task 19): the job queue gives each crane a few load jobs at a
-// time (rules.json jobs.loadsPerCrane), each with its place on board
+// Loading (Task 19): the job queue gives each crane a few loads at a
+// time (rules.json jobs.loadsPerCrane, counted per truck), each with its place on board
 // (toShip) and a terminal truck that fetches the container from the yard.
 // A free crane takes the first of its jobs whose truck stands under the
 // crane (lowest job id); with none there yet, it moves to the bay of its
@@ -202,6 +202,17 @@ export function loadPlaceOpen(w: World, job: Job): boolean {
 /** The load jobs given to a crane that it has not finished, in id order. */
 export function loadsOf(w: World, crane: Unit): Job[] {
   return w.jobs.filter((j) => j.kind === 'load' && j.craneId === crane.id);
+}
+
+/**
+ * The loads a crane has under way, counted per truck (rules.json
+ * jobs.loadsPerCrane): the trucks bringing its loads. Two 20 ft on one
+ * truck are one load; one the crane already took off its truck no longer counts.
+ */
+export function loadTrucksOf(w: World, crane: Unit): number {
+  const trucks = new Set<number>();
+  for (const j of loadsOf(w, crane)) if (j.truckId !== undefined) trucks.add(j.truckId);
+  return trucks.size;
 }
 
 /**

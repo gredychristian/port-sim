@@ -100,7 +100,7 @@ describe('job queue', () => {
     });
   });
 
-  it('gives each crane at most loadsPerCrane loads, each with a place on board, two only for one truck of two 20 ft', () => {
+  it('gives each crane at most loadsPerCrane trucks, each load with a place on board, two only for one truck of two 20 ft', () => {
     const { w, hmc } = exportTerminal(6);
     const ship = incomingShip(w, 0);
     bookExports(w, ship, 12, w.gameTime, w.gameTime + 300);
@@ -113,7 +113,11 @@ describe('job queue', () => {
       w,
       () => {
         const started = w.jobs.filter((j) => j.kind === 'load' && j.craneId !== undefined);
-        most = Math.max(most, started.length);
+        // Per truck: two 20 ft on one truck are one load.
+        const trucks = new Set(
+          started.flatMap((j) => (j.truckId === undefined ? [] : [j.truckId])),
+        );
+        most = Math.max(most, trucks.size);
         expect(started.every((j) => j.craneId === hmc.id)).toBe(true);
         // A truck carries one load, or two 20 ft (fore and aft on its chassis).
         const byTruck = new Map<number, typeof started>();

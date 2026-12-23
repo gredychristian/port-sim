@@ -5,7 +5,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import containersJson from '../src/data/containers.json';
 import linesJson from '../src/data/shipping-lines.json';
-import { CONTAINER_HEIGHT_M, HIGH_CUBE_HEIGHT_M, yardSlotCenter } from '../src/shared/geometry';
+import { TWIN_GAP_M } from '../src/shared/chassis';
+import {
+  CONTAINER_HEIGHT_M,
+  CONTAINER_LENGTH_M,
+  HIGH_CUBE_HEIGHT_M,
+  yardSlotCenter,
+} from '../src/shared/geometry';
 import type { FullState } from '../src/shared/protocol';
 import type {
   Container,
@@ -233,6 +239,48 @@ describe('container layer', () => {
     expectAt(
       drawn(layer.object).map((d) => d.at),
       [new THREE.Vector3(p.x, YARD_TOP_Y, p.z)],
+    );
+  });
+
+  it('draws two 20 ft on a truck side by side along it (fore and aft), a lone one in the middle', () => {
+    // A truck at an angle; like movers.carryMatrix, alongM goes along its heading.
+    const at = new THREE.Vector3(300, 5, -400);
+    const heading = 0.4;
+    const carry: CarryMatrix = (id, out, _h, alongM = 0) => {
+      if (id !== 7) return false;
+      out
+        .makeTranslation(at.x, at.y, at.z)
+        .multiply(new THREE.Matrix4().makeRotationY(heading))
+        .multiply(new THREE.Matrix4().makeTranslation(alongM, 0, 0));
+      return true;
+    };
+    const layer = createContainerLayer(carry, noShips);
+    layer.reset(
+      fullState([
+        container(1, 20, { at: 'unit', unitId: 7, slot: 'fore' }),
+        container(2, 20, { at: 'unit', unitId: 7, slot: 'aft' }),
+      ]),
+    );
+    layer.update(cameraAt(0, 500, 0), false);
+    const [p, q] = drawn(layer.object).map((d) => d.at);
+    expect(drawn(layer.object)).toHaveLength(2);
+    // Not stacked: same height, one 20 ft length plus the twin gap apart, along the truck.
+    expect(p!.y).toBeCloseTo(q!.y, 3);
+    expect(p!.distanceTo(q!)).toBeCloseTo(CONTAINER_LENGTH_M[20] + TWIN_GAP_M, 3);
+    const dir = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), heading);
+    expect(Math.abs(q!.clone().sub(p!).normalize().dot(dir))).toBeCloseTo(1, 3);
+    expect(p!.clone().add(q!).multiplyScalar(0.5).distanceTo(at)).toBeLessThan(0.001);
+
+    // A lone 20 ft (no slot): in the middle of the chassis.
+    layer.applyChanges([
+      { type: 'remove', id: 1 },
+      { type: 'remove', id: 2 },
+      { type: 'add', container: container(3, 20, { at: 'unit', unitId: 7 }) },
+    ]);
+    layer.update(cameraAt(0, 500, 0), false);
+    expectAt(
+      drawn(layer.object).map((d) => d.at),
+      [at],
     );
   });
 

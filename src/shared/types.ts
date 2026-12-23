@@ -904,8 +904,8 @@ export interface JobRules {
    */
   hookClearanceM: number;
   /**
-   * Containers being brought to one crane for loading at once (each on
-   * its own terminal truck): one at the crane, the others on their way.
+   * Terminal trucks bringing loads to one crane at once (two 20 ft on one
+   * truck are one load), under the crane or on their way.
    */
   loadsPerCrane: number;
   /**
